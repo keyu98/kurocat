@@ -6,8 +6,8 @@
       "pixels": 27984
     },
     "after": {
-      "meanAbsoluteRgbError": 10.042214598818372,
-      "inkIntersectionOverUnion": 0.6458333333333334,
+      "meanAbsoluteRgbError": 13.849187631027254,
+      "inkIntersectionOverUnion": 0.6219435736677116,
       "pixels": 27984
     },
     "alignment": "Eye centers; uniform scale and translation only. Region RGB/ink measurements are not a perceptual similarity percentage."
@@ -19,7 +19,7 @@
       "pixels": 36869
     },
     "after": {
-      "meanAbsoluteRgbError": 15.444718688690589,
+      "meanAbsoluteRgbError": 15.675716726789444,
       "inkIntersectionOverUnion": 0.48921523634694813,
       "pixels": 36869
     },

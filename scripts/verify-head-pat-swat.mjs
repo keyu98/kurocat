@@ -345,6 +345,29 @@ try {
       }
       out.shortProfileNose = Number.isFinite(browDepth) && noseDepth - browDepth < 0.065;
       out.chinFollowsFace = Number.isFinite(chinDepth) && chinDepth - browDepth < 0.065;
+      // Sample the rendered coat just below both lower lids. The old white
+      // backing produced a bright crescent here even though the iris was right.
+      model.pose(1, 0, 0);
+      g.renderer.render(g.scene, g.camera);
+      const capture = document.createElement('canvas');
+      capture.width = g.renderer.domElement.width;
+      capture.height = g.renderer.domElement.height;
+      const ctx = capture.getContext('2d');
+      ctx.drawImage(g.renderer.domElement, 0, 0);
+      const eyes = facialMeshes.filter(mesh => mesh.material.uniforms?.uOpen);
+      out.noWhiteUnderEyeArc = eyes.length === 2 && eyes.every(eye => {
+        const uv = eye.geometry.attributes.uv, positions = eye.geometry.attributes.position;
+        let bottom = -1;
+        for (let i = 0; i < uv.count; i++) if (uv.getX(i) === 0.5 && uv.getY(i) === 0) bottom = i;
+        if (bottom < 0) return false;
+        const point = eye.position.clone().set(positions.getX(bottom), positions.getY(bottom) - 0.012, positions.getZ(bottom));
+        eye.localToWorld(point).project(g.camera);
+        const x = Math.round((point.x * 0.5 + 0.5) * capture.width);
+        const y = Math.round((-point.y * 0.5 + 0.5) * capture.height);
+        const rgba = ctx.getImageData(x - 1, y - 1, 3, 3).data;
+        const mean = channel => Array.from({ length: 9 }, (_, i) => rgba[i * 4 + channel]).reduce((a, b) => a + b, 0) / 9;
+        return mean(3) > 250 && Math.max(mean(0), mean(1), mean(2)) < 200;
+      });
       return out;
     });
     assert.deepEqual(Object.entries(checks.skinSwitching).filter(([, value]) => !value), []);

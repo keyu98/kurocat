@@ -381,22 +381,27 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
           // The guide's white lower third wraps around both cheeks into the
           // chin. It is a coat boundary, not a little oval stuck on the nose.
           float cheekFront = smoothstep(-0.20, 0.24, p.z);
-          float cheekEdge = mix(-0.16, 0.100 + 0.014 * cos(13.0 * p.x) + 0.003 * sin(35.0 * p.x)
+          // The white muzzle wraps under the chin, not around the occiput.
+          // Keep the rear head blue-gray so it flows into the nape and back.
+          float cheekEdge = mix(-0.42, 0.100 + 0.014 * cos(13.0 * p.x) + 0.003 * sin(35.0 * p.x)
                                       - 0.090 * smoothstep(0.30, 0.65, abs(p.x)), cheekFront);
           float muzzle = 1.0 - smoothstep(cheekEdge - 0.034, cheekEdge + 0.034, p.y);
           float bridge = oval(p.xy, vec2(-0.048, 0.120), vec2(0.044, 0.130)) * front;
           float jaw = max(muzzle, bridge);
+          float eyeL = length((p.xy - vec2(-${TUDOU_EYE.x}, ${TUDOU_EYE.y})) / vec2(${TUDOU_EYE.rx}, ${TUDOU_EYE.ry}));
+          float eyeR = length((p.xy - vec2(${TUDOU_EYE.x}, ${TUDOU_EYE.y})) / vec2(${TUDOU_EYE.rx}, ${TUDOU_EYE.ry}));
+          // The baked eyes are masked out for the animated eyes. Continue the
+          // blue-gray coat beneath that mask; white jaw paint here used to
+          // reveal a separate pale crescent below each lower lid.
+          float eyeBacking = 1.0 - smoothstep(1.05, 1.45, min(eyeL, eyeR));
+          jaw *= 1.0 - eyeBacking;
           color = mix(uGinger, uRuff, jaw);
           vec2 fleck = vec2(p.x + 0.007 * sin(43.0 * p.y), p.y);
           float diamond = abs((fleck.x - 0.003) / 0.055) + abs((fleck.y - 0.535) / 0.085);
           float forehead = (1.0 - smoothstep(0.77, 1.08, diamond)) * front;
           color = mix(color, uOrange, forehead);
-          // Only the eyes need contact shading. An extra muzzle shadow ring
-          // would duplicate the original paint's gentle cheek contour.
-          float eyeL = length((p.xy - vec2(-${TUDOU_EYE.x}, ${TUDOU_EYE.y})) / vec2(${TUDOU_EYE.rx}, ${TUDOU_EYE.ry}));
-          float eyeR = length((p.xy - vec2(${TUDOU_EYE.x}, ${TUDOU_EYE.y})) / vec2(${TUDOU_EYE.rx}, ${TUDOU_EYE.ry}));
-          float eyeContact = max(falloff(eyeL - 1.02, 0.12), falloff(eyeR - 1.02, 0.12));
-          color *= 1.0 - front * 0.11 * eyeContact;
+          // The iris supplies its own rim. Extra contact rings on the coat
+          // would turn the removed white crescent into another visible outline.
           vec2 sweep = vec2(abs(p.x), p.y);
           float cheekFlow = furLock(sweep, vec2(0.44, 0.39), vec2(0.47, 0.14), -0.055, 0.10);
           color *= 1.0 - 0.035 * cheekFlow * (1.0 - jaw) * front;
@@ -529,6 +534,10 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
                          + vec3(0.035) * fill;
           #ifdef COAT
             matteLight += vec3(0.12) * jaw * vHeadMix;
+            // Match the painted face's soft gray where the rear hemisphere
+            // leaves the reference projections, without a dark shell boundary.
+            float rearHead = (1.0 - smoothstep(-0.18, 0.20, vFace.z)) * vHeadMix * (1.0 - jaw);
+            matteLight = mix(matteLight, vec3(0.76, 0.74, 0.75) + vec3(0.20) * key, rearHead);
           #endif
           matteLight = min(matteLight, vec3(1.025));
           #ifdef TUDOU_TAIL
@@ -565,7 +574,10 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
           float legCut = (1.0 - smoothstep(0.36, 0.52, abs(vRestPosition.x)))
                        * (1.0 - smoothstep(0.85, 1.12, vRestPosition.y))
                        * smoothstep(0.2, 0.6, vRestPosition.z);
-          color = mix(color, paint, clamp(fw + sw, 0.0, 1.0) * (1.0 - max(max(faceCut, legCut), earCut)));
+          // Fade the face's projected paint before its cutout edge reaches the
+          // rear hemisphere. Both halves share the same uninterrupted mesh.
+          float headPaint = mix(1.0, smoothstep(-0.18, 0.20, vFace.z), vHeadMix);
+          color = mix(color, paint, clamp(fw + sw, 0.0, 1.0) * headPaint * (1.0 - max(max(faceCut, legCut), earCut)));
         }
         #endif
         #if defined(LIMB) && defined(TUDOU)
