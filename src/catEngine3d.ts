@@ -1693,6 +1693,10 @@ export class KuroCatEngine3D {
     for (const ear of this.ears) ear.mesh.visible = !this.longhairActive;
     for (const paw of this.hindPaws) {
       paw.material = this.longhairActive && this.longhairModel ? this.longhairModel.limbMaterial : this.pawMat;
+      const shortCoat = this.longhairActive && this.longhairModel?.shorthair;
+      const side = Math.sign(paw.position.x);
+      paw.position.set(side * (shortCoat ? 0.43 : 0.56), shortCoat ? 0.10 : 0.065, shortCoat ? 0.31 : 0.34);
+      paw.scale.set(shortCoat ? 0.16 : 0.185, shortCoat ? 0.12 : 0.11, shortCoat ? 0.18 : 0.165);
     }
     this.tailLimb.setVisible(!this.longhairActive);
     this.longhairTail?.setVisible(this.longhairActive);
@@ -2660,6 +2664,10 @@ export class KuroCatEngine3D {
       const shoulderLocal = longhair
         ? this.tmpV1.set(arm.s * mix(0.37, 0.22, tuck), mix(0.78, 0.74, tuck), mix(0.29, 0.48, tuck))
         : arm.shoulderLocal;
+      if (longhair?.shorthair) {
+        shoulderLocal.y = mix(0.88, 0.90, tuck);
+        shoulderLocal.z = mix(0.23, 0.35, tuck);
+      }
       this.attachLocal(shoulderLocal, arm.shoulder);
       arm.hand.copy(pawTrack.pos);
 
@@ -2701,11 +2709,15 @@ export class KuroCatEngine3D {
           out.y += (0.052 + 0.021 * (1 - tuck)) * smoothstep(0.46, 0.94, u) * swatWrist;
           out.addScaledVector(this.tmpArmOff, reachPad * smoothstep(0.74, 1, u) * swatWrist);
         }, (u) => {
-          const width = mix(0.169, 0.108, smoothstep(0.14, 0.65, u)) * mix(1.0, 0.69, tuck);
-          const pad = mix(width, mix(0.116, 0.095, tuck), smoothstep(0.60, 0.79, u));
+          const width = longhair.shorthair
+            ? mix(0.145, 0.115, smoothstep(0.12, 0.70, u)) * mix(1, 0.86, tuck)
+            : mix(0.169, 0.108, smoothstep(0.14, 0.65, u)) * mix(1.0, 0.69, tuck);
+          const tipWidth = longhair.shorthair ? mix(0.13, 0.113, tuck) : mix(0.116, 0.095, tuck);
+          const pad = mix(width, tipWidth, smoothstep(0.60, 0.79, u));
           const padStart = mix(0.76, 0.83, tuck);
           const roundEnd = Math.max(0, (u - padStart) / (1 - padStart));
-          return pad * Math.sqrt(Math.max(0.0001, 1 - roundEnd * roundEnd));
+          const shoulderRound = longhair.shorthair ? smoothstep(0, 0.12, u) : 1;
+          return pad * Math.sqrt(Math.max(0.0001, 1 - roundEnd * roundEnd)) * shoulderRound;
         });
         continue;
       }

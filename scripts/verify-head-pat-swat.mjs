@@ -313,7 +313,7 @@ try {
     });
     assert.deepEqual(Object.entries(checks.skinSwitching).filter(([, value]) => !value), []);
     if (capture || process.argv.includes('--portraits')) {
-      for (const [name, azimuth, asleep] of [['front', 0, false], ['side', 75, false], ['back', 165, false], ['sleep', 50, true]]) {
+      for (const [name, azimuth, asleep] of [['front', 0, false], ['quarter', 30, false], ['side', 75, false], ['back', 165, false], ['sleep', 75, true]]) {
         await page.evaluate(({ azimuth, asleep }) => {
           g.orbitAzimuthTarget = azimuth;
           g.asleep = asleep;

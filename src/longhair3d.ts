@@ -11,6 +11,11 @@ const NOSE_Y = -0.102;
 const HEAD_DROP = 0.025;
 const HEAD_FORWARD = 0.025;
 const HEAD_SCALE = new THREE.Vector3(0.79, 0.77, 0.94);
+const TUDOU_HEAD_SCALE = new THREE.Vector3(0.90, 1.04, 1.04);
+const TUDOU_HEAD_DROP = 0.06;
+const TUDOU_HEAD_FORWARD = 0.09;
+const TUDOU_RUFF_BASE = 0.93;
+const TUDOU_FACE_BASE = 1.26;
 const TORSO_HEIGHT = 1.46;
 const RUFF_BASE = 1.045;
 const FACE_BASE = 1.371;
@@ -20,7 +25,7 @@ function tuft(y: number, root: number, tip: number, softness = 0.11): number {
 }
 
 function cheekWidth(latitude: number, shorthair = false): number {
-  if (shorthair) return 1 + 0.22 * Math.exp(-(((latitude + 0.32) / 0.52) ** 2));
+  if (shorthair) return 1 + 0.055 * Math.exp(-(((latitude + 0.25) / 0.60) ** 2));
   const jowl = (latitude + 0.46) / 0.405;
   const lowerCheek = (latitude + 0.66) / 0.245;
   return 1
@@ -31,19 +36,19 @@ function cheekWidth(latitude: number, shorthair = false): number {
     + 0.048 * tuft(latitude, -0.46, -0.77, 0.15);
 }
 
-function faceRelief(x: number, y: number, depth: number): number {
-  const left = (x + 0.092) / 0.108;
-  const right = (x - 0.092) / 0.108;
-  const vertical = (y + 0.158) / 0.087;
-  const muzzle = 0.051 * (Math.exp(-left * left) + Math.exp(-right * right)) * Math.exp(-vertical * vertical);
+function faceRelief(x: number, y: number, depth: number, shorthair = false): number {
+  const left = (x + 0.092) / (shorthair ? 0.14 : 0.108);
+  const right = (x - 0.092) / (shorthair ? 0.14 : 0.108);
+  const vertical = (y + 0.158) / (shorthair ? 0.105 : 0.087);
+  const muzzle = (shorthair ? 0.075 : 0.051) * (Math.exp(-left * left) + Math.exp(-right * right)) * Math.exp(-vertical * vertical);
   // Broader pads below the eyes give the developed jowls depth in profile.
   const cheekX = (Math.abs(x) - 0.47) / 0.183;
   const cheekY = (y + 0.145) / 0.151;
-  const cheek = 0.087 * Math.exp(-cheekX * cheekX - cheekY * cheekY);
+  const cheek = (shorthair ? 0.040 : 0.087) * Math.exp(-cheekX * cheekX - cheekY * cheekY);
   const bridgeX = x / 0.31;
   const bridgeY = (y + 0.108) / 0.167;
   const snout = 0.027 * Math.exp(-bridgeX * bridgeX - bridgeY * bridgeY);
-  const forehead = 0.031 * smoothstep(-0.010, 0.32, y);
+  const forehead = (shorthair ? 0.008 : 0.031) * smoothstep(-0.010, 0.32, y);
   return (muzzle + cheek + snout - forehead) * smoothstep(0.10, 0.55, depth);
 }
 
@@ -59,7 +64,7 @@ function faceZ(x: number, y: number, shorthair = false): number {
   const width = HEAD_XR * cheekWidth(v, shorthair) * ring + ruffSpread(y, shorthair) / HEAD_SCALE.x;
   const u = x / Math.max(0.001, width);
   const depth = ring * Math.sqrt(Math.max(0, 1 - u * u));
-  return HEAD_Z + HEAD_ZR * depth + faceRelief(x, y, depth);
+  return HEAD_Z + HEAD_ZR * depth + faceRelief(x, y, depth, shorthair);
 }
 
 function makeCoatGeometry(
@@ -68,15 +73,21 @@ function makeCoatGeometry(
   headCenter: number,
   shorthair = false,
 ): THREE.BufferGeometry {
+  const headScale = shorthair ? TUDOU_HEAD_SCALE : HEAD_SCALE;
+  const headForward = shorthair ? TUDOU_HEAD_FORWARD : HEAD_FORWARD;
+  const ruffBase = shorthair ? TUDOU_RUFF_BASE : RUFF_BASE;
+  const faceBase = shorthair ? TUDOU_FACE_BASE : FACE_BASE;
+  // A compact egg-shaped torso replaces the inherited broad pear silhouette.
+  if (shorthair) radiusAtHeight = (height) => 0.72 * Math.sqrt(Math.max(0, 1 - ((height - 0.65) / 0.65) ** 2));
   const rings = 86;
   const sides = 64;
-  const crown = headCenter + HEAD_SCALE.y * (HEAD_Y + HEAD_YR);
+  const crown = headCenter + headScale.y * (HEAD_Y + HEAD_YR);
   const position: number[] = [];
   const coatPosition: number[] = [];
   const facePosition: number[] = [];
   const neckDepth: number[] = [];
   const indices: number[] = [];
-  const jointLength = FACE_BASE - RUFF_BASE;
+  const jointLength = faceBase - ruffBase;
   const derivativeStep = 0.008;
 
   const torsoRing = (height: number, aroundX: number, aroundZ: number, radius: number) => {
@@ -89,7 +100,7 @@ function makeCoatGeometry(
     const ruff = shorthair ? 0 : tuft(y, 0.88, tip, 0.18) * smoothstep(-0.46, 0.42, z);
     const flank = shorthair ? 0 : tuft(y, 0.38, -0.14 + 0.075 * Math.cos(spread * 12.0), 0.14)
       * smoothstep(0.42, 0.9, Math.abs(x));
-    const hipWidth = shorthair ? 1.08 : 0.965 + 0.035 * smoothstep(0.43, RUFF_BASE, height);
+    const hipWidth = shorthair ? 1 : 0.965 + 0.035 * smoothstep(0.43, RUFF_BASE, height);
     const sideDepth = depthRatio * (1 - 0.068 * smoothstep(0.10, 0.90, -aroundZ));
     return {
       x: aroundX * radius * hipWidth * (1 + 0.12 * ruff + 0.04 * flank),
@@ -101,30 +112,30 @@ function makeCoatGeometry(
   };
 
   const faceRing = (height: number, aroundX: number, aroundZ: number) => {
-    const y = (height - headCenter) / HEAD_SCALE.y;
+    const y = (height - headCenter) / headScale.y;
     const latitude = clamp((y - HEAD_Y) / HEAD_YR, -1, 1);
     const ring = Math.sqrt(1 - latitude * latitude);
     const x = aroundX * ring * HEAD_XR * cheekWidth(latitude, shorthair);
-    const surfaceX = x + aroundX * ruffSpread(y, shorthair) / HEAD_SCALE.x;
+    const surfaceX = x + aroundX * ruffSpread(y, shorthair) / headScale.x;
     const depth = aroundZ * ring;
-    const nape = ring * smoothstep(0.10, 0.96, -aroundZ)
+    const nape = (shorthair ? 0.35 : 1) * ring * smoothstep(0.10, 0.96, -aroundZ)
       * (0.040 + 0.084 * (1 - smoothstep(1.42, 1.75, height)));
     return {
-      x: x * HEAD_SCALE.x,
-      z: HEAD_FORWARD + (HEAD_Z + depth * HEAD_ZR + faceRelief(surfaceX, y, depth)) * HEAD_SCALE.z - nape,
+      x: x * headScale.x,
+      z: headForward + (HEAD_Z + depth * HEAD_ZR + faceRelief(surfaceX, y, depth, shorthair)) * headScale.z - nape,
     };
   };
 
-  const ruffRadius = radiusAtHeight(RUFF_BASE);
-  const priorRadius = radiusAtHeight(RUFF_BASE - derivativeStep);
+  const ruffRadius = radiusAtHeight(ruffBase);
+  const priorRadius = radiusAtHeight(ruffBase - derivativeStep);
   const directions = Array.from({ length: sides }, (_, side) => {
     const angle = 2 * Math.PI * side / sides;
     const x = Math.sin(angle);
     const z = Math.cos(angle);
-    const a = torsoRing(RUFF_BASE, x, z, ruffRadius);
-    const prior = torsoRing(RUFF_BASE - derivativeStep, x, z, priorRadius);
-    const d = faceRing(FACE_BASE, x, z);
-    const after = faceRing(FACE_BASE + derivativeStep, x, z);
+    const a = torsoRing(ruffBase, x, z, ruffRadius);
+    const prior = torsoRing(ruffBase - derivativeStep, x, z, priorRadius);
+    const d = faceRing(faceBase, x, z);
+    const after = faceRing(faceBase + derivativeStep, x, z);
     const tangentScale = jointLength / (3 * derivativeStep);
     return {
       x, z, a, d,
@@ -138,8 +149,8 @@ function makeCoatGeometry(
   for (let row = 0; row <= rings; row++) {
     const height = crown * (1 - Math.cos(Math.PI * row / rings)) * 0.5;
     const torsoRadius = radiusAtHeight(Math.min(height, TORSO_HEIGHT));
-    const headY = (height - headCenter) / HEAD_SCALE.y;
-    const t = clamp((height - RUFF_BASE) / jointLength, 0, 1);
+    const headY = (height - headCenter) / headScale.y;
+    const t = clamp((height - ruffBase) / jointLength, 0, 1);
     const s = 1 - t;
     const throatFade = Math.pow(1 - smoothstep(1.267, 1.409, height), 0.55);
     const throat = 0.139 * smoothstep(1.0, 1.245, height) * throatFade;
@@ -149,14 +160,14 @@ function makeCoatGeometry(
       const direction = directions[side];
       const torso = torsoRing(height, direction.x, direction.z, torsoRadius);
       let p: { x: number; z: number };
-      if (height <= RUFF_BASE) {
+      if (height <= ruffBase) {
         p = torso;
-      } else if (height >= FACE_BASE) {
+      } else if (height >= faceBase) {
         p = faceRing(height, direction.x, direction.z);
       } else {
         // The cubic matches the flank and cheek tangents instead of folding at the join.
         const { a, b, c, d } = direction;
-        const ruff = 0.043 * 28 * t * t * t * s * s;
+        const ruff = (shorthair ? 0 : 0.043) * 28 * t * t * t * s * s;
         p = {
           x: s * s * s * a.x + 3 * s * s * t * b.x + 3 * s * t * t * c.x + t * t * t * d.x
             + ruff * direction.x,
@@ -166,7 +177,7 @@ function makeCoatGeometry(
       const x = p.x + direction.x * ruffSpread(headY, shorthair);
       position.push(x, height, p.z);
       coatPosition.push(torso.coatX, torso.coatY, torso.coatZ);
-      facePosition.push(x / HEAD_SCALE.x, headY, (p.z - HEAD_FORWARD) / HEAD_SCALE.z);
+      facePosition.push(x / headScale.x, headY, (p.z - headForward) / headScale.z);
       const front = Math.max(0, direction.z);
       const back = Math.max(0, -direction.z);
       neckDepth.push(front * front * throat - back * back * nape);
@@ -231,8 +242,8 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
         #ifdef COAT
           vLocation = coatPosition;
           vFace = facePosition;
-          vHeadMix = smoothstep(1.285, 1.403, position.y);
-          float bend = smoothstep(uNeckBase, ${FACE_BASE}, position.y);
+          vHeadMix = smoothstep(${shorthair ? '1.13, 1.28' : '1.285, 1.403'}, position.y);
+          float bend = smoothstep(uNeckBase, ${shorthair ? TUDOU_FACE_BASE : FACE_BASE}, position.y);
           vec4 torso = uTorsoPose * posed;
           torso.y *= 1.0 - uSquash * smoothstep(0.18, 1.98, position.y);
           posed = mix(torso, uHeadPose * posed, bend);
@@ -284,8 +295,9 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
           #ifdef TUDOU
           // Tudou's muzzle stays below the nose; the small ginger forehead
           // fleck is separate from the asymmetric white nose bridge.
-          float muzzleTop = -0.080 - 0.18 * abs(p.x);
-          float muzzle = (1.0 - smoothstep(muzzleTop - 0.020, muzzleTop + 0.018, p.y)) * front;
+          float muzzle = max(oval(p.xy, vec2(-0.115, -0.19), vec2(0.205, 0.162)),
+                             oval(p.xy, vec2(0.115, -0.19), vec2(0.205, 0.162)));
+          muzzle = max(muzzle, 1.0 - smoothstep(-0.31, -0.25, p.y)) * front;
           float bridge = oval(p.xy, vec2(-0.048, -0.052), vec2(0.038, 0.117)) * front;
           float jaw = max(muzzle, bridge);
           color = mix(uGinger, uRuff, jaw);
@@ -392,8 +404,12 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
                         * (1.0 - smoothstep(0.258, 0.30, p.y))
                         * smoothstep(0.025, 0.078, p.z);
           color = mix(color, uGinger, inner * 0.95);
-          float tuftEdge = 0.125 + 0.012 * sin(90.0 * p.x);
-          color = mix(color, uRuff, inner * (1.0 - smoothstep(tuftEdge - 0.013, tuftEdge + 0.010, p.y)) * 0.83);
+          #ifdef TUDOU
+            color = mix(color, uRuff, inner * (1.0 - smoothstep(0.06, 0.13, p.y)) * 0.35);
+          #else
+            float tuftEdge = 0.125 + 0.012 * sin(90.0 * p.x);
+            color = mix(color, uRuff, inner * (1.0 - smoothstep(tuftEdge - 0.013, tuftEdge + 0.010, p.y)) * 0.83);
+          #endif
         #endif
 
         // Broad studio key, warm bounce and a soft edge give the matte sculpt volume.
@@ -404,7 +420,17 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
         vec3 torsoLight = mix(vec3(0.94, 0.90, 0.85), vec3(1.0), height) * mix(0.974, 1.015, light);
         vec3 sculptLight = mix(vec3(0.67, 0.57, 0.49), vec3(1.065, 1.025, 0.985), light);
         vec3 rim = vec3(0.036, 0.026, 0.019) * edge * light;
-        #if defined(COAT)
+        #ifdef TUDOU
+          // Light the entire sculpt, including white fur. Broad directional
+          // gradients make the round cranium, chin and belly readable at 1x.
+          float key = max(0.0, dot(normal, normalize(vec3(-0.65, 0.65, 0.55))));
+          float fill = max(0.0, dot(normal, normalize(vec3(0.70, 0.15, 0.50))));
+          float pale = smoothstep(0.50, 0.80, dot(color, vec3(0.299, 0.587, 0.114)));
+          vec3 plushLight = mix(vec3(0.30, 0.32, 0.37), vec3(0.60, 0.58, 0.56), pale)
+                         + mix(vec3(0.83, 0.79, 0.72), vec3(0.52, 0.51, 0.48), pale) * key
+                         + vec3(0.075, 0.075, 0.085) * fill;
+          color = color * plushLight + vec3(0.012, 0.015, 0.022) * edge * key;
+        #elif defined(COAT)
           // The folded chin and ruff share lighting as well as geometry.
           float sculpt = vHeadMix * (1.0 - jaw * 0.98);
           color = color * mix(torsoLight, sculptLight, sculpt) + rim * sculpt;
@@ -629,10 +655,12 @@ export class LonghairModel3D {
   ) {
     this.coat = sculptMaterial('COAT', shorthair);
     const surfaceZ = (x: number, y: number) => faceZ(x, y, shorthair);
-    const headCenter = headPivot - HEAD_DROP;
+    const headScale = shorthair ? TUDOU_HEAD_SCALE : HEAD_SCALE;
+    const headCenter = headPivot - (shorthair ? TUDOU_HEAD_DROP : HEAD_DROP);
+    const headForward = shorthair ? TUDOU_HEAD_FORWARD : HEAD_FORWARD;
     this.headRestInverse = new THREE.Matrix4()
-      .makeScale(HEAD_SCALE.x, HEAD_SCALE.y, HEAD_SCALE.z)
-      .setPosition(0, headCenter, HEAD_FORWARD)
+      .makeScale(headScale.x, headScale.y, headScale.z)
+      .setPosition(0, headCenter, headForward)
       .invert();
     this.body = new THREE.Mesh(makeCoatGeometry(radiusAtHeight, depthRatio, headCenter, shorthair), this.coat);
     this.body.frustumCulled = false;
@@ -647,7 +675,7 @@ export class LonghairModel3D {
       const width = HEAD_XR * cheekWidth(latitude, shorthair) + ruffSpread(y, shorthair) / (HEAD_SCALE.x * ring);
       const x = hitPosition.getX(i) * width;
       const depth = hitPosition.getZ(i);
-      hitPosition.setXYZ(i, x, y, HEAD_Z + depth * HEAD_ZR + faceRelief(x, y, depth));
+      hitPosition.setXYZ(i, x, y, HEAD_Z + depth * HEAD_ZR + faceRelief(x, y, depth, shorthair));
     }
     const headHit = new THREE.Mesh(hitGeometry);
     headHit.visible = false;
@@ -702,11 +730,11 @@ export class LonghairModel3D {
       mouth.update((t, out) => {
         const x = side * t * 0.065;
         const y = NOSE_Y - 0.031 - t * 0.014 - Math.sin(Math.PI * t) * 0.024;
-        out.set(x, y, surfaceZ(x, y) + 0.005);
-      }, (t) => 0.0048 - t * 0.0018);
+        out.set(x, y, surfaceZ(x, y) + (shorthair ? 0.012 : 0.005));
+      }, (t) => (shorthair ? 0.0055 : 0.0048) - t * 0.0018);
       mouthGeos.push({ geo: mouth.mesh.geometry });
 
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < (shorthair ? 2 : 3); i++) {
         const x0 = side * (0.215 + i * 0.019);
         const y0 = -0.139 - i * 0.032;
         const z0 = surfaceZ(x0, y0) + 0.008;
@@ -719,7 +747,7 @@ export class LonghairModel3D {
         whisker.update((t, out) => {
           path.getPoint(t, out);
           out.z = Math.max(out.z, surfaceZ(out.x, out.y) + 0.009);
-        }, (t) => 0.0062 * (1 - t * 0.81));
+        }, (t) => (shorthair ? 0.0028 : 0.0062) * (1 - t * 0.81));
         whiskerGeos.push({ geo: whisker.mesh.geometry });
       }
     }
@@ -727,6 +755,12 @@ export class LonghairModel3D {
     this.head.add(new THREE.Mesh(mergeStaticGeometries(mouthGeos), mouthMat));
     this.head.add(new THREE.Mesh(mergeStaticGeometries(whiskerGeos), whiskerMat));
     for (const { geo } of [...mouthGeos, ...whiskerGeos]) geo.dispose();
+    if (shorthair) {
+      for (const mat of [this.limbMaterial, this.tailMaterial, this.earCoat, this.noseCoat,
+        this.swatPaw.padMaterial]) {
+        mat.defines.TUDOU = 1;
+      }
+    }
   }
 
   public setSkin(skin: CatSkinConfig): void {
@@ -757,9 +791,9 @@ export class LonghairModel3D {
     bend: { x: number; z: number; squash: number; bellySwell: number },
     sleep: number,
   ): void {
-    headMount.position.y -= HEAD_DROP;
-    headMount.position.z += HEAD_FORWARD + sleep * 0.024;
-    headMount.scale.copy(HEAD_SCALE);
+    headMount.position.y -= this.shorthair ? TUDOU_HEAD_DROP : HEAD_DROP;
+    headMount.position.z += (this.shorthair ? TUDOU_HEAD_FORWARD : HEAD_FORWARD) + sleep * 0.024;
+    headMount.scale.copy(this.shorthair ? TUDOU_HEAD_SCALE : HEAD_SCALE);
     headMount.updateMatrix();
 
     const torso = this.coat.uniforms.uTorsoPose.value as THREE.Matrix4;
@@ -770,7 +804,7 @@ export class LonghairModel3D {
     this.coat.uniforms.uSquash.value = bend.squash;
     // Distribute a deep nod down the upper body so the throat and nape do not fold.
     const nod = smoothstep(0.035, 0.16, Math.abs(headMount.rotation.x));
-    this.coat.uniforms.uNeckBase.value = RUFF_BASE - 0.31 * Math.max(sleep, nod * 0.78);
+    this.coat.uniforms.uNeckBase.value = (this.shorthair ? TUDOU_RUFF_BASE : RUFF_BASE) - 0.31 * Math.max(sleep, nod * 0.78);
     this.coat.uniforms.uNeckFill.value = 0.12 + 0.88 * Math.max(sleep, nod * 0.36);
   }
 
