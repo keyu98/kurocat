@@ -324,11 +324,26 @@ try {
       for (let i = 0; i < 60; i++) g.update(0.016);
       out.finiteGeometry = [...g.sculptedModels.values()].every(({ model }) =>
         [...model.body.geometry.attributes.position.array].every(Number.isFinite));
+      // Bound the actual nose against the upper facial envelope. This catches
+      // the projecting snout seen at 75/90 degrees even when front views pass.
+      const nose = model.head.children.find(child => child.geometry?.type === 'ExtrudeGeometry');
+      nose.geometry.computeBoundingBox();
+      const noseDepth = nose.position.z + nose.geometry.boundingBox.max.z;
+      const face = model.hitMeshes[0].geometry.attributes.position;
+      let browDepth = -Infinity;
+      let chinDepth = -Infinity;
+      for (let i = 0; i < face.count; i++) {
+        if (Math.abs(face.getX(i)) > 0.13) continue;
+        if (face.getY(i) > 0.18 && face.getY(i) < 0.30) browDepth = Math.max(browDepth, face.getZ(i));
+        if (face.getY(i) > -0.25 && face.getY(i) < -0.10) chinDepth = Math.max(chinDepth, face.getZ(i));
+      }
+      out.shortProfileNose = Number.isFinite(browDepth) && noseDepth - browDepth < 0.065;
+      out.chinFollowsFace = Number.isFinite(chinDepth) && chinDepth - browDepth < 0.065;
       return out;
     });
     assert.deepEqual(Object.entries(checks.skinSwitching).filter(([, value]) => !value), []);
     if (capture || process.argv.includes('--portraits')) {
-      for (const [name, azimuth, asleep] of [['front', 0, false], ['quarter', 30, false], ['side', 75, false], ['back', 165, false], ['sleep', 75, true]]) {
+      for (const [name, azimuth, asleep] of [['front', 0, false], ['quarter', 30, false], ['side', 75, false], ['profile', 90, false], ['back', 165, false], ['sleep', 75, true], ['sleep-profile', 90, true]]) {
         await page.evaluate(({ azimuth, asleep }) => {
           g.orbitAzimuthTarget = azimuth;
           g.asleep = asleep;

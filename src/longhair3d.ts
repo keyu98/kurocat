@@ -22,7 +22,9 @@ const TUDOU_RUFF_BASE = 0.93;
 const TUDOU_FACE_BASE = 1.20;
 const TUDOU_EYE = { x: 0.250, y: 0.165, rx: 0.165, ry: 0.135 };
 const TUDOU_NOSE_Y = 0.035;
-const TUDOU_MUZZLE = { x: 0.094, y: TUDOU_NOSE_Y - 0.048, rx: 0.120, ry: 0.070, rz: 0.036, lift: 0.010 };
+// Keep the approved front-plane pad shape; the new profile guide calls for
+// shallow pads seated into the cheek, rather than balls on a projecting snout.
+const TUDOU_MUZZLE = { x: 0.094, y: TUDOU_NOSE_Y - 0.048, rx: 0.120, ry: 0.070, rz: 0.018, lift: -0.008 };
 const TORSO_HEIGHT = 1.46;
 const RUFF_BASE = 1.045;
 const FACE_BASE = 1.371;
@@ -50,16 +52,18 @@ function faceRelief(x: number, y: number, depth: number, shorthair = false): num
   const left = (x + 0.092) / (shorthair ? 0.14 : 0.108);
   const right = (x - 0.092) / (shorthair ? 0.14 : 0.108);
   const vertical = (y - (shorthair ? TUDOU_MUZZLE.y : -0.158)) / (shorthair ? 0.105 : 0.087);
-  const muzzle = (shorthair ? 0.045 : 0.051) * (Math.exp(-left * left) + Math.exp(-right * right)) * Math.exp(-vertical * vertical);
+  const muzzle = (shorthair ? 0.012 : 0.051) * (Math.exp(-left * left) + Math.exp(-right * right)) * Math.exp(-vertical * vertical);
   // Broader pads below the eyes give the developed jowls depth in profile.
   const cheekX = (Math.abs(x) - 0.47) / 0.183;
   const cheekY = (y + (shorthair ? 0.03 : 0.145)) / 0.151;
   const cheek = (shorthair ? 0.040 : 0.087) * Math.exp(-cheekX * cheekX - cheekY * cheekY);
   const bridgeX = x / 0.31;
   const bridgeY = (y - (shorthair ? TUDOU_NOSE_Y - 0.005 : -0.108)) / 0.167;
-  const snout = (shorthair ? 0.015 : 0.027) * Math.exp(-bridgeX * bridgeX - bridgeY * bridgeY);
+  const snout = (shorthair ? 0.004 : 0.027) * Math.exp(-bridgeX * bridgeX - bridgeY * bridgeY);
   const forehead = (shorthair ? 0.008 : 0.031) * smoothstep(-0.010, 0.32, y);
-  const chin = shorthair ? 0.14 * Math.exp(-(((y + 0.18) / 0.14) ** 2))
+  // The British Shorthair chin follows the head envelope. A large independent
+  // bulge here previously extended the entire lower face into a beak in profile.
+  const chin = shorthair ? 0.035 * Math.exp(-(((y + 0.18) / 0.14) ** 2))
     * (1 - smoothstep(0.25, 0.60, Math.abs(x))) : 0;
   return (muzzle + cheek + snout + chin - forehead) * smoothstep(0.10, 0.55, depth);
 }
