@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => ({
     name: 'facai-exclude-whale-textures',
     enforce: 'pre',
     resolveId(source) {
-      return source.startsWith('./assets/dafeiyu/') ? EXCLUDED_WHALE_TEXTURE : null;
+      return source.startsWith('./assets/dafeiyu/') || source === './assets/tudou/reference.png' ? EXCLUDED_WHALE_TEXTURE : null;
     },
     load(id) {
       return id === EXCLUDED_WHALE_TEXTURE ? 'export default "";' : null;

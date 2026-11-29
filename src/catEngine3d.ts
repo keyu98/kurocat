@@ -50,12 +50,13 @@ const LONGHAIR_TAIL_REST = [
 ];
 
 const SHORTHAIR_TAIL_REST = [
-  new THREE.Vector3(0.46, 0.24, -0.25),
-  new THREE.Vector3(0.80, 0.22, -0.32),
-  new THREE.Vector3(1.06, 0.33, -0.42),
-  new THREE.Vector3(1.16, 0.53, -0.48),
-  new THREE.Vector3(1.07, 0.73, -0.48),
-  new THREE.Vector3(0.86, 0.80, -0.42),
+  // Reconstructed from corresponding centerline points in both approved views.
+  new THREE.Vector3(0.55, 0.100, -0.280),
+  new THREE.Vector3(0.925, 0.159, -0.135),
+  new THREE.Vector3(1.113, 0.352, -0.165),
+  new THREE.Vector3(1.083, 0.614, -0.184),
+  new THREE.Vector3(0.990, 0.788, -0.162),
+  new THREE.Vector3(0.898, 0.881, -0.114),
 ];
 
 const SHORTHAIR_TAIL_SLEEP = [
@@ -133,6 +134,7 @@ function createCleanLimb(
     order?: number;
     capStart?: boolean;
     capEnd?: boolean;
+    surfaceNormals?: boolean;
   },
 ): SimpleLimb3D {
   const order = opts.order ?? 0;
@@ -144,7 +146,7 @@ function createCleanLimb(
   if (opts.capStart !== false) capTs.push(0);
   if (opts.capEnd !== false) capTs.push(1);
   for (let i = 0; i < capTs.length; i++) {
-    const cap = new THREE.Mesh(CAP_GEO, opts.fill);
+    const cap = new THREE.Mesh(opts.surfaceNormals ? new THREE.SphereGeometry(1, 24, 16) : CAP_GEO, opts.fill);
     cap.renderOrder = order;
     parent.add(cap);
     caps.push(cap);
@@ -158,6 +160,7 @@ function createCleanLimb(
     },
     update(point, radius) {
       fill.update(point, radius);
+      if (opts.surfaceNormals) fill.mesh.geometry.computeVertexNormals();
       capTs.forEach((t, idx) => {
         point(t, tmp);
         const r = Math.max(0.002, radius(t));
@@ -1659,12 +1662,14 @@ export class KuroCatEngine3D {
         this.headMount.add(model.head);
         this.ears.forEach((ear, i) => ear.group.add(model.ears[i]));
         this.scene.add(...model.forelegs.map((foreleg) => foreleg.mesh));
+        if (model.toeCaps.length) this.scene.add(...model.toeCaps);
         this.scene.add(model.swatPaw.root);
         const tail = createCleanLimb(this.scene, {
           segments: 38,
           radial: 16,
           fill: model.tailMaterial,
           capStart: false,
+          surfaceNormals: skin.id === TUDOU.id,
         });
         cached = { model, tail };
         this.sculptedModels.set(skin.id, cached);
@@ -1680,6 +1685,7 @@ export class KuroCatEngine3D {
       model.head.visible = active;
       for (const ear of model.ears) ear.visible = active;
       for (const foreleg of model.forelegs) foreleg.mesh.visible = active;
+      for (const cap of model.toeCaps) cap.visible = active;
       if (!active) model.swatPaw.root.visible = false;
       tail.setVisible(active);
     }
@@ -1695,8 +1701,8 @@ export class KuroCatEngine3D {
       paw.material = this.longhairActive && this.longhairModel ? this.longhairModel.limbMaterial : this.pawMat;
       const shortCoat = this.longhairActive && this.longhairModel?.shorthair;
       const side = Math.sign(paw.position.x);
-      paw.position.set(side * (shortCoat ? 0.43 : 0.56), shortCoat ? 0.10 : 0.065, shortCoat ? 0.31 : 0.34);
-      paw.scale.set(shortCoat ? 0.16 : 0.185, shortCoat ? 0.12 : 0.11, shortCoat ? 0.18 : 0.165);
+      paw.position.set(side * (shortCoat ? 0.54 : 0.56), shortCoat ? 0.10 : 0.065, shortCoat ? 0.37 : 0.34);
+      paw.scale.set(shortCoat ? 0.19 : 0.185, shortCoat ? 0.13 : 0.11, shortCoat ? 0.19 : 0.165);
     }
     this.tailLimb.setVisible(!this.longhairActive);
     this.longhairTail?.setVisible(this.longhairActive);
@@ -2204,7 +2210,8 @@ export class KuroCatEngine3D {
 
     // 1) Camera smooth 360° turntable framing (skip redundant lookAt matrix rebuild when static)
     const az = (this.sOrbitAz.step(this.orbitAzimuthTarget, dt) * Math.PI) / 180;
-    const el = (this.sOrbitEl.step(this.orbitElevTarget, dt) * Math.PI) / 180;
+    const orbitEl = this.sOrbitEl.step(this.orbitElevTarget, dt);
+    const el = ((longhair?.shorthair ? clamp(orbitEl - 10.5, 8, 60) : orbitEl) * Math.PI) / 180;
     const is108 = this.desk.getLayoutId() === '108';
     const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}`;
     if (camKey !== this.lastCamKey) {
@@ -2596,8 +2603,7 @@ export class KuroCatEngine3D {
       this.longhairTail.update(tailPath, (u) => {
         const wave = 1 + 0.027 * Math.sin(34 * u) * Math.sin(Math.PI * u);
         const plume = longhair.shorthair
-          ? (0.145 + 0.035 * Math.sin(Math.PI * u))
-            * Math.sqrt(Math.max(0.0001, 1 - (Math.max(0, u - 0.86) / 0.14) ** 2))
+          ? (0.125 + 0.065 * Math.sin(Math.PI * u) ** 2)
           : 0.106 + 0.086 * Math.sin(Math.PI * u) ** 1.45;
         return mix(plume * wave, slender(u), this.tailTap.reach * smoothstep(0.46, 1, u));
       });
@@ -2624,7 +2630,8 @@ export class KuroCatEngine3D {
       paw.tuckWeight += (wantTuck - paw.tuckWeight) * approach(wantTuck ? 6.5 : 22, dt);
 
       if (longhair) {
-        this.tmpPawLocal.set(paw.side * (longhair.shorthair ? 0.145 : 0.18), 0.14 - this.sleepAmt * 0.04, 0.725);
+        this.tmpPawLocal.set(paw.side * (longhair.shorthair ? 0.145 : 0.18),
+          (longhair.shorthair ? 0.01 : 0.14) - this.sleepAmt * 0.04, 0.725);
       } else {
         this.tmpPawLocal.set(paw.side * 0.24, 0.16 - this.sleepAmt * 0.06, 0.54);
       }
@@ -2666,7 +2673,7 @@ export class KuroCatEngine3D {
         ? this.tmpV1.set(arm.s * mix(0.37, 0.22, tuck), mix(0.78, 0.74, tuck), mix(0.29, 0.48, tuck))
         : arm.shoulderLocal;
       if (longhair?.shorthair) {
-        shoulderLocal.y = mix(0.88, 1.02, tuck);
+        shoulderLocal.y = mix(0.88, 1.16, tuck);
         shoulderLocal.z = mix(0.18, 0.32, tuck);
       }
       this.attachLocal(shoulderLocal, arm.shoulder);
@@ -2679,7 +2686,7 @@ export class KuroCatEngine3D {
       this.tmpArmOff.set(
         arm.s * (onMouse ? 0.09 : 0.14 * (1 - tuck * 0.85)),
         -0.06 + lift * 0.32,
-        mix(0.18, 0.02, tuck),
+        mix(0.18, longhair?.shorthair ? 0.20 : 0.02, tuck),
       );
       arm.c1.copy(arm.shoulder).lerp(arm.hand, 0.36).add(this.tmpArmOff);
 
@@ -2720,6 +2727,42 @@ export class KuroCatEngine3D {
           const shoulderRound = longhair.shorthair ? smoothstep(0, 0.12, u) : 1;
           return pad * Math.sqrt(Math.max(0.0001, 1 - roundEnd * roundEnd)) * shoulderRound;
         });
+        if (longhair.shorthair) foreleg.mesh.geometry.computeVertexNormals();
+        if (longhair.shorthair && tuck > 0.999 && !this.asleep
+          && !foreleg.mesh.geometry.hasAttribute('referencePosition')) {
+          const rest = foreleg.mesh.geometry.attributes.position.clone();
+          this.catRoot.updateMatrixWorld(true);
+          const inverseRoot = this.catRoot.matrixWorld.clone().invert();
+          const point = new THREE.Vector3();
+          for (let i = 0; i < rest.count; i++) {
+            point.fromBufferAttribute(rest, i).applyMatrix4(inverseRoot);
+            rest.setXYZ(i, point.x, point.y, point.z);
+          }
+          foreleg.mesh.geometry.setAttribute('referencePosition', rest);
+          foreleg.mesh.geometry.setAttribute('referenceWeight',
+            new THREE.Float32BufferAttribute(new Float32Array(rest.count).fill(1), 1));
+        }
+        const toeCap = longhair.toeCaps[arm.s < 0 ? 0 : 1];
+        if (toeCap) {
+          toeCap.visible = !(swatPose?.side === arm.s && swatPose.lift > 0.12);
+          toeCap.position.copy(arm.hand);
+          toeCap.position.y += mix(0.155, 0.16, tuck);
+          toeCap.position.z += 0.018;
+          toeCap.scale.set(0.14, mix(0.085, 0.115, tuck), 0.15);
+          if (tuck > 0.999 && !this.asleep && !toeCap.geometry.hasAttribute('referencePosition')) {
+            toeCap.updateMatrixWorld(true);
+            const rest = toeCap.geometry.attributes.position.clone();
+            const toRoot = this.catRoot.matrixWorld.clone().invert().multiply(toeCap.matrixWorld);
+            const point = new THREE.Vector3();
+            for (let i = 0; i < rest.count; i++) {
+              point.fromBufferAttribute(rest, i).applyMatrix4(toRoot);
+              rest.setXYZ(i, point.x, point.y, point.z);
+            }
+            toeCap.geometry.setAttribute('referencePosition', rest);
+            toeCap.geometry.setAttribute('referenceWeight',
+              new THREE.Float32BufferAttribute(new Float32Array(rest.count).fill(1), 1));
+          }
+        }
         continue;
       }
 

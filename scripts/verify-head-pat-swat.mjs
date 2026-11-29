@@ -293,6 +293,8 @@ try {
   });
   assert.deepEqual(Object.entries(checks.leftPaw).filter(([, value]) => !value), [], "Left paw checks");
   if (tudou) {
+    await page.waitForFunction(() => g.longhairModel.coat.uniforms.uReferenceReady.value === 1
+      && g.longhairModel.limbMaterial.uniforms.uReferenceReady.value === 1);
     checks.skinSwitching = await page.evaluate(async () => {
       const { ORANGE_WHITE_LONGHAIR, TUDOU, DEFAULT_BUILTIN_CATS } = await import('/src/catSkins.ts');
       const model = g.longhairModel;
@@ -303,10 +305,23 @@ try {
         g.renderer.render(g.scene, g.camera);
         const visible = [...g.sculptedModels.values()].filter(({ model }) => model.body.visible);
         if (visible.length !== (skin.id === 'black' ? 0 : 1)) throw Error('Overlapping sculpted models');
+        for (const [id, { model }] of g.sculptedModels) {
+          if (id !== skin.id && model.toeCaps.some(cap => cap.visible)) throw Error('Inactive cat left visible toes');
+        }
         if (g.clawScratches.sprite.visible) throw Error('Stale scratches after skin switch');
       }
       out.reusesGeometry = model === g.longhairModel && g.sculptedModels.size === 2;
       out.facaiRetainsLongCoat = !g.sculptedModels.get(ORANGE_WHITE_LONGHAIR.id).model.shorthair;
+      out.approvedReferenceLoaded = model.coat.uniforms.uReferenceTexture.value.image.width === 1774
+        && model.coat.uniforms.uReferenceTexture.value.image.height === 887;
+      const projector = model.coat.uniforms.uReferenceFront.value.clone();
+      const cameraX = g.camera.position.x;
+      g.orbitAzimuthTarget = 30;
+      for (let i = 0; i < 60; i++) g.update(0.016);
+      out.referenceStableDuringOrbit = Math.abs(g.camera.position.x - cameraX) > 0.1
+        && projector.equals(model.coat.uniforms.uReferenceFront.value);
+      g.orbitAzimuthTarget = 0;
+      for (let i = 0; i < 60; i++) g.update(0.016);
       out.finiteGeometry = [...g.sculptedModels.values()].every(({ model }) =>
         [...model.body.geometry.attributes.position.array].every(Number.isFinite));
       return out;

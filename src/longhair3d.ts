@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { CatSkinConfig } from './catSkins';
 import { clamp, mergeStaticGeometries, smoothstep, TaperTube3D } from './keyboard3d';
+import { attachTudouReference } from './tudouReference3d';
 
 const HEAD_Y = 0.125;
 const HEAD_Z = 0.055;
 const HEAD_XR = 0.675;
 const HEAD_YR = 0.53;
+const TUDOU_CROWN_YR = 0.50;
 const HEAD_ZR = 0.505;
 const NOSE_Y = -0.102;
 const HEAD_DROP = 0.025;
@@ -13,11 +15,14 @@ const HEAD_FORWARD = 0.025;
 const HEAD_SCALE = new THREE.Vector3(0.79, 0.77, 0.94);
 // Proportions taken from art-guide-v2: wide lower cheeks, a low crown and
 // a chin nestled into the chest, rather than a sphere perched on an egg.
-const TUDOU_HEAD_SCALE = new THREE.Vector3(0.94, 1.10, 1.0);
+const TUDOU_HEAD_SCALE = new THREE.Vector3(0.83, 1.05, 1.20);
 const TUDOU_HEAD_DROP = 0.15;
 const TUDOU_HEAD_FORWARD = 0.09;
 const TUDOU_RUFF_BASE = 0.93;
-const TUDOU_FACE_BASE = 1.26;
+const TUDOU_FACE_BASE = 1.20;
+const TUDOU_EYE = { x: 0.250, y: 0.165, rx: 0.165, ry: 0.135 };
+const TUDOU_NOSE_Y = 0.035;
+const TUDOU_MUZZLE = { x: 0.094, y: TUDOU_NOSE_Y - 0.048, rx: 0.120, ry: 0.070, rz: 0.036, lift: 0.010 };
 const TORSO_HEIGHT = 1.46;
 const RUFF_BASE = 1.045;
 const FACE_BASE = 1.371;
@@ -28,8 +33,9 @@ function tuft(y: number, root: number, tip: number, softness = 0.11): number {
 
 function cheekWidth(latitude: number, shorthair = false): number {
   if (shorthair) return 1
-    + 0.14 * Math.exp(-(((latitude + 0.20) / 0.45) ** 2))
-    + 0.16 * Math.exp(-(((latitude + 0.45) / 0.32) ** 2));
+    + 0.085 * Math.exp(-(((latitude - 0.28) / 0.38) ** 2))
+    + 0.25 * Math.exp(-(((latitude + 0.30) / 0.45) ** 2))
+    + 0.30 * Math.exp(-(((latitude + 0.60) / 0.32) ** 2));
   const jowl = (latitude + 0.46) / 0.405;
   const lowerCheek = (latitude + 0.66) / 0.245;
   return 1
@@ -43,17 +49,19 @@ function cheekWidth(latitude: number, shorthair = false): number {
 function faceRelief(x: number, y: number, depth: number, shorthair = false): number {
   const left = (x + 0.092) / (shorthair ? 0.14 : 0.108);
   const right = (x - 0.092) / (shorthair ? 0.14 : 0.108);
-  const vertical = (y + (shorthair ? -0.152 : 0.158)) / (shorthair ? 0.105 : 0.087);
-  const muzzle = (shorthair ? 0.075 : 0.051) * (Math.exp(-left * left) + Math.exp(-right * right)) * Math.exp(-vertical * vertical);
+  const vertical = (y - (shorthair ? TUDOU_MUZZLE.y : -0.158)) / (shorthair ? 0.105 : 0.087);
+  const muzzle = (shorthair ? 0.045 : 0.051) * (Math.exp(-left * left) + Math.exp(-right * right)) * Math.exp(-vertical * vertical);
   // Broader pads below the eyes give the developed jowls depth in profile.
   const cheekX = (Math.abs(x) - 0.47) / 0.183;
   const cheekY = (y + (shorthair ? 0.03 : 0.145)) / 0.151;
   const cheek = (shorthair ? 0.040 : 0.087) * Math.exp(-cheekX * cheekX - cheekY * cheekY);
   const bridgeX = x / 0.31;
-  const bridgeY = (y + (shorthair ? -0.195 : 0.108)) / 0.167;
-  const snout = 0.027 * Math.exp(-bridgeX * bridgeX - bridgeY * bridgeY);
+  const bridgeY = (y - (shorthair ? TUDOU_NOSE_Y - 0.005 : -0.108)) / 0.167;
+  const snout = (shorthair ? 0.015 : 0.027) * Math.exp(-bridgeX * bridgeX - bridgeY * bridgeY);
   const forehead = (shorthair ? 0.008 : 0.031) * smoothstep(-0.010, 0.32, y);
-  return (muzzle + cheek + snout - forehead) * smoothstep(0.10, 0.55, depth);
+  const chin = shorthair ? 0.14 * Math.exp(-(((y + 0.18) / 0.14) ** 2))
+    * (1 - smoothstep(0.25, 0.60, Math.abs(x))) : 0;
+  return (muzzle + cheek + snout + chin - forehead) * smoothstep(0.10, 0.55, depth);
 }
 
 function ruffSpread(y: number, shorthair = false): number {
@@ -63,7 +71,7 @@ function ruffSpread(y: number, shorthair = false): number {
 }
 
 function faceZ(x: number, y: number, shorthair = false): number {
-  const v = (y - HEAD_Y) / HEAD_YR;
+  const v = (y - HEAD_Y) / (shorthair && y > HEAD_Y ? TUDOU_CROWN_YR : HEAD_YR);
   const ring = Math.sqrt(Math.max(0, 1 - v * v));
   const width = HEAD_XR * cheekWidth(v, shorthair) * ring + ruffSpread(y, shorthair) / HEAD_SCALE.x;
   const u = x / Math.max(0.001, width);
@@ -82,12 +90,12 @@ function makeCoatGeometry(
   const ruffBase = shorthair ? TUDOU_RUFF_BASE : RUFF_BASE;
   const faceBase = shorthair ? TUDOU_FACE_BASE : FACE_BASE;
   // The guide has a seated pear with low hips and a broad, nearly level base.
-  if (shorthair) radiusAtHeight = (height) => 0.75
-    * Math.sqrt(Math.max(0, 1 - ((height - 0.58) / 0.74) ** 2))
+  if (shorthair) radiusAtHeight = (height) => 0.88
+    * Math.sqrt(Math.max(0, 1 - ((height - 0.52) / 0.80) ** 2))
     * smoothstep(0, 0.075, height);
   const rings = 86;
   const sides = 64;
-  const crown = headCenter + headScale.y * (HEAD_Y + HEAD_YR);
+  const crown = headCenter + headScale.y * (HEAD_Y + (shorthair ? TUDOU_CROWN_YR : HEAD_YR));
   const position: number[] = [];
   const coatPosition: number[] = [];
   const facePosition: number[] = [];
@@ -107,10 +115,15 @@ function makeCoatGeometry(
     const flank = shorthair ? 0 : tuft(y, 0.38, -0.14 + 0.075 * Math.cos(spread * 12.0), 0.14)
       * smoothstep(0.42, 0.9, Math.abs(x));
     const hipWidth = shorthair ? 1 : 0.965 + 0.035 * smoothstep(0.43, RUFF_BASE, height);
-    const sideDepth = depthRatio * (1 - 0.068 * smoothstep(0.10, 0.90, -aroundZ));
+    const sideDepth = (shorthair ? 0.88 : depthRatio) * (1 - 0.068 * smoothstep(0.10, 0.90, -aroundZ));
+    const chestX = Math.abs(aroundX * radius);
+    const chestRidge = shorthair ? 0.045
+      * Math.exp(-(((chestX - (0.17 + 0.10 * smoothstep(0.2, 1.1, height))) / 0.105) ** 2))
+      * smoothstep(0.10, 0.36, height) * (1 - smoothstep(0.9, 1.18, height))
+      * smoothstep(0.2, 0.95, aroundZ) : 0;
     return {
       x: aroundX * radius * hipWidth * (1 + 0.12 * ruff + 0.04 * flank),
-      z: aroundZ * radius * sideDepth + 0.075 * ruff - 0.035,
+      z: aroundZ * radius * sideDepth + 0.075 * ruff - 0.035 + chestRidge,
       coatX: x * (1.045 - 0.13 * y + 0.24 * ruff + 0.070 * flank),
       coatY: y,
       coatZ: z * (1 - 0.07 * y) + 0.21 * ruff,
@@ -119,7 +132,7 @@ function makeCoatGeometry(
 
   const faceRing = (height: number, aroundX: number, aroundZ: number) => {
     const y = (height - headCenter) / headScale.y;
-    const latitude = clamp((y - HEAD_Y) / HEAD_YR, -1, 1);
+    const latitude = clamp((y - HEAD_Y) / (shorthair && y > HEAD_Y ? TUDOU_CROWN_YR : HEAD_YR), -1, 1);
     const ring = Math.sqrt(1 - latitude * latitude);
     const x = aroundX * ring * HEAD_XR * cheekWidth(latitude, shorthair);
     const surfaceX = x + aroundX * ruffSpread(y, shorthair) / headScale.x;
@@ -239,16 +252,33 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
         uniform float uSquash, uNeckBase, uNeckFill;
         varying vec3 vFace;
         varying float vHeadMix;
+        #ifdef TUDOU
+          varying vec3 vRestPosition, vRestNormal;
+        #endif
+      #endif
+      #if defined(LIMB) && defined(TUDOU)
+        attribute vec3 referencePosition;
+        attribute float referenceWeight;
+        varying vec3 vRestPosition;
+        varying float vReferenceWeight;
       #endif
       varying vec3 vLocation, vNormal, vView;
       varying vec2 vWorldXY;
       void main() {
         vec4 posed = vec4(position, 1.0);
         vec3 posedNormal = normal;
+        #if defined(LIMB) && defined(TUDOU)
+          vRestPosition = referencePosition;
+          vReferenceWeight = referenceWeight;
+        #endif
         #ifdef COAT
+          #ifdef TUDOU
+            vRestPosition = position;
+            vRestNormal = normal;
+          #endif
           vLocation = coatPosition;
           vFace = facePosition;
-          vHeadMix = smoothstep(${shorthair ? '1.13, 1.28' : '1.285, 1.403'}, position.y);
+          vHeadMix = smoothstep(${shorthair ? '1.08, 1.22' : '1.285, 1.403'}, position.y);
           float bend = smoothstep(uNeckBase, ${shorthair ? TUDOU_FACE_BASE : FACE_BASE}, position.y);
           vec4 torso = uTorsoPose * posed;
           torso.y *= 1.0 - uSquash * smoothstep(0.18, 1.98, position.y);
@@ -271,6 +301,21 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
         uniform vec3 uFlank, uOrange;
         varying vec3 vFace;
         varying float vHeadMix;
+        #ifdef TUDOU
+          uniform sampler2D uReferenceTexture;
+          uniform mat4 uReferenceFront, uReferenceQuarter;
+          uniform vec4 uReferenceFrontUv, uReferenceQuarterUv;
+          uniform float uReferenceReady;
+          varying vec3 vRestPosition, vRestNormal;
+        #endif
+      #endif
+      #if defined(LIMB) && defined(TUDOU)
+        uniform sampler2D uReferenceTexture;
+        uniform mat4 uReferenceFront, uReferenceQuarter;
+        uniform vec4 uReferenceFrontUv, uReferenceQuarterUv;
+        uniform float uReferenceReady;
+        varying vec3 vRestPosition;
+        varying float vReferenceWeight;
       #endif
       varying vec3 vLocation, vNormal, vView;
       varying vec2 vWorldXY;
@@ -291,6 +336,17 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
         return exp(-t * t);
       }
 
+      #if (defined(COAT) || defined(LIMB)) && defined(TUDOU)
+      vec4 referenceSample(mat4 projector, vec4 mapping, vec2 range) {
+        vec4 projected = projector * vec4(vRestPosition, 1.0);
+        vec2 uv = projected.xy / projected.w * mapping.xy + mapping.zw;
+        vec4 color = texture2D(uReferenceTexture, uv);
+        color.a *= step(range.x, uv.x) * step(uv.x, range.y)
+                 * step(0.05, uv.y) * step(uv.y, 0.95);
+        return color;
+      }
+      #endif
+
       void main() {
         vec3 color = uCream;
         #ifdef COAT
@@ -302,30 +358,44 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
           // The guide's white lower third wraps around both cheeks into the
           // chin. It is a coat boundary, not a little oval stuck on the nose.
           float cheekFront = smoothstep(-0.20, 0.24, p.z);
-          float cheekEdge = mix(-0.16, 0.170 + 0.020 * cos(9.0 * p.x)
+          float cheekEdge = mix(-0.16, 0.100 + 0.014 * cos(13.0 * p.x) + 0.003 * sin(35.0 * p.x)
                                       - 0.090 * smoothstep(0.30, 0.65, abs(p.x)), cheekFront);
-          float muzzle = 1.0 - smoothstep(cheekEdge - 0.022, cheekEdge + 0.022, p.y);
-          float bridge = oval(p.xy, vec2(-0.048, 0.230), vec2(0.044, 0.130)) * front;
+          float muzzle = 1.0 - smoothstep(cheekEdge - 0.034, cheekEdge + 0.034, p.y);
+          float bridge = oval(p.xy, vec2(-0.048, 0.120), vec2(0.044, 0.130)) * front;
           float jaw = max(muzzle, bridge);
           color = mix(uGinger, uRuff, jaw);
           vec2 fleck = vec2(p.x + 0.007 * sin(43.0 * p.y), p.y);
-          float forehead = oval(fleck, vec2(0.003, 0.535), vec2(0.034, 0.060)) * front;
+          float diamond = abs((fleck.x - 0.003) / 0.055) + abs((fleck.y - 0.535) / 0.085);
+          float forehead = (1.0 - smoothstep(0.77, 1.08, diamond)) * front;
           color = mix(color, uOrange, forehead);
+          // Soft contact shadows seat the eyes and the two muzzle lobes in the sculpt.
+          float eyeL = length((p.xy - vec2(-${TUDOU_EYE.x}, ${TUDOU_EYE.y})) / vec2(${TUDOU_EYE.rx}, ${TUDOU_EYE.ry}));
+          float eyeR = length((p.xy - vec2(${TUDOU_EYE.x}, ${TUDOU_EYE.y})) / vec2(${TUDOU_EYE.rx}, ${TUDOU_EYE.ry}));
+          float eyeContact = max(falloff(eyeL - 1.02, 0.12), falloff(eyeR - 1.02, 0.12));
+          float padL = length((p.xy - vec2(-${TUDOU_MUZZLE.x}, ${TUDOU_MUZZLE.y})) / vec2(${TUDOU_MUZZLE.rx}, ${TUDOU_MUZZLE.ry}));
+          float padR = length((p.xy - vec2(${TUDOU_MUZZLE.x}, ${TUDOU_MUZZLE.y})) / vec2(${TUDOU_MUZZLE.rx}, ${TUDOU_MUZZLE.ry}));
+          float padContact = max(falloff(padL - 1.05, 0.20), falloff(padR - 1.05, 0.20));
+          color *= 1.0 - front * (0.11 * eyeContact + 0.065 * padContact);
+          vec2 sweep = vec2(abs(p.x), p.y);
+          float cheekFlow = furLock(sweep, vec2(0.44, 0.39), vec2(0.47, 0.14), -0.055, 0.10);
+          color *= 1.0 - 0.035 * cheekFlow * (1.0 - jaw) * front;
           vec3 faceColor = color;
           p = vLocation;
           // Blue-gray saddle, rump and flanks surround a broad white chest.
-          float sideBack = smoothstep(0.17, 0.48, -p.z + 0.62 * abs(p.x));
+          float sideBack = smoothstep(0.08, 0.30, -p.z + 1.05 * abs(p.x));
           float saddle = sideBack * smoothstep(-0.95, -0.68, p.y);
           color = mix(uCream, uFlank, saddle);
           vec2 patchUv = vec2(p.x + 0.045 * sin(11.0 * p.y), p.y + 0.04 * sin(13.0 * p.x));
-          float orange = oval(patchUv, vec2(-0.77, 0.40), vec2(0.26, 0.23));
-          orange = max(orange, oval(patchUv, vec2(0.86, -0.40), vec2(0.30, 0.25)));
+          float orange = oval(patchUv, vec2(-0.77, 0.40), vec2(0.28, 0.27));
+          orange = max(orange, oval(patchUv, vec2(0.86, -0.30), vec2(0.34, 0.37)));
           orange = max(orange, oval(patchUv, vec2(0.20, -0.30), vec2(0.30, 0.22)));
           orange = max(orange, oval(patchUv, vec2(-0.43, -0.62), vec2(0.23, 0.17)));
           orange = max(orange, oval(patchUv, vec2(0.38, 0.58), vec2(0.22, 0.20)));
           color = mix(color, uOrange, orange * saddle);
           float bib = smoothstep(0.20, 0.65, p.z) * (1.0 - smoothstep(0.50, 0.88, abs(p.x)));
           color = mix(color, uRuff, bib);
+          float folds = furLock(vec2(abs(p.x), p.y), vec2(0.17, 0.59), vec2(0.26, -0.56), -0.073, 0.058);
+          color *= 1.0 - 0.085 * folds * smoothstep(0.45, 0.82, p.z);
           color = mix(color, faceColor, vHeadMix);
           #else
           float faceEdge = -0.054 + 0.063 * falloff(x - 0.28, 0.160)
@@ -433,9 +503,16 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
           float key = max(0.0, dot(normal, normalize(vec3(-0.65, 0.65, 0.55))));
           float fill = max(0.0, dot(normal, normalize(vec3(0.70, 0.15, 0.50))));
           float pale = smoothstep(0.50, 0.80, dot(color, vec3(0.299, 0.587, 0.114)));
-          vec3 matteLight = mix(vec3(0.69, 0.66, 0.66), vec3(0.80, 0.77, 0.74), pale)
-                         + mix(vec3(0.34, 0.33, 0.32), vec3(0.24, 0.24, 0.24), pale) * key
+          vec3 matteLight = mix(vec3(0.56, 0.53, 0.53), vec3(0.86, 0.84, 0.83), pale)
+                         + mix(vec3(0.47, 0.45, 0.43), vec3(0.22, 0.21, 0.20), pale) * key
                          + vec3(0.035) * fill;
+          #ifdef COAT
+            matteLight += vec3(0.12) * jaw * vHeadMix;
+          #endif
+          matteLight = min(matteLight, vec3(1.025));
+          #ifdef TUDOU_TAIL
+            matteLight = vec3(0.78, 0.76, 0.77) + vec3(0.24) * key;
+          #endif
           color = color * matteLight + vec3(0.008) * edge * key;
         #elif defined(COAT)
           // The folded chin and ruff share lighting as well as geometry.
@@ -447,6 +524,32 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
           color = mix(color, uRuff, shoulder * 0.82) * torsoLight * (1.0 - edge * 0.032);
         #else
           color = color * sculptLight + rim;
+        #endif
+        #if defined(COAT) && defined(TUDOU)
+        if (uReferenceReady > 0.5) {
+          vec4 frontPaint = referenceSample(uReferenceFront, uReferenceFrontUv, vec2(0.065, 0.505));
+          vec4 sidePaint = referenceSample(uReferenceQuarter, uReferenceQuarterUv, vec2(0.53, 0.995));
+          float side = smoothstep(0.15, 0.8, vRestNormal.x) * (1.0 - smoothstep(0.25, 0.85, vRestNormal.z));
+          float fw = (1.0 - side) * frontPaint.a * smoothstep(-0.05, 0.4, vRestNormal.z);
+          float sw = side * sidePaint.a * smoothstep(0.0, 0.3, vRestNormal.x * 0.5 + vRestNormal.z * 0.866);
+          vec3 paint = (frontPaint.rgb * fw + sidePaint.rgb * sw) / max(0.0001, fw + sw);
+          // Eyes, muzzle and moving legs remain separate geometry. Remove their
+          // baked counterparts from the paint rather than leaving extra features.
+          float eyeCut = 1.0 - smoothstep(1.05, 1.45, min(eyeL, eyeR));
+          float muzzleCut = oval(vFace.xy, vec2(0.0, ${TUDOU_MUZZLE.y}), vec2(0.255, 0.145));
+          float faceCut = max(eyeCut, muzzleCut) * vHeadMix * smoothstep(0.12, 0.35, vFace.z);
+          float earCut = smoothstep(0.28, 0.42, abs(vFace.x)) * smoothstep(0.40, 0.52, vFace.y) * vHeadMix;
+          float legCut = (1.0 - smoothstep(0.36, 0.52, abs(vRestPosition.x)))
+                       * (1.0 - smoothstep(0.85, 1.12, vRestPosition.y))
+                       * smoothstep(0.2, 0.6, vRestPosition.z);
+          color = mix(color, paint, clamp(fw + sw, 0.0, 1.0) * (1.0 - max(max(faceCut, legCut), earCut)));
+        }
+        #endif
+        #if defined(LIMB) && defined(TUDOU)
+        if (uReferenceReady > 0.5 && vReferenceWeight > 0.5) {
+          vec4 paint = referenceSample(uReferenceFront, uReferenceFrontUv, vec2(0.065, 0.505));
+          color = mix(color, paint.rgb, paint.a);
+        }
         #endif
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
@@ -475,7 +578,7 @@ function makeFacePatch(cx: number, cy: number, rx: number, ry: number, tilt: num
   return geometry;
 }
 
-function eyeMaterial(): THREE.ShaderMaterial {
+function eyeMaterial(shorthair = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -521,7 +624,7 @@ function eyeMaterial(): THREE.ShaderMaterial {
           float lowerGlow = smoothstep(0.05, 0.82, -p.y) * (1.0 - smoothstep(0.65, 0.94, r));
           amber = mix(amber, min(amber * 1.20 + 0.04, vec3(1.0)), lowerGlow * 0.45);
           color = mix(amber, amber * 0.53, smoothstep(0.83, 0.98, r) * 0.55);
-          float pupilR = length((p - uGaze) / vec2(mix(0.55, 0.28, uAnger), 0.67));
+          float pupilR = length((p - uGaze) / vec2(mix(${shorthair ? '0.62' : '0.55'}, 0.28, uAnger), 0.67));
           float pupilAA = max(0.023, fwidth(pupilR) * 0.58);
           float pupil = (1.0 - smoothstep(1.0 - pupilAA, 1.0 + pupilAA, pupilR))
                         * (1.0 - smoothstep(0.90, 0.97, r));
@@ -637,6 +740,7 @@ export class LonghairModel3D {
   public readonly head = new THREE.Group();
   public readonly ears: THREE.Group[] = [];
   public readonly hitMeshes: THREE.Mesh[];
+  public readonly toeCaps: THREE.Mesh[] = [];
   public readonly tailMaterial = sculptMaterial('SOLID');
   public readonly limbMaterial = sculptMaterial('LIMB');
   public readonly swatPaw = new LonghairSwatPaw3D(this.limbMaterial);
@@ -662,17 +766,18 @@ export class LonghairModel3D {
     public readonly shorthair = false,
   ) {
     this.coat = sculptMaterial('COAT', shorthair);
+    if (shorthair) attachTudouReference(this.coat);
     const surfaceZ = (x: number, y: number) => faceZ(x, y, shorthair);
-    const noseY = shorthair ? 0.200 : NOSE_Y;
+    const noseY = shorthair ? TUDOU_NOSE_Y : NOSE_Y;
     const muzzleY = noseY - 0.048;
     // The target has two small sculpted muzzle lobes. Keep the nose and smile
     // on their surface, including when the whole head bends during sleep.
     const muzzleSurfaceZ = (x: number, y: number) => {
       let z = surfaceZ(x, y);
       if (shorthair) for (const side of [-1, 1]) {
-        const cx = side * 0.098;
-        const r2 = ((x - cx) / 0.126) ** 2 + ((y - muzzleY) / 0.078) ** 2;
-        if (r2 < 1) z = Math.max(z, surfaceZ(cx, muzzleY) + 0.018 + 0.052 * Math.sqrt(1 - r2));
+        const cx = side * TUDOU_MUZZLE.x;
+        const r2 = ((x - cx) / TUDOU_MUZZLE.rx) ** 2 + ((y - muzzleY) / TUDOU_MUZZLE.ry) ** 2;
+        if (r2 < 1) z = Math.max(z, surfaceZ(cx, muzzleY) + TUDOU_MUZZLE.lift + TUDOU_MUZZLE.rz * Math.sqrt(1 - r2));
       }
       return z;
     };
@@ -691,7 +796,7 @@ export class LonghairModel3D {
     const hitPosition = hitGeometry.attributes.position;
     for (let i = 0; i < hitPosition.count; i++) {
       const latitude = hitPosition.getY(i);
-      const y = HEAD_Y + latitude * HEAD_YR;
+      const y = HEAD_Y + latitude * (shorthair && latitude > 0 ? TUDOU_CROWN_YR : HEAD_YR);
       const ring = Math.sqrt(Math.max(0.0001, 1 - latitude * latitude));
       const width = HEAD_XR * cheekWidth(latitude, shorthair) + ruffSpread(y, shorthair) / (HEAD_SCALE.x * ring);
       const x = hitPosition.getX(i) * width;
@@ -707,8 +812,8 @@ export class LonghairModel3D {
       const padGeometry = new THREE.SphereGeometry(1, 24, 16);
       for (const side of [-1, 1]) {
         const pad = new THREE.Mesh(padGeometry, this.muzzleCoat);
-        pad.position.set(side * 0.098, muzzleY, surfaceZ(side * 0.098, muzzleY) + 0.018);
-        pad.scale.set(0.126, 0.078, 0.052);
+        pad.position.set(side * TUDOU_MUZZLE.x, muzzleY, surfaceZ(side * TUDOU_MUZZLE.x, muzzleY) + TUDOU_MUZZLE.lift);
+        pad.scale.set(TUDOU_MUZZLE.rx, TUDOU_MUZZLE.ry, TUDOU_MUZZLE.rz);
         this.head.add(pad);
       }
     }
@@ -730,6 +835,14 @@ export class LonghairModel3D {
     const { mouthMat, whiskerMat } = this;
     const mouthGeos: { geo: THREE.BufferGeometry }[] = [];
     const whiskerGeos: { geo: THREE.BufferGeometry }[] = [];
+    if (shorthair) {
+      const philtrum = new TaperTube3D(6, 5, mouthMat);
+      philtrum.update((t, out) => {
+        const y = noseY - 0.027 - t * 0.025;
+        out.set(0, y, muzzleSurfaceZ(0, y) + 0.012);
+      }, () => 0.0042);
+      mouthGeos.push({ geo: philtrum.mesh.geometry });
+    }
     for (const side of [-1, 1] as const) {
       const ear = new THREE.Group();
       // Share the tabby's tapered ear shell, with Facai's own pink and ivory coat.
@@ -750,9 +863,9 @@ export class LonghairModel3D {
       this.ears.push(ear);
       this.hitMeshes.push(shell);
 
-      const eyeMat = eyeMaterial();
-      const eye = new THREE.Mesh(makeFacePatch(side * (shorthair ? 0.242 : 0.252), shorthair ? 0.300 : 0.101,
-        shorthair ? 0.155 : 0.169, shorthair ? 0.180 : 0.192,
+      const eyeMat = eyeMaterial(shorthair);
+      const eye = new THREE.Mesh(makeFacePatch(side * (shorthair ? TUDOU_EYE.x : 0.252), shorthair ? TUDOU_EYE.y : 0.101,
+        shorthair ? TUDOU_EYE.rx : 0.169, shorthair ? TUDOU_EYE.ry : 0.192,
         shorthair ? 0 : side * 0.045, shorthair), eyeMat);
       this.eyes.push(eyeMat);
       this.head.add(eye);
@@ -760,12 +873,13 @@ export class LonghairModel3D {
       const mouth = new TaperTube3D(12, 5, mouthMat);
       mouth.update((t, out) => {
         const x = side * t * 0.065;
-        const y = noseY - 0.031 - t * 0.014 - Math.sin(Math.PI * t) * 0.024;
+        const y = noseY - (shorthair ? 0.052 : 0.031)
+          - t * (shorthair ? 0.012 : 0.014) - Math.sin(Math.PI * t) * (shorthair ? 0.010 : 0.024);
         out.set(x, y, muzzleSurfaceZ(x, y) + (shorthair ? 0.012 : 0.005));
-      }, (t) => (shorthair ? 0.0055 : 0.0048) - t * 0.0018);
+      }, (t) => (shorthair ? 0.0045 : 0.0048) - t * 0.0018);
       mouthGeos.push({ geo: mouth.mesh.geometry });
 
-      for (let i = 0; i < (shorthair ? 2 : 3); i++) {
+      for (let i = 0; i < (shorthair ? 0 : 3); i++) {
         const x0 = side * (0.215 + i * 0.019);
         const y0 = noseY - (shorthair ? 0.130 : 0.037) - i * 0.032;
         const z0 = surfaceZ(x0, y0) + 0.008;
@@ -787,10 +901,15 @@ export class LonghairModel3D {
     this.head.add(new THREE.Mesh(mergeStaticGeometries(whiskerGeos), whiskerMat));
     for (const { geo } of [...mouthGeos, ...whiskerGeos]) geo.dispose();
     if (shorthair) {
+      attachTudouReference(this.limbMaterial);
+      Object.assign(this.limbMaterial.defaultAttributeValues, { referencePosition: [0, 0, 0], referenceWeight: [0] });
+      const toeGeometry = new THREE.SphereGeometry(1, 24, 16);
+      this.toeCaps.push(new THREE.Mesh(toeGeometry, this.limbMaterial), new THREE.Mesh(toeGeometry.clone(), this.limbMaterial));
       for (const mat of [this.limbMaterial, this.tailMaterial, this.earCoat, this.noseCoat, this.muzzleCoat,
         this.swatPaw.padMaterial]) {
         mat.defines.TUDOU = 1;
       }
+      this.tailMaterial.defines.TUDOU_TAIL = 1;
     }
   }
 
@@ -801,7 +920,7 @@ export class LonghairModel3D {
     setCoatColors(this.coat, skin.furColor, ginger, mark, ruff);
     this.coat.uniforms.uFlank.value.set(skin.flankColor ?? ginger);
     this.coat.uniforms.uOrange.value.set(skin.foreheadBridgeColor ?? skin.calicoPatchColor ?? ginger);
-    setCoatColors(this.limbMaterial, skin.furColor);
+    setCoatColors(this.limbMaterial, this.shorthair ? ruff : skin.furColor);
     this.limbMaterial.uniforms.uRuff.value.set(ruff);
     this.swatPaw.setSkin(skin, this.shorthair);
     this.mouthMat.color.set(skin.mouthColor ?? '#986347');
