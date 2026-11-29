@@ -1,0 +1,7 @@
+Use case: stylized-concept
+Asset type: transparent desktop-pet character art guide for a procedural 3D implementation.
+Input images: images 1 and 2 are the user's real cat Tudou, identity references. Image 3 is Facai, a style reference only.
+Primary request: create one full-body front three-quarter seated Tudou in the same softly lit matte sculpted 3D desktop-pet style as Facai, with short dense plush fur and smooth rounded contours. Preserve Tudou's blue-gray head and cheeks, a small clearly visible cream-orange fleck precisely at the center of the forehead, white muzzle and chin, black nose, round copper-amber eyes, small round-tipped blue-gray ears, a chubby British Shorthair body, white chest/belly/short paws, blue-gray back with irregular cream-orange patches, and a thick short blue-gray tail. The forehead fleck is narrow and small, not a large ginger mask. White muzzle stays below the nose; cheeks remain gray. No tabby stripes, no long mane or long pointed cheek tufts.
+Composition: one seated character centered, all ears, paws and short curled tail visible, facing slightly toward the viewer with enough side showing the tricolor flank. No keyboard or mouse in this art guide.
+Lighting: broad soft studio lighting, matte plush sculpt, warm friendly mood. Match the restrained 3D rendering of the third image.
+Background: truly transparent alpha, no backdrop, no floor, no shadow plane, no text, labels, watermark, props or border.

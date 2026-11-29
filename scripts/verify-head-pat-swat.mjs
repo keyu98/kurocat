@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
-const outputDir = "artifacts/head-pat-swat";
+const tudou = process.argv.includes("--tudou");
+const catId = tudou ? "tudou" : "orange-white-longhair";
+const outputDir = tudou ? "artifacts/tudou" : "artifacts/head-pat-swat";
 mkdirSync(outputDir, { recursive: true });
 const capture = process.argv.includes("--capture");
 const server = spawn(
@@ -48,10 +50,10 @@ try {
   );
   await page.goto("http://127.0.0.1:1456/swat-test");
   const checks = {};
-  await page.evaluate(async () => {
-    const { ORANGE_WHITE_LONGHAIR, resolveCatRenderMode } =
+  await page.evaluate(async (catId) => {
+    const { DEFAULT_BUILTIN_CATS, resolveCatRenderMode } =
       await import("/src/catSkins.ts");
-    window.skin = ORANGE_WHITE_LONGHAIR;
+    window.skin = DEFAULT_BUILTIN_CATS.find((skin) => skin.id === catId);
     window.resolveCatRenderMode = resolveCatRenderMode;
     const { KuroCatEngine3D } = await import("/src/catEngine3d.ts");
     window.g = new KuroCatEngine3D(document.getElementById("cat"), {
@@ -99,11 +101,12 @@ try {
       for (let x = 0; x < 256; x++) if (pixels[x * 4 + 3] > 100) { sum += x; count++; }
       return sum / count;
     };
-  });
+  }, catId);
+  assert.deepEqual(errors, [], 'Initial shader compilation');
   checks.threeD = await page.evaluate(() => {
     const out = {};
     const paw = g.longhairModel.swatPaw;
-    out.legacyFacai2dBecomes3d = resolveCatRenderMode(skin.id, "2d") === "3d";
+    out.legacy2dBecomes3d = resolveCatRenderMode(skin.id, "2d") === "3d";
     out.otherCatsKeep2d = resolveCatRenderMode("black", "2d") === "2d";
     out.headSwats = rub3();
     out.purrSuppressed = !g.petting;
@@ -126,7 +129,7 @@ try {
       paw.toes.every((toe) => toe.children[1].material === paw.padMaterial);
     out.pawSharesOriginalForelegMaterial = paw.furMaterial === g.longhairModel.limbMaterial &&
       paw.toes.every((toe) => toe.children[0].material === g.longhairModel.limbMaterial);
-    const expectedPad = paw.padMaterial.uniforms.uCream.value.clone().set(skin.noseColor)
+    const expectedPad = paw.padMaterial.uniforms.uCream.value.clone().set(g.longhairModel.shorthair ? '#bc9497' : skin.noseColor)
       .lerp(paw.padMaterial.uniforms.uCream.value.clone().set(skin.pawOutlineColor), 0.22);
     out.padsFollowCharacterPalette = paw.padMaterial.uniforms.uCream.value.getHexString() === expectedPad.getHexString();
     out.padsHaveLowRelief = paw.toes.every((toe) => toe.children[1].scale.z < 0.01);
@@ -289,6 +292,64 @@ try {
     return out;
   });
   assert.deepEqual(Object.entries(checks.leftPaw).filter(([, value]) => !value), [], "Left paw checks");
+  if (tudou) {
+    checks.skinSwitching = await page.evaluate(async () => {
+      const { ORANGE_WHITE_LONGHAIR, TUDOU, DEFAULT_BUILTIN_CATS } = await import('/src/catSkins.ts');
+      const model = g.longhairModel;
+      const out = { shortCoat: model.shorthair };
+      for (const skin of [ORANGE_WHITE_LONGHAIR, TUDOU, DEFAULT_BUILTIN_CATS[0], TUDOU, ORANGE_WHITE_LONGHAIR, TUDOU]) {
+        g.setCatSkin(skin);
+        g.update(0.016);
+        g.renderer.render(g.scene, g.camera);
+        const visible = [...g.sculptedModels.values()].filter(({ model }) => model.body.visible);
+        if (visible.length !== (skin.id === 'black' ? 0 : 1)) throw Error('Overlapping sculpted models');
+        if (g.clawScratches.sprite.visible) throw Error('Stale scratches after skin switch');
+      }
+      out.reusesGeometry = model === g.longhairModel && g.sculptedModels.size === 2;
+      out.facaiRetainsLongCoat = !g.sculptedModels.get(ORANGE_WHITE_LONGHAIR.id).model.shorthair;
+      out.finiteGeometry = [...g.sculptedModels.values()].every(({ model }) =>
+        [...model.body.geometry.attributes.position.array].every(Number.isFinite));
+      return out;
+    });
+    assert.deepEqual(Object.entries(checks.skinSwitching).filter(([, value]) => !value), []);
+    if (capture || process.argv.includes('--portraits')) {
+      for (const [name, azimuth, asleep] of [['front', 0, false], ['side', 75, false], ['back', 165, false], ['sleep', 50, true]]) {
+        await page.evaluate(({ azimuth, asleep }) => {
+          g.orbitAzimuthTarget = azimuth;
+          g.asleep = asleep;
+          g.nextBlink = Infinity;
+          g.idleAct = null;
+          g.nextIdleAct = Infinity;
+          for (let i = 0; i < 100; i++) g.update(0.05);
+          g.renderer.render(g.scene, g.camera);
+        }, { azimuth, asleep });
+        await page.screenshot({ path: `${outputDir}/${name}.png`, omitBackground: true });
+      }
+      await page.evaluate(() => {
+        g.asleep = false;
+        g.orbitAzimuthTarget = 0;
+        for (let i = 0; i < 100; i++) g.update(0.05);
+        g.onKeyDown(65);
+        g.update(0.055);
+        g.renderer.render(g.scene, g.camera);
+      });
+      await page.screenshot({ path: `${outputDir}/typing.png`, omitBackground: true });
+      await page.evaluate(() => g.onKeyUp(65));
+      for (const [name, side] of [['swat-right', 1], ['swat-left', -1]]) {
+        await page.evaluate((side) => {
+          for (let i = 0; i < 30; i++) g.update(0.05);
+          g.cancelHeadPatSwat();
+          g.headPatSwat.rolledAt = -Infinity;
+          g.headPatSwat.resetGesture();
+          if (!rub3(side)) throw Error('Portrait gesture did not trigger');
+          g.headPatSwat.startedAt = g.elapsed * 1000 - 180;
+          g.update(0.016);
+          g.renderer.render(g.scene, g.camera);
+        }, side);
+        await page.screenshot({ path: `${outputDir}/${name}.png`, omitBackground: true });
+      }
+    }
+  }
   if (capture) for (const [label, side] of [["right", 1], ["left", -1]]) {
     await page.evaluate(async (side) => {
       g.renderer.dispose();
@@ -320,7 +381,7 @@ try {
   const ui = await browser.newPage({ viewport: { width: 420, height: 440 } });
   const uiErrors = [];
   ui.on("pageerror", (error) => uiErrors.push(error.message));
-  await ui.addInitScript(() => {
+  await ui.addInitScript((catId) => {
     let id = 1;
     const callbacks = new Map();
     window.testEvents = {};
@@ -333,7 +394,7 @@ try {
       showKeyBubbles: true,
       soundEnabled: false,
       autostart: false,
-      catBreed: "orange-white-longhair",
+      catBreed: catId,
       mcpEnabled: false,
       mcpPort: 27420,
       keyboardLayout: "65",
@@ -379,11 +440,11 @@ try {
         return null;
       },
     };
-  });
+  }, catId);
   await ui.goto("http://127.0.0.1:1456/menu.html");
-  await ui.waitForFunction(() =>
-    document.querySelector('[data-breed="orange-white-longhair"]'),
-  );
+  await ui.waitForFunction((catId) =>
+    document.querySelector(`[data-breed="${catId}"]`), catId);
+  assert.match(await ui.locator(`[data-breed="${catId}"]`).innerText(), tudou ? /土豆/ : /发财/);
   assert.equal(await ui.locator("#render-mode-row").isVisible(), false);
   await ui.evaluate(() =>
     document.querySelector('[data-rendermode="2d"]').click(),
@@ -408,7 +469,7 @@ try {
   assert.equal(await ui.locator("#pet-canvas").isVisible(), false);
   assert.equal(await ui.locator("#pet-canvas-3d").isVisible(), true);
 
-  await ui.goto('http://127.0.0.1:1456/obs.html?breed=orange-white-longhair&mode=2d');
+  await ui.goto(`http://127.0.0.1:1456/obs.html?breed=${catId}&mode=2d`);
   await ui.waitForFunction(()=>!document.querySelector('#obs-canvas-3d').classList.contains('hidden'));
   assert.equal(await ui.locator('#obs-canvas').isVisible(), false);
   await ui.addInitScript(() => {
@@ -425,7 +486,7 @@ try {
   assert.equal(await ui.locator("#pet-canvas").isVisible(), false);
   assert.deepEqual(uiErrors, []);
   checks.ui = {
-    facaiMenuHides2d: true,
+    sculptedCatMenuHides2d: true,
     forced2dClickStill3d: true,
     mainUses3d: true,
     pickerStays3d: true,

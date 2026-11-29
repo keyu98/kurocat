@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ORANGE_WHITE_LONGHAIR, type CatSkinConfig } from './catSkins';
+import { TUDOU, usesSculptedModel, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import type { KeyboardOrientation, TailKeyMode } from './catEngine';
@@ -47,6 +47,33 @@ const LONGHAIR_TAIL_REST = [
   new THREE.Vector3(1.26, 0.52, -0.55),
   new THREE.Vector3(1.15, 0.71, -0.54),
   new THREE.Vector3(0.88, 0.75, -0.48),
+];
+
+const SHORTHAIR_TAIL_REST = [
+  new THREE.Vector3(0.46, 0.24, -0.25),
+  new THREE.Vector3(0.72, 0.20, -0.32),
+  new THREE.Vector3(0.94, 0.24, -0.38),
+  new THREE.Vector3(1.02, 0.36, -0.42),
+  new THREE.Vector3(0.98, 0.47, -0.42),
+  new THREE.Vector3(0.83, 0.50, -0.38),
+];
+
+const SHORTHAIR_TAIL_SLEEP = [
+  new THREE.Vector3(0.46, 0.14, -0.25),
+  new THREE.Vector3(0.72, 0.12, -0.18),
+  new THREE.Vector3(0.94, 0.10, -0.02),
+  new THREE.Vector3(1.00, 0.10, 0.20),
+  new THREE.Vector3(0.88, 0.10, 0.34),
+  new THREE.Vector3(0.72, 0.10, 0.38),
+];
+
+const SHORTHAIR_TAIL_THUMP = [
+  new THREE.Vector3(0.46, 0.24, -0.25),
+  new THREE.Vector3(0.65, 0.15, -0.23),
+  new THREE.Vector3(0.81, 0.10, -0.17),
+  new THREE.Vector3(0.94, 0.09, -0.09),
+  new THREE.Vector3(1.03, 0.09, -0.02),
+  new THREE.Vector3(1.08, 0.10, 0.03),
 ];
 
 interface PawTrack3D {
@@ -591,6 +618,7 @@ export class KuroCatEngine3D {
   private readonly outlineSamplePts: THREE.Vector3[];
   private longhairModel: LonghairModel3D | null = null;
   private longhairActive = false;
+  private readonly sculptedModels = new Map<string, { model: LonghairModel3D; tail: SimpleLimb3D }>();
 
   // Head mount tracks exact head pivot inside the continuous one-piece body mesh
   private readonly headMount = new THREE.Group();
@@ -1621,32 +1649,39 @@ export class KuroCatEngine3D {
     if (this.currentSkin?.id !== skin.id) this.cancelHeadPatSwat();
     this.currentSkin = skin;
     const p = resolveFurPalette3D(skin, this.renderStyle);
-    this.longhairActive = skin.id === ORANGE_WHITE_LONGHAIR.id;
+    this.longhairActive = usesSculptedModel(skin.id);
     if (this.longhairActive) {
-      if (!this.longhairModel) {
-        const model = new LonghairModel3D((height) => this.radiusAtY(height), Z_SCALE, HEAD_CY, this.ears[0].mesh.geometry);
+      let cached = this.sculptedModels.get(skin.id);
+      if (!cached) {
+        const model = new LonghairModel3D((height) => this.radiusAtY(height), Z_SCALE, HEAD_CY,
+          this.ears[0].mesh.geometry, skin.id === TUDOU.id);
         this.catRoot.add(model.body);
         this.headMount.add(model.head);
         this.ears.forEach((ear, i) => ear.group.add(model.ears[i]));
         this.scene.add(...model.forelegs.map((foreleg) => foreleg.mesh));
         this.scene.add(model.swatPaw.root);
-        this.longhairTail = createCleanLimb(this.scene, {
+        const tail = createCleanLimb(this.scene, {
           segments: 38,
           radial: 16,
           fill: model.tailMaterial,
           capStart: false,
         });
-        this.longhairModel = model;
+        cached = { model, tail };
+        this.sculptedModels.set(skin.id, cached);
       }
+      this.longhairModel = cached.model;
+      this.longhairTail = cached.tail;
       this.longhairModel.setSkin(skin);
       p.accentRight = p.accent;
     }
-    if (this.longhairModel) {
-      this.longhairModel.body.visible = this.longhairActive;
-      this.longhairModel.head.visible = this.longhairActive;
-      for (const ear of this.longhairModel.ears) ear.visible = this.longhairActive;
-      for (const foreleg of this.longhairModel.forelegs) foreleg.mesh.visible = this.longhairActive;
-      if (!this.longhairActive) this.longhairModel.swatPaw.root.visible = false;
+    for (const [id, { model, tail }] of this.sculptedModels) {
+      const active = this.longhairActive && id === skin.id;
+      model.body.visible = active;
+      model.head.visible = active;
+      for (const ear of model.ears) ear.visible = active;
+      for (const foreleg of model.forelegs) foreleg.mesh.visible = active;
+      if (!active) model.swatPaw.root.visible = false;
+      tail.setVisible(active);
     }
     for (const arm of this.arms) {
       arm.paw.visible = !this.longhairActive;
@@ -2413,7 +2448,7 @@ export class KuroCatEngine3D {
       e.group.rotation.x = -0.06 - cross * 0.14 + curious * 0.10;
       e.group.position.set(
         e.s * ((longhair ? 0.365 : 0.295) + cross * 0.06),
-        (longhair ? 0.38 : 0.255) - cross * 0.045,
+        (longhair ? (longhair.shorthair ? 0.47 : 0.38) : 0.255) - cross * 0.045,
         longhair ? -0.065 : -0.015,
       );
     }
@@ -2512,12 +2547,14 @@ export class KuroCatEngine3D {
     const loose = this.tmpTailLoose;
     const tmpTail = this.tmpTailScratch;
     this.catRoot.updateMatrixWorld(false);
-    const tailRest = longhair ? LONGHAIR_TAIL_REST : this.tailRestPts;
+    const tailRest = longhair ? (longhair.shorthair ? SHORTHAIR_TAIL_REST : LONGHAIR_TAIL_REST) : this.tailRestPts;
+    const tailSleep = longhair?.shorthair ? SHORTHAIR_TAIL_SLEEP : this.tailSleepPts;
+    const tailThump = longhair?.shorthair ? SHORTHAIR_TAIL_THUMP : this.tailThumpPts;
     for (let i = 0; i < tailRest.length; i++) {
       const w = i / (tailRest.length - 1);
-      const pt = this.tailCurve.points[i].lerpVectors(tailRest[i], this.tailSleepPts[i], this.sleepAmt);
+      const pt = this.tailCurve.points[i].lerpVectors(tailRest[i], tailSleep[i], this.sleepAmt);
       if (cross > 0.01) {
-        tmpTail.copy(this.tailThumpPts[i]);
+        tmpTail.copy(tailThump[i]);
         tmpTail.y += this.thumpLift * 1.02 * w ** 1.4;
         tmpTail.x -= this.thumpLift * 0.18 * w ** 2;
         tmpTail.z += this.thumpLash * 0.34 * w ** 1.5;
@@ -2554,7 +2591,9 @@ export class KuroCatEngine3D {
     if (longhair && this.longhairTail) {
       this.longhairTail.update(tailPath, (u) => {
         const wave = 1 + 0.027 * Math.sin(34 * u) * Math.sin(Math.PI * u);
-        const plume = 0.106 + 0.086 * Math.sin(Math.PI * u) ** 1.45;
+        const plume = longhair.shorthair
+          ? 0.095 + 0.027 * Math.sin(Math.PI * u)
+          : 0.106 + 0.086 * Math.sin(Math.PI * u) ** 1.45;
         return mix(plume * wave, slender(u), this.tailTap.reach * smoothstep(0.46, 1, u));
       });
     } else {

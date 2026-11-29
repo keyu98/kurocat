@@ -462,7 +462,30 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             spots: vec![],
         },
         facai,
+        serde_json::from_str(include_str!("../../src/assets/tudou/skin.json"))
+            .expect("valid built-in Tudou skin"),
     ]
+}
+
+#[cfg(test)]
+mod builtin_tests {
+    use super::*;
+
+    #[test]
+    fn tudou_is_available_in_standard_edition() {
+        let cats = builtin_cats();
+        let tudou = cats.iter().find(|cat| cat.id == "tudou");
+        if crate::config::FACAI_ONLY {
+            assert!(tudou.is_none());
+            assert_eq!(cats.len(), 1);
+        } else {
+            let tudou = tudou.expect("Tudou is registered in the native cat selector");
+            assert_eq!(tudou.name, "土豆");
+            assert!(tudou.builtin);
+            assert_eq!(tudou.pattern.as_deref(), Some("calico"));
+            assert!(tudou.forehead_bridge_color.is_some());
+        }
+    }
 }
 
 pub fn load_custom_cats() -> Vec<CatSkinConfig> {

@@ -19,7 +19,8 @@ function tuft(y: number, root: number, tip: number, softness = 0.11): number {
   return smoothstep(tip - softness, tip, y) * (1 - smoothstep(tip, root, y));
 }
 
-function cheekWidth(latitude: number): number {
+function cheekWidth(latitude: number, shorthair = false): number {
+  if (shorthair) return 1 + 0.22 * Math.exp(-(((latitude + 0.32) / 0.52) ** 2));
   const jowl = (latitude + 0.46) / 0.405;
   const lowerCheek = (latitude + 0.66) / 0.245;
   return 1
@@ -46,15 +47,16 @@ function faceRelief(x: number, y: number, depth: number): number {
   return (muzzle + cheek + snout - forehead) * smoothstep(0.10, 0.55, depth);
 }
 
-function ruffSpread(y: number): number {
+function ruffSpread(y: number, shorthair = false): number {
+  if (shorthair) return 0;
   // Give the white fur below the cheeks a continuous width into the chest.
   return 0.074 * smoothstep(-0.526, -0.335, y) * (1 - smoothstep(-0.290, -0.144, y));
 }
 
-function faceZ(x: number, y: number): number {
+function faceZ(x: number, y: number, shorthair = false): number {
   const v = (y - HEAD_Y) / HEAD_YR;
   const ring = Math.sqrt(Math.max(0, 1 - v * v));
-  const width = HEAD_XR * cheekWidth(v) * ring + ruffSpread(y) / HEAD_SCALE.x;
+  const width = HEAD_XR * cheekWidth(v, shorthair) * ring + ruffSpread(y, shorthair) / HEAD_SCALE.x;
   const u = x / Math.max(0.001, width);
   const depth = ring * Math.sqrt(Math.max(0, 1 - u * u));
   return HEAD_Z + HEAD_ZR * depth + faceRelief(x, y, depth);
@@ -64,6 +66,7 @@ function makeCoatGeometry(
   radiusAtHeight: (height: number) => number,
   depthRatio: number,
   headCenter: number,
+  shorthair = false,
 ): THREE.BufferGeometry {
   const rings = 86;
   const sides = 64;
@@ -83,10 +86,10 @@ function makeCoatGeometry(
     const z = aroundZ * ring;
     const spread = Math.abs(Math.atan2(aroundX, aroundZ));
     const tip = 0.15 + 0.27 * Math.sin(spread) + 0.10 * Math.cos(spread * 9.0 - 0.65);
-    const ruff = tuft(y, 0.88, tip, 0.18) * smoothstep(-0.46, 0.42, z);
-    const flank = tuft(y, 0.38, -0.14 + 0.075 * Math.cos(spread * 12.0), 0.14)
+    const ruff = shorthair ? 0 : tuft(y, 0.88, tip, 0.18) * smoothstep(-0.46, 0.42, z);
+    const flank = shorthair ? 0 : tuft(y, 0.38, -0.14 + 0.075 * Math.cos(spread * 12.0), 0.14)
       * smoothstep(0.42, 0.9, Math.abs(x));
-    const hipWidth = 0.965 + 0.035 * smoothstep(0.43, RUFF_BASE, height);
+    const hipWidth = shorthair ? 1.08 : 0.965 + 0.035 * smoothstep(0.43, RUFF_BASE, height);
     const sideDepth = depthRatio * (1 - 0.068 * smoothstep(0.10, 0.90, -aroundZ));
     return {
       x: aroundX * radius * hipWidth * (1 + 0.12 * ruff + 0.04 * flank),
@@ -101,8 +104,8 @@ function makeCoatGeometry(
     const y = (height - headCenter) / HEAD_SCALE.y;
     const latitude = clamp((y - HEAD_Y) / HEAD_YR, -1, 1);
     const ring = Math.sqrt(1 - latitude * latitude);
-    const x = aroundX * ring * HEAD_XR * cheekWidth(latitude);
-    const surfaceX = x + aroundX * ruffSpread(y) / HEAD_SCALE.x;
+    const x = aroundX * ring * HEAD_XR * cheekWidth(latitude, shorthair);
+    const surfaceX = x + aroundX * ruffSpread(y, shorthair) / HEAD_SCALE.x;
     const depth = aroundZ * ring;
     const nape = ring * smoothstep(0.10, 0.96, -aroundZ)
       * (0.040 + 0.084 * (1 - smoothstep(1.42, 1.75, height)));
@@ -160,7 +163,7 @@ function makeCoatGeometry(
           z: s * s * s * a.z + 3 * s * s * t * b.z + 3 * s * t * t * c.z + t * t * t * d.z,
         };
       }
-      const x = p.x + direction.x * ruffSpread(headY);
+      const x = p.x + direction.x * ruffSpread(headY, shorthair);
       position.push(x, height, p.z);
       coatPosition.push(torso.coatX, torso.coatY, torso.coatZ);
       facePosition.push(x / HEAD_SCALE.x, headY, (p.z - HEAD_FORWARD) / HEAD_SCALE.z);
@@ -192,9 +195,9 @@ function makeCoatGeometry(
   return geometry;
 }
 
-function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID'): THREE.ShaderMaterial {
+function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    defines: { [part]: 1 },
+    defines: { [part]: 1, ...(shorthair ? { TUDOU: 1 } : {}) },
     uniforms: {
       uCream: { value: new THREE.Color() },
       uGinger: { value: new THREE.Color() },
@@ -202,6 +205,7 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID'): THREE.ShaderMa
       uRuff: { value: new THREE.Color() },
       ...(part === 'COAT' ? {
         uFlank: { value: new THREE.Color() },
+        uOrange: { value: new THREE.Color() },
         uTorsoPose: { value: new THREE.Matrix4() },
         uHeadPose: { value: new THREE.Matrix4() },
         uSquash: { value: 0 },
@@ -247,7 +251,7 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID'): THREE.ShaderMa
     fragmentShader: `
       uniform vec3 uCream, uGinger, uMark, uRuff;
       #ifdef COAT
-        uniform vec3 uFlank;
+        uniform vec3 uFlank, uOrange;
         varying vec3 vFace;
         varying float vHeadMix;
       #endif
@@ -277,6 +281,34 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID'): THREE.ShaderMa
           // The orange cheeks sweep down outside each eye, leaving ivory beneath the lower lids.
           float x = abs(p.x + 0.008 * sin(13.0 * p.y));
           float front = smoothstep(0.11, 0.30, p.z);
+          #ifdef TUDOU
+          // Tudou's muzzle stays below the nose; the small ginger forehead
+          // fleck is separate from the asymmetric white nose bridge.
+          float muzzleTop = -0.080 - 0.18 * abs(p.x);
+          float muzzle = (1.0 - smoothstep(muzzleTop - 0.020, muzzleTop + 0.018, p.y)) * front;
+          float bridge = oval(p.xy, vec2(-0.048, -0.052), vec2(0.038, 0.117)) * front;
+          float jaw = max(muzzle, bridge);
+          color = mix(uGinger, uRuff, jaw);
+          vec2 fleck = vec2(p.x + 0.007 * sin(43.0 * p.y), p.y);
+          float forehead = oval(fleck, vec2(0.003, 0.367), vec2(0.034, 0.085)) * front;
+          color = mix(color, uOrange, forehead);
+          vec3 faceColor = color;
+          p = vLocation;
+          // Blue-gray saddle, rump and flanks surround a broad white chest.
+          float sideBack = smoothstep(0.17, 0.48, -p.z + 0.62 * abs(p.x));
+          float saddle = sideBack * smoothstep(-0.95, -0.68, p.y);
+          color = mix(uCream, uFlank, saddle);
+          vec2 patchUv = vec2(p.x + 0.045 * sin(11.0 * p.y), p.y + 0.04 * sin(13.0 * p.x));
+          float orange = oval(patchUv, vec2(-0.77, 0.40), vec2(0.26, 0.23));
+          orange = max(orange, oval(patchUv, vec2(0.86, -0.40), vec2(0.30, 0.25)));
+          orange = max(orange, oval(patchUv, vec2(0.20, -0.30), vec2(0.30, 0.22)));
+          orange = max(orange, oval(patchUv, vec2(-0.43, -0.62), vec2(0.23, 0.17)));
+          orange = max(orange, oval(patchUv, vec2(0.38, 0.58), vec2(0.22, 0.20)));
+          color = mix(color, uOrange, orange * saddle);
+          float bib = smoothstep(0.20, 0.65, p.z) * (1.0 - smoothstep(0.50, 0.88, abs(p.x)));
+          color = mix(color, uRuff, bib);
+          color = mix(color, faceColor, vHeadMix);
+          #else
           float faceEdge = -0.054 + 0.063 * falloff(x - 0.28, 0.160)
                                  - 0.048 * falloff(x - 0.640, 0.140);
           faceEdge += 0.009 * (sin(48.0 * p.x) + 0.48 * sin(89.0 * p.x));
@@ -351,6 +383,7 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID'): THREE.ShaderMa
                             furLock(lock, vec2(0.287, 0.61), vec2(0.480, 0.05), -0.043, 0.053));
           color *= 1.0 - 0.080 * folds * smoothstep(0.46, 0.87, p.z);
           color = mix(color, faceColor, vHeadMix);
+          #endif
         #elif defined(EAR)
           vec3 p = vLocation;
           float opening = max(0.013, 0.146 - 0.48 * (p.y - 0.065));
@@ -396,7 +429,7 @@ function setCoatColors(mat: THREE.ShaderMaterial, cream: string, ginger = cream,
   mat.uniforms.uRuff.value.set(ruff);
 }
 
-function makeFacePatch(cx: number, cy: number, rx: number, ry: number, tilt: number): THREE.PlaneGeometry {
+function makeFacePatch(cx: number, cy: number, rx: number, ry: number, tilt: number, shorthair = false): THREE.PlaneGeometry {
   const geometry = new THREE.PlaneGeometry(2, 2, 20, 20);
   const pos = geometry.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -404,7 +437,7 @@ function makeFacePatch(cx: number, cy: number, rx: number, ry: number, tilt: num
     const v = pos.getY(i) * ry;
     const x = cx + u * Math.cos(tilt) - v * Math.sin(tilt);
     const y = cy + u * Math.sin(tilt) + v * Math.cos(tilt);
-    pos.setXYZ(i, x, y, faceZ(x, y) + 0.009);
+    pos.setXYZ(i, x, y, faceZ(x, y, shorthair) + 0.009);
   }
   return geometry;
 }
@@ -545,8 +578,8 @@ class LonghairSwatPaw3D {
     this.root.visible = false;
   }
 
-  public setSkin(skin: CatSkinConfig): void {
-    const pad = new THREE.Color(skin.noseColor ?? '#e9999b')
+  public setSkin(skin: CatSkinConfig, shorthair = false): void {
+    const pad = new THREE.Color(shorthair ? '#bc9497' : skin.noseColor ?? '#e9999b')
       .lerp(new THREE.Color(skin.pawOutlineColor ?? '#b59b82'), 0.22);
     setCoatColors(this.padMaterial, `#${pad.getHexString()}`);
     setCoatColors(this.clawMaterial, skin.earTuftColor ?? '#fff4df');
@@ -579,24 +612,29 @@ export class LonghairModel3D {
     new TaperTube3D(28, 14, this.limbMaterial),
   ];
 
-  private readonly coat = sculptMaterial('COAT');
+  private readonly coat: THREE.ShaderMaterial;
   private readonly headRestInverse: THREE.Matrix4;
   private readonly earCoat = sculptMaterial('EAR');
   private readonly eyes: THREE.ShaderMaterial[] = [];
   private readonly noseCoat = sculptMaterial('SOLID');
+  private readonly mouthMat = new THREE.MeshBasicMaterial({ color: '#986347' });
+  private readonly whiskerMat = new THREE.MeshBasicMaterial({ color: '#fff4df' });
 
   constructor(
     radiusAtHeight: (height: number) => number,
     depthRatio: number,
     headPivot: number,
     earGeometry: THREE.BufferGeometry,
+    public readonly shorthair = false,
   ) {
+    this.coat = sculptMaterial('COAT', shorthair);
+    const surfaceZ = (x: number, y: number) => faceZ(x, y, shorthair);
     const headCenter = headPivot - HEAD_DROP;
     this.headRestInverse = new THREE.Matrix4()
       .makeScale(HEAD_SCALE.x, HEAD_SCALE.y, HEAD_SCALE.z)
       .setPosition(0, headCenter, HEAD_FORWARD)
       .invert();
-    this.body = new THREE.Mesh(makeCoatGeometry(radiusAtHeight, depthRatio, headCenter), this.coat);
+    this.body = new THREE.Mesh(makeCoatGeometry(radiusAtHeight, depthRatio, headCenter, shorthair), this.coat);
     this.body.frustumCulled = false;
 
     // A small head-local mesh follows the visible face for pointer tests.
@@ -606,7 +644,7 @@ export class LonghairModel3D {
       const latitude = hitPosition.getY(i);
       const y = HEAD_Y + latitude * HEAD_YR;
       const ring = Math.sqrt(Math.max(0.0001, 1 - latitude * latitude));
-      const width = HEAD_XR * cheekWidth(latitude) + ruffSpread(y) / (HEAD_SCALE.x * ring);
+      const width = HEAD_XR * cheekWidth(latitude, shorthair) + ruffSpread(y, shorthair) / (HEAD_SCALE.x * ring);
       const x = hitPosition.getX(i) * width;
       const depth = hitPosition.getZ(i);
       hitPosition.setXYZ(i, x, y, HEAD_Z + depth * HEAD_ZR + faceRelief(x, y, depth));
@@ -627,25 +665,36 @@ export class LonghairModel3D {
       curveSegments: 8, steps: 1,
     });
     const nose = new THREE.Mesh(noseGeo, this.noseCoat);
-    nose.position.set(0, NOSE_Y, faceZ(0, NOSE_Y) + 0.008);
+    nose.position.set(0, NOSE_Y, surfaceZ(0, NOSE_Y) + 0.008);
     this.head.add(nose);
 
-    const mouthMat = new THREE.MeshBasicMaterial({ color: '#986347' });
-    const whiskerMat = new THREE.MeshBasicMaterial({ color: '#fff4df' });
+    const { mouthMat, whiskerMat } = this;
     const mouthGeos: { geo: THREE.BufferGeometry }[] = [];
     const whiskerGeos: { geo: THREE.BufferGeometry }[] = [];
     for (const side of [-1, 1] as const) {
       const ear = new THREE.Group();
       // Share the tabby's tapered ear shell, with Facai's own pink and ivory coat.
-      const shell = new THREE.Mesh(earGeometry, this.earCoat);
-      shell.scale.set(1, 1.09, 0.64);
+      // Shorten and round the tip without changing Facai's shared ear geometry.
+      const shellGeometry = shorthair ? earGeometry.clone() : earGeometry;
+      if (shorthair) {
+        const positions = shellGeometry.attributes.position;
+        for (let i = 0; i < positions.count; i++) {
+          const y = positions.getY(i);
+          positions.setY(i, y - 0.055 * smoothstep(0.20, 0.34, y));
+        }
+        shellGeometry.computeVertexNormals();
+      }
+      const shell = new THREE.Mesh(shellGeometry, this.earCoat);
+      shell.scale.set(shorthair ? 0.84 : 1, shorthair ? 0.86 : 1.09, 0.64);
       ear.rotation.y = side * 0.10;
       ear.add(shell);
       this.ears.push(ear);
       this.hitMeshes.push(shell);
 
       const eyeMat = eyeMaterial();
-      const eye = new THREE.Mesh(makeFacePatch(side * 0.252, 0.101, 0.169, 0.192, side * 0.045), eyeMat);
+      const eye = new THREE.Mesh(makeFacePatch(side * 0.252, 0.101,
+        shorthair ? 0.182 : 0.169, shorthair ? 0.183 : 0.192,
+        shorthair ? 0 : side * 0.045, shorthair), eyeMat);
       this.eyes.push(eyeMat);
       this.head.add(eye);
 
@@ -653,14 +702,14 @@ export class LonghairModel3D {
       mouth.update((t, out) => {
         const x = side * t * 0.065;
         const y = NOSE_Y - 0.031 - t * 0.014 - Math.sin(Math.PI * t) * 0.024;
-        out.set(x, y, faceZ(x, y) + 0.005);
+        out.set(x, y, surfaceZ(x, y) + 0.005);
       }, (t) => 0.0048 - t * 0.0018);
       mouthGeos.push({ geo: mouth.mesh.geometry });
 
       for (let i = 0; i < 3; i++) {
         const x0 = side * (0.215 + i * 0.019);
         const y0 = -0.139 - i * 0.032;
-        const z0 = faceZ(x0, y0) + 0.008;
+        const z0 = surfaceZ(x0, y0) + 0.008;
         const path = new THREE.QuadraticBezierCurve3(
           new THREE.Vector3(x0, y0, z0),
           new THREE.Vector3(side * 0.44, y0 + 0.035 - i * 0.013, z0 - 0.051),
@@ -669,7 +718,7 @@ export class LonghairModel3D {
         const whisker = new TaperTube3D(16, 5, whiskerMat);
         whisker.update((t, out) => {
           path.getPoint(t, out);
-          out.z = Math.max(out.z, faceZ(out.x, out.y) + 0.009);
+          out.z = Math.max(out.z, surfaceZ(out.x, out.y) + 0.009);
         }, (t) => 0.0062 * (1 - t * 0.81));
         whiskerGeos.push({ geo: whisker.mesh.geometry });
       }
@@ -686,9 +735,12 @@ export class LonghairModel3D {
     const ruff = skin.bellyBibColor ?? '#fffaf0';
     setCoatColors(this.coat, skin.furColor, ginger, mark, ruff);
     this.coat.uniforms.uFlank.value.set(skin.flankColor ?? ginger);
+    this.coat.uniforms.uOrange.value.set(skin.foreheadBridgeColor ?? skin.calicoPatchColor ?? ginger);
     setCoatColors(this.limbMaterial, skin.furColor);
     this.limbMaterial.uniforms.uRuff.value.set(ruff);
-    this.swatPaw.setSkin(skin);
+    this.swatPaw.setSkin(skin, this.shorthair);
+    this.mouthMat.color.set(skin.mouthColor ?? '#986347');
+    this.whiskerMat.color.set(skin.whiskerColor ?? '#fff4df');
     const innerEar = skin.earInnerColor ?? '#edb19d';
     setCoatColors(this.earCoat, skin.earOuterColor ?? ginger, innerEar, innerEar, skin.earTuftColor ?? skin.furColor);
     setCoatColors(this.noseCoat, skin.noseColor ?? '#df8781');
