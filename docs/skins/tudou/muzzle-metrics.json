@@ -1,0 +1,28 @@
+{
+  "front": {
+    "before": {
+      "meanAbsoluteRgbError": 15.772667714884696,
+      "inkIntersectionOverUnion": 0.4637139807897545,
+      "pixels": 27984
+    },
+    "after": {
+      "meanAbsoluteRgbError": 10.042214598818372,
+      "inkIntersectionOverUnion": 0.6458333333333334,
+      "pixels": 27984
+    },
+    "alignment": "Eye centers; uniform scale and translation only. Region RGB/ink measurements are not a perceptual similarity percentage."
+  },
+  "quarter": {
+    "before": {
+      "meanAbsoluteRgbError": 17.774607393745423,
+      "inkIntersectionOverUnion": 0.3537771129394166,
+      "pixels": 36869
+    },
+    "after": {
+      "meanAbsoluteRgbError": 15.444718688690589,
+      "inkIntersectionOverUnion": 0.48921523634694813,
+      "pixels": 36869
+    },
+    "alignment": "Eye centers; uniform scale and translation only. Region RGB/ink measurements are not a perceptual similarity percentage."
+  }
+}

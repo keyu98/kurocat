@@ -315,11 +315,17 @@ try {
       out.approvedReferenceLoaded = model.coat.uniforms.uReferenceTexture.value.image.width === 1774
         && model.coat.uniforms.uReferenceTexture.value.image.height === 887;
       const projector = model.coat.uniforms.uReferenceFront.value.clone();
+      const muzzleOffset = model.coat.uniforms.uReferenceMuzzleFrontOffset.value.clone();
       const cameraX = g.camera.position.x;
       g.orbitAzimuthTarget = 30;
       for (let i = 0; i < 60; i++) g.update(0.016);
       out.referenceStableDuringOrbit = Math.abs(g.camera.position.x - cameraX) > 0.1
         && projector.equals(model.coat.uniforms.uReferenceFront.value);
+      out.muzzlePaintStableDuringOrbit = muzzleOffset.equals(model.coat.uniforms.uReferenceMuzzleFrontOffset.value);
+      // Two eyes and one nose; no stacked muzzle spheres or extra mouth mesh.
+      const facialMeshes = model.head.children.filter(child => child.visible && child.isMesh);
+      out.singleMuzzleSurface = facialMeshes.length === 3
+        && !facialMeshes.some(child => child.geometry.type === 'SphereGeometry');
       g.orbitAzimuthTarget = 0;
       for (let i = 0; i < 60; i++) g.update(0.016);
       out.finiteGeometry = [...g.sculptedModels.values()].every(({ model }) =>

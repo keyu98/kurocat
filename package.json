@@ -9,6 +9,7 @@
     "test:swat:browser": "node scripts/verify-head-pat-swat.mjs",
     "test:tudou:browser": "node scripts/verify-head-pat-swat.mjs --tudou",
     "preview:tudou:reference": "node scripts/compare-tudou-reference.mjs",
+    "preview:tudou:muzzle": "node scripts/compare-tudou-muzzle.mjs",
     "dev": "vite",
     "build": "tsc && vite build",
     "build:web": "vite build --config vite.web.config.ts",
