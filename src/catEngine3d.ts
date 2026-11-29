@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TUDOU, usesSculptedModel, type CatSkinConfig } from './catSkins';
+import { TUDOU, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import type { KeyboardOrientation, TailKeyMode } from './catEngine';
@@ -592,7 +592,8 @@ export class KuroCatEngine3D {
   }
 
   private moveHeadPat(nx: number, ny: number, overHead: boolean): void {
-    const eligible = overHead && !this.tailPickerActive && !this.privacyMode && !this.leftMouseDown && !this.rightMouseDown &&
+    const eligible = supportsHeadPatSwat(this.currentSkin?.id) && overHead &&
+      !this.tailPickerActive && !this.privacyMode && !this.leftMouseDown && !this.rightMouseDown &&
       !this.paws.L.down && !this.paws.R.down;
     if (this.headPatSwat.move(nx * 420, ny * 440, this.elapsed * 1000, eligible)) {
       this.petting = false;
@@ -603,6 +604,21 @@ export class KuroCatEngine3D {
       catAudio.setPurrIntensity(0);
       this.wake();
     }
+  }
+
+  private sootheTudou(): void {
+    if (this.currentSkin?.id !== TUDOU.id) return;
+    this.isCross = false;
+    this.annoy = 0;
+    this.sCross.set(0);
+  }
+
+  private petHead(x: number, duration: number): void {
+    this.sootheTudou();
+    this.petting = true;
+    this.petUntil = this.elapsed + duration;
+    this.petX = clamp(x, -1, 1);
+    this.wake();
   }
   public showKeyBubbles = true;
   public privacyMode = false;
@@ -1651,6 +1667,7 @@ export class KuroCatEngine3D {
   public setCatSkin(skin: CatSkinConfig): void {
     if (this.currentSkin?.id !== skin.id) this.cancelHeadPatSwat();
     this.currentSkin = skin;
+    this.sootheTudou();
     const p = resolveFurPalette3D(skin, this.renderStyle);
     this.longhairActive = usesSculptedModel(skin.id);
     if (this.longhairActive) {
@@ -1984,10 +2001,7 @@ export class KuroCatEngine3D {
     this.moveHeadPat(relX, relY, overHead);
     if (overHead && !this.privacyMode && !this.headPatSwat.isActive(this.elapsed * 1000) &&
       !this.leftMouseDown && !this.rightMouseDown && delta > 0.006) {
-      this.petting = true;
-      this.petUntil = this.elapsed + 0.36;
-      this.petX = clamp(this.cursorNdc.x * 2.0, -1, 1);
-      this.wake();
+      this.petHead(this.cursorNdc.x * 2.0, 0.36);
     }
   }
 
@@ -2054,10 +2068,7 @@ export class KuroCatEngine3D {
       overHead = this.isCursorOverHead();
       this.moveHeadPat(nx, ny, overHead);
       if (overHead && !this.privacyMode && !this.headPatSwat.isActive(this.elapsed * 1000)) {
-        this.petting = true;
-        this.petUntil = this.elapsed + 0.30;
-        this.petX = clamp(this.cursorNdc.x * 2.5, -1, 1);
-        this.wake();
+        this.petHead(this.cursorNdc.x * 2.5, 0.30);
       }
     } else {
       this.headPatSwat.resetGesture();
@@ -2265,8 +2276,8 @@ export class KuroCatEngine3D {
     const curiousNow = !this.asleep && !this.privacyMode && !this.isCross && !swatPose && t < this.curiousUntil;
     const curious = clamp(this.sCurious.step(curiousNow ? 1 : 0, dt), 0, 1);
 
-    // Grumpy annoyance state
-    if (!this.privacyMode && !this.asleep) {
+    // Grumpy annoyance state; Tudou stays soothed throughout a head rub.
+    if (!this.privacyMode && !this.asleep && !(petActive && this.currentSkin?.id === TUDOU.id)) {
       if (cps > 8.5) {
         this.pokeAnnoy((cps - 8.5) * 0.055 * dt);
       } else if (this.isCross && t - this.lastKey < 0.9 && cps >= 4) {

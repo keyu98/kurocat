@@ -192,6 +192,11 @@ export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
 export const ORANGE_WHITE_LONGHAIR = orangeWhiteLonghair as CatSkinConfig;
 export const TUDOU = tudou as CatSkinConfig;
 
+export function supportsHeadPatSwat(catId: string | undefined): boolean {
+  // Tudou always nuzzles when petted, regardless of the saved swat chance.
+  return catId !== TUDOU.id && catId !== 'dafeiyu';
+}
+
 export function usesSculptedModel(catId: string | undefined): boolean {
   return catId === ORANGE_WHITE_LONGHAIR.id || catId === TUDOU.id;
 }
