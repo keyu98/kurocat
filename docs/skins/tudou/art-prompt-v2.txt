@@ -1,0 +1,13 @@
+Use case: stylized-concept.
+Asset type: buildable art target for an existing Three.js 3D desktop cat, not a photograph.
+Primary request: create Tudou, the real round-faced dilute calico British Shorthair from images 3 and 4, as a new character in EXACTLY the same stylized desktop pet art family as Facai in images 1 and 2.
+
+Input roles: images 1 and 2 are actual Facai game model screenshots and strictly define modeling simplicity, camera, matte materials and eye style. Images 3 and 4 are photographs of Tudou and define identity, markings and short-haired roundness only; do not carry over photographic texture or anatomy.
+
+Composition: one clean model reference sheet containing two full-body views of THE SAME cat, front view on the left and 30 degree three-quarter view on the right, same scale, same seated relaxed pose. Character only, no keyboard or mouse. Modestly elevated orthographic camera like Facai. Genuine transparent background, no lettering, no labels, no shadow floor.
+
+Art direction: extremely cute rounded sculpt, big broad squashed round cheeks, small ears with softly rounded tips, little dark charcoal triangular nose, two cream muzzle lobes, gentle tiny smile. Head slightly wider than body, chubby compact pear-shaped seated torso, head nestled into the shoulders with continuous soft neck transition. Small plump short white forepaws held together in front, little oval hind paws, thick smooth short curled bluegray tail. Match Facai's round golden amber oval eyes, dark pupils with TWO simple white highlights, eyes placed in lower-middle face, friendly expression. White muzzle fills the lower third of the face broadly into the cheeks; no tiny isolated muzzle stuck on a huge gray sphere.
+
+Identity: bluegray short-haired cap/head and saddle/back, small NARROW pale peach cream fleck at center forehead, asymmetric slim white blaze beside the nose, white muzzle/chin and large white chest/belly and paws. Muted pale peach cream patches on shoulder and flank as in Tudou's photos; do not turn into orange tabby, don't split the head into large orange halves. Short-haired silhouette, no Facai longhair points or mane.
+
+Rendering: simple smooth sculpted game geometry, large readable color masses with softly softened boundaries, low complexity like Facai, warm diffuse matte/clay shading with subtle form shadows, solid smooth surfaces, NO individual hair strands, NO realistic plush fur, no photorealism, no glossy plastic, no complex studio lighting, no outlines. It should look ready to put beside Facai in the same actual game, rather than a premium cinematic concept image. Preserve complete ears, paws and tail with clear margin.

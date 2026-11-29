@@ -51,11 +51,11 @@ const LONGHAIR_TAIL_REST = [
 
 const SHORTHAIR_TAIL_REST = [
   new THREE.Vector3(0.46, 0.24, -0.25),
-  new THREE.Vector3(0.72, 0.20, -0.32),
-  new THREE.Vector3(0.94, 0.24, -0.38),
-  new THREE.Vector3(1.02, 0.36, -0.42),
-  new THREE.Vector3(0.98, 0.47, -0.42),
-  new THREE.Vector3(0.83, 0.50, -0.38),
+  new THREE.Vector3(0.80, 0.22, -0.32),
+  new THREE.Vector3(1.06, 0.33, -0.42),
+  new THREE.Vector3(1.16, 0.53, -0.48),
+  new THREE.Vector3(1.07, 0.73, -0.48),
+  new THREE.Vector3(0.86, 0.80, -0.42),
 ];
 
 const SHORTHAIR_TAIL_SLEEP = [
@@ -2596,7 +2596,8 @@ export class KuroCatEngine3D {
       this.longhairTail.update(tailPath, (u) => {
         const wave = 1 + 0.027 * Math.sin(34 * u) * Math.sin(Math.PI * u);
         const plume = longhair.shorthair
-          ? 0.095 + 0.027 * Math.sin(Math.PI * u)
+          ? (0.145 + 0.035 * Math.sin(Math.PI * u))
+            * Math.sqrt(Math.max(0.0001, 1 - (Math.max(0, u - 0.86) / 0.14) ** 2))
           : 0.106 + 0.086 * Math.sin(Math.PI * u) ** 1.45;
         return mix(plume * wave, slender(u), this.tailTap.reach * smoothstep(0.46, 1, u));
       });
@@ -2623,7 +2624,7 @@ export class KuroCatEngine3D {
       paw.tuckWeight += (wantTuck - paw.tuckWeight) * approach(wantTuck ? 6.5 : 22, dt);
 
       if (longhair) {
-        this.tmpPawLocal.set(paw.side * 0.18, 0.14 - this.sleepAmt * 0.04, 0.725);
+        this.tmpPawLocal.set(paw.side * (longhair.shorthair ? 0.145 : 0.18), 0.14 - this.sleepAmt * 0.04, 0.725);
       } else {
         this.tmpPawLocal.set(paw.side * 0.24, 0.16 - this.sleepAmt * 0.06, 0.54);
       }
@@ -2665,8 +2666,8 @@ export class KuroCatEngine3D {
         ? this.tmpV1.set(arm.s * mix(0.37, 0.22, tuck), mix(0.78, 0.74, tuck), mix(0.29, 0.48, tuck))
         : arm.shoulderLocal;
       if (longhair?.shorthair) {
-        shoulderLocal.y = mix(0.88, 0.90, tuck);
-        shoulderLocal.z = mix(0.23, 0.35, tuck);
+        shoulderLocal.y = mix(0.88, 1.02, tuck);
+        shoulderLocal.z = mix(0.18, 0.32, tuck);
       }
       this.attachLocal(shoulderLocal, arm.shoulder);
       arm.hand.copy(pawTrack.pos);
@@ -2710,9 +2711,9 @@ export class KuroCatEngine3D {
           out.addScaledVector(this.tmpArmOff, reachPad * smoothstep(0.74, 1, u) * swatWrist);
         }, (u) => {
           const width = longhair.shorthair
-            ? mix(0.145, 0.115, smoothstep(0.12, 0.70, u)) * mix(1, 0.86, tuck)
+            ? mix(0.17, 0.145, smoothstep(0.12, 0.70, u)) * mix(1, 0.95, tuck)
             : mix(0.169, 0.108, smoothstep(0.14, 0.65, u)) * mix(1.0, 0.69, tuck);
-          const tipWidth = longhair.shorthair ? mix(0.13, 0.113, tuck) : mix(0.116, 0.095, tuck);
+          const tipWidth = longhair.shorthair ? mix(0.15, 0.14, tuck) : mix(0.116, 0.095, tuck);
           const pad = mix(width, tipWidth, smoothstep(0.60, 0.79, u));
           const padStart = mix(0.76, 0.83, tuck);
           const roundEnd = Math.max(0, (u - padStart) / (1 - padStart));
