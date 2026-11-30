@@ -149,7 +149,7 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "catBreed": { "type": "string" },
                     "renderMode": { "type": "string", "enum": ["2d", "3d"], "description": "Visual engine mode: '2d' (classic 2D Canvas) or '3d' (Three.js 3D volumetric lighting)." },
-                    "collarColor": { "type": "string", "enum": ["none", "red", "blue", "pink", "green"], "description": "Optional 3D collar & gold bell color in 3D mode." },
+                    "collarColor": { "type": "string", "enum": ["none", "red", "blue", "pink", "green", "brown"], "description": "Optional collar in 3D mode. Tudou wears a plain brown band whenever enabled." },
                     "headphoneMode": { "type": "string", "enum": ["auto", "on", "off"], "description": "Gaming headset mode: 'auto' (automatically wears headphones when a PC game is active), 'on' (always on), or 'off'." },
                     "scale": { "type": "number", "minimum": 0.2, "maximum": 1.5 },
                     "keyboardLayout": { "type": "string", "enum": ["65", "108"] },

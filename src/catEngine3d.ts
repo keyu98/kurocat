@@ -25,13 +25,14 @@ import {
   smoothstep,
 } from './keyboard3d';
 
-export type CollarColorId = 'none' | 'red' | 'blue' | 'pink' | 'green';
+import type { CollarColorId } from './catCollar';
 
 const COLLAR_COLORS: Record<Exclude<CollarColorId, 'none'>, string> = {
   red: '#d9483b',
   blue: '#3d7cc9',
   pink: '#e57b98',
   green: '#4fa368',
+  brown: '#684b36',
 };
 
 const EYE_MAX_RX = 0.175;
@@ -39,6 +40,7 @@ const EYE_MAX_RY = 0.160;
 const Z_SCALE = 0.82;
 const BODY_H = 1.98;
 const HEAD_CY = 1.56;
+const collarRadius = (t: number) => 0.032 * (0.28 + 0.72 * smoothstep(0, 0.22, Math.min(t, 1 - t)));
 
 const LONGHAIR_TAIL_REST = [
   new THREE.Vector3(0.46, 0.28, -0.25),
@@ -649,6 +651,7 @@ export class KuroCatEngine3D {
   private headsetOn = false;
   private readonly collarGroup = new THREE.Group();
   private readonly collarMat: THREE.MeshBasicMaterial;
+  private tudouCollar: ReturnType<LonghairModel3D['createTudouCollar']> | null = null;
   private readonly bellGroup = new THREE.Group();
   private readonly collarY = 1.32;
   private readonly collarR: number;
@@ -993,17 +996,12 @@ export class KuroCatEngine3D {
       fill: this.collarMat,
       order: 2,
     });
-    band.update(
-      (t, out) => {
-        const a = mix(-1.35, 1.35, t);
-        out.set(
-          Math.sin(a) * (this.collarR + 0.012),
-          0.012 * (1 - Math.cos(a)),
-          Math.cos(a) * (this.collarR + 0.012) * Z_SCALE,
-        );
-      },
-      (t) => 0.032 * (0.28 + 0.72 * smoothstep(0, 0.22, Math.min(t, 1 - t))),
-    );
+    const bandRadius = this.collarR + 0.012;
+    band.update((t, out) => {
+      const angle = mix(-1.35, 1.35, t);
+      out.set(Math.sin(angle) * bandRadius, 0.012 * (1 - Math.cos(angle)), Math.cos(angle) * bandRadius * Z_SCALE);
+    }, collarRadius);
+    this.bellGroup.position.set(0, -0.012, (this.collarR + 0.044) * Z_SCALE);
     {
       const RB = 0.068;
       const ball = new THREE.Mesh(new THREE.SphereGeometry(RB, 20, 14), bellMat);
@@ -1024,7 +1022,6 @@ export class KuroCatEngine3D {
       hang.position.y = -(RB + 0.016);
       hang.add(ball, slit, glint, loop);
       this.bellGroup.add(hang);
-      this.bellGroup.position.set(0, -0.012, (this.collarR + 0.044) * Z_SCALE);
     }
     this.collarGroup.add(this.bellGroup);
     this.collarGroup.visible = false;
@@ -1526,7 +1523,7 @@ export class KuroCatEngine3D {
     );
   }
 
-  private placeHeadAndCollar(): void {
+  private placeHead(): void {
     const wHead = this.spineWeight(HEAD_CY);
     const sHead = this.sinkWeight(HEAD_CY);
     this.headMount.position.set(
@@ -1535,7 +1532,16 @@ export class KuroCatEngine3D {
       this.bend.z * wHead,
     );
     this.headMount.rotation.set(this.headRot.pitch, this.headRot.yaw, this.headRot.roll, 'YXZ');
+  }
 
+  private placeCollar(): void {
+    const wearingCollar = this.collarId !== 'none';
+    const tudou = this.longhairActive && this.longhairModel?.shorthair;
+    if (this.tudouCollar) {
+      this.tudouCollar.mesh.visible = wearingCollar && Boolean(tudou);
+      if (this.tudouCollar.mesh.visible) this.tudouCollar.update();
+    }
+    this.collarGroup.visible = wearingCollar && !tudou;
     if (!this.collarGroup.visible) return;
     const collarBase = this.longhairActive ? 1.16 - this.sleepAmt * 0.13 : this.collarY;
     const y = collarBase - 0.18 * clamp(this.headRot.pitch + 0.06, 0, 0.45);
@@ -1675,6 +1681,10 @@ export class KuroCatEngine3D {
       if (!cached) {
         const model = new LonghairModel3D((height) => this.radiusAtY(height), Z_SCALE, HEAD_CY,
           this.ears[0].mesh.geometry, skin.id === TUDOU.id);
+        if (model.shorthair) {
+          this.tudouCollar = model.createTudouCollar();
+          this.catRoot.add(this.tudouCollar.mesh);
+        }
         this.catRoot.add(model.body);
         this.headMount.add(model.head);
         this.ears.forEach((ear, i) => ear.group.add(model.ears[i]));
@@ -1764,14 +1774,10 @@ export class KuroCatEngine3D {
   }
 
   public setCollar(id: CollarColorId): void {
+    if (this.collarId === id) return;
     this.collarId = id;
-    if (id === 'none') {
-      this.collarGroup.visible = false;
-    } else {
-      this.collarGroup.visible = true;
-      this.collarMat.color.set(COLLAR_COLORS[id]);
-      this.placeHeadAndCollar();
-    }
+    if (id !== 'none') this.collarMat.color.set(COLLAR_COLORS[id]);
+    this.wakeRendering();
   }
 
   public setHeadphones(active: boolean): void {
@@ -2425,9 +2431,10 @@ export class KuroCatEngine3D {
     this.headRot.roll = this.sRoll.step(targetRoll, dt) + wakeShake;
 
     // Deform one-piece body+head smoothly & sync headMount + optional collar!
-    this.placeHeadAndCollar();
+    this.placeHead();
     if (longhair) longhair.deform(this.headMount, this.bend, this.sleepAmt);
     else this.deformCatBody();
+    this.placeCollar();
 
     // 5b) Smooth drop-on gaming headset animation + reactive KuroCat-lime/cyan RGB earcup glow!
     const hsVal = clamp(this.sHeadset.step(this.headsetOn ? 1 : 0, dt), 0, 1.18);

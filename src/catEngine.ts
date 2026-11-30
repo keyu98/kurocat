@@ -8,7 +8,7 @@ import {
   resolveKeyByVk,
 } from './keyboardLayout';
 import { catAudio } from './audio';
-import { FACAI_ONLY, ORANGE_WHITE_LONGHAIR, resolveCustomSkin, type CatSkinConfig, type ResolvedSkin } from './catSkins';
+import { SINGLE_CAT_SKIN, resolveCustomSkin, type CatSkinConfig, type ResolvedSkin } from './catSkins';
 import { DaFeiYuRenderer, type DaFeiYuLayout } from './dafeiyuRenderer';
 
 export const LOGICAL_W = 420;
@@ -237,7 +237,7 @@ export class KuroCatEngine {
   public privacyMode = false;
   public onAfterRender: (() => void) | null = null;
   public catBreed: CatBreed = 'black';
-  public customSkin: ResolvedSkin | null = FACAI_ONLY ? resolveCustomSkin(ORANGE_WHITE_LONGHAIR) : null;
+  public customSkin: ResolvedSkin | null = SINGLE_CAT_SKIN ? resolveCustomSkin(SINGLE_CAT_SKIN) : null;
   public keyboardLayout: KeyboardLayoutId = '65';
   public keyboardOrientation: KeyboardOrientation = 'cat';
   public tailKeyMode: TailKeyMode = 'smart';
@@ -247,7 +247,7 @@ export class KuroCatEngine {
   private tailPickerHoverId: string | null = null;
   private renderScale = 1.0;
   private embedded = false;
-  private dafeiyu = FACAI_ONLY ? null : new DaFeiYuRenderer();
+  private dafeiyu = SINGLE_CAT_SKIN ? null : new DaFeiYuRenderer();
   private catTail = {
     heldVks: new Set<number>(),
     targetX: 320,
@@ -579,9 +579,9 @@ export class KuroCatEngine {
   }
 
   public setCatAppearance(breedId: string, skin?: CatSkinConfig | null): void {
-    if (FACAI_ONLY) {
+    if (SINGLE_CAT_SKIN) {
       this.catBreed = 'black';
-      this.customSkin = resolveCustomSkin(ORANGE_WHITE_LONGHAIR);
+      this.customSkin = resolveCustomSkin(SINGLE_CAT_SKIN);
     } else if (breedId === 'dafeiyu') {
       this.catBreed = 'dafeiyu';
       this.customSkin = null;

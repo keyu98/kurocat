@@ -473,6 +473,71 @@ try {
       return out;
     });
     assert.deepEqual(Object.entries(checks.skinSwitching).filter(([, value]) => !value), []);
+    checks.collar = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = g.renderer.domElement.width;
+      canvas.height = g.renderer.domElement.height;
+      const ctx = canvas.getContext("2d");
+      const colorPixels = (hex) => {
+        g.renderer.render(g.scene, g.camera);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(g.renderer.domElement, 0, 0);
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const red = hex >> 16, green = (hex >> 8) & 255, blue = hex & 255;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3] > 245 && Math.abs(pixels[i] - red) < 5 &&
+            Math.abs(pixels[i + 1] - green) < 5 && Math.abs(pixels[i + 2] - blue) < 5) count++;
+        }
+        return count;
+      };
+      const pose = (azimuth, asleep) => {
+        g.orbitAzimuthTarget = azimuth;
+        g.asleep = asleep;
+        g.lastInput = 5;
+        for (let i = 0; i < 60; i++) { g.elapsed = 4.95; g.update(0.05); }
+      };
+      const brown = 0x684d37;
+      const buckle = 0xa08765;
+      const gold = 0xedb938;
+      const measure = () => ({
+        band: colorPixels(brown),
+        buckle: colorPixels(buckle),
+        gold: colorPixels(gold),
+      });
+      const setCollar = (color) => {
+        g.setCollar(color);
+        g.update(0.016);
+        return measure();
+      };
+      pose(0, false);
+      const baseline = setCollar("none");
+      const front = setCollar("brown");
+      const legacy = setCollar("blue");
+      const hidden = setCollar("none");
+      const visibleBand = (azimuth, asleep) => {
+        pose(azimuth, asleep);
+        const off = setCollar("none");
+        const on = setCollar("brown");
+        return on.band - off.band > 100;
+      };
+      const visibleFromSide = visibleBand(85, false);
+      const visibleFromBack = visibleBand(165, false);
+      const visibleWhileSleeping = visibleBand(45, true) && g.sleepAmt > 0.9;
+      setCollar("none");
+      pose(0, false);
+      return {
+        visibleBrownBand: front.band - baseline.band > 300,
+        visibleBuckle: front.buckle - baseline.buckle > 100,
+        noBell: front.gold - baseline.gold < 10,
+        legacyColorsUseBrown: legacy.band - baseline.band > 300 && legacy.gold - baseline.gold < 10,
+        canRemove: hidden.band - baseline.band < 15 && hidden.buckle - baseline.buckle < 15,
+        visibleFromSide,
+        visibleFromBack,
+        visibleWhileSleeping,
+      };
+    });
+    assert.deepEqual(Object.entries(checks.collar).filter(([, value]) => !value), []);
     if (capture || process.argv.includes('--portraits')) {
       for (const [name, azimuth, asleep] of [['front', 0, false], ['quarter', 30, false], ['side', 75, false], ['profile', 90, false], ['back', 165, false], ['sleep', 75, true], ['sleep-profile', 90, true]]) {
         await page.evaluate(({ azimuth, asleep }) => {
@@ -568,7 +633,7 @@ try {
       obsPort: 27421,
       obsHidePet: false,
       renderMode: "2d",
-      collarColor: "none",
+      collarColor: catId === "tudou" ? "blue" : "none",
       headphoneMode: "off",
       headPatSwatChance: 1,
     };
@@ -618,6 +683,16 @@ try {
     await ui.waitForFunction(() => document.querySelector('#swat-chance-row').classList.contains('hidden'));
     assert.equal(await ui.evaluate(() => window.testSettings.headPatSwatChance), 1);
   }
+  if (tudou) {
+    const buttons = ui.locator('#collar-row [data-collar]:visible');
+    assert.deepEqual(await buttons.allTextContents(), ["无", "褐色"]);
+    assert.equal(await ui.locator('[data-collar="brown"].active').count(), 1);
+    await ui.locator('[data-collar="none"]').click();
+    await ui.waitForFunction(() => window.testSettings.collarColor === "none");
+    await ui.locator('[data-collar="brown"]').click();
+    await ui.waitForFunction(() => window.testSettings.collarColor === "brown");
+    assert.equal(await ui.locator('[data-collar="brown"].active').count(), 1);
+  }
   await ui.evaluate(() =>
     document.querySelector('[data-rendermode="2d"]').click(),
   );
@@ -628,6 +703,7 @@ try {
       !document.querySelector("#pet-canvas-3d").classList.contains("hidden"),
   );
   assert.equal(await ui.locator("#pet-canvas").isVisible(), false);
+  assert.equal(await ui.locator("#render-error").isVisible(), false);
   await ui.waitForFunction(
     () => typeof window.testEvents["kuro-open-tail-picker"] === "function",
   );
@@ -655,6 +731,7 @@ try {
   await ui.waitForFunction(
     () => !document.querySelector("#render-error").classList.contains("hidden"),
   );
+  assert.equal(await ui.locator("#render-error").isVisible(), true);
   assert.equal(await ui.locator("#pet-canvas").isVisible(), false);
   assert.deepEqual(uiErrors, []);
   checks.ui = {

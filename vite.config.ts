@@ -1,18 +1,27 @@
 import path from 'node:path';
 import { defineConfig } from 'vite';
 
-const EXCLUDED_WHALE_TEXTURE = '\0facai:unused-whale-texture';
+const EMPTY_TEXTURE = '\0single-cat:empty-texture';
+const FACAI_ID_ONLY = '\0tudou:facai-id';
 
 export default defineConfig(({ mode }) => ({
   clearScreen: false,
-  plugins: mode === 'facai' ? [{
-    name: 'facai-exclude-whale-textures',
+  plugins: mode === 'facai' || mode === 'tudou' ? [{
+    name: 'single-cat-exclude-assets',
     enforce: 'pre',
     resolveId(source) {
-      return source.startsWith('./assets/dafeiyu/') || source === './assets/tudou/reference.png' ? EXCLUDED_WHALE_TEXTURE : null;
+      if (source.startsWith('./assets/dafeiyu/') || (mode === 'facai' && source === './assets/tudou/reference.png')) {
+        return EMPTY_TEXTURE;
+      }
+      if (mode === 'tudou' && source === './assets/orange-white-longhair/skin.json') {
+        return FACAI_ID_ONLY;
+      }
+      return null;
     },
     load(id) {
-      return id === EXCLUDED_WHALE_TEXTURE ? 'export default "";' : null;
+      if (id === EMPTY_TEXTURE) return 'export default "";';
+      if (id === FACAI_ID_ONLY) return 'export default { id: "orange-white-longhair" };';
+      return null;
     },
   }] : [],
   build: {

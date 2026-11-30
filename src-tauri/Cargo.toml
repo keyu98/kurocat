@@ -16,6 +16,7 @@ path = "src/main.rs"
 [features]
 default = []
 facai-only = []
+tudou-only = []
 layout-108 = []
 win7 = ["tauri/custom-protocol"]
 

@@ -31,6 +31,7 @@ const TUDOU_MUZZLE = { y: TUDOU_NOSE_Y - 0.048 };
 const TORSO_HEIGHT = 1.46;
 const RUFF_BASE = 1.045;
 const FACE_BASE = 1.371;
+const COAT_SIDES = 64;
 
 function tuft(y: number, root: number, tip: number, softness = 0.11): number {
   return smoothstep(tip - softness, tip, y) * (1 - smoothstep(tip, root, y));
@@ -101,7 +102,7 @@ function makeCoatGeometry(
     * Math.sqrt(Math.max(0, 1 - ((height - 0.52) / 0.80) ** 2))
     * smoothstep(0, 0.075, height);
   const rings = 86;
-  const sides = 64;
+  const sides = COAT_SIDES;
   const crown = headCenter + headScale.y * (HEAD_Y + (shorthair ? TUDOU_CROWN_YR : HEAD_YR));
   const position: number[] = [];
   const coatPosition: number[] = [];
@@ -775,6 +776,46 @@ class LonghairSwatPaw3D {
   }
 }
 
+function createCollarBuckle(): THREE.Group {
+  const frame = new THREE.Shape();
+  frame.moveTo(-0.089, -0.032);
+  frame.lineTo(-0.089, 0.032);
+  frame.lineTo(-0.032, 0.032);
+  frame.lineTo(-0.015, 0.021);
+  frame.lineTo(-0.015, -0.021);
+  frame.lineTo(-0.032, -0.032);
+  frame.closePath();
+  const opening = new THREE.Path();
+  opening.moveTo(-0.073, -0.017);
+  opening.lineTo(-0.038, -0.017);
+  opening.lineTo(-0.038, 0.017);
+  opening.lineTo(-0.073, 0.017);
+  opening.closePath();
+  frame.holes.push(opening);
+
+  const clasp = new THREE.Shape();
+  clasp.moveTo(-0.010, -0.024);
+  clasp.lineTo(-0.010, 0.024);
+  clasp.lineTo(0.060, 0.031);
+  clasp.quadraticCurveTo(0.087, 0.032, 0.087, 0.014);
+  clasp.lineTo(0.087, -0.014);
+  clasp.quadraticCurveTo(0.087, -0.032, 0.060, -0.031);
+  clasp.closePath();
+
+  const buckle = new THREE.Group();
+  const edge = new THREE.MeshBasicMaterial({ color: '#765b42' });
+  const extrusion = { depth: 0.012, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2, curveSegments: 6 };
+  buckle.add(
+    new THREE.Mesh(new THREE.ExtrudeGeometry(frame, extrusion), [
+      new THREE.MeshBasicMaterial({ color: '#927456' }), edge,
+    ]),
+    new THREE.Mesh(new THREE.ExtrudeGeometry(clasp, extrusion), [
+      new THREE.MeshBasicMaterial({ color: '#a08765' }), edge,
+    ]),
+  );
+  return buckle;
+}
+
 export class LonghairModel3D {
   public readonly body: THREE.Mesh;
   public readonly head = new THREE.Group();
@@ -947,6 +988,88 @@ export class LonghairModel3D {
       eye.uniforms.uBottom.value.set(skin.eyeColorBottom ?? '#eec268');
       eye.uniforms.uPupil.value.set(skin.pupilColor ?? '#241910');
     }
+  }
+
+  public createTudouCollar(): { mesh: THREE.Mesh; update(): void } {
+    const { position, neckDepth } = this.body.geometry.attributes;
+    const scratch = new THREE.Vector3();
+    // Fit both edges to the same coat rings used by the neck, all the way around.
+    const sampleEdge = (height: number) => {
+      let lowerRing = 1;
+      while (position.getY(lowerRing + COAT_SIDES) < height) lowerRing += COAT_SIDES;
+      const upperRing = lowerRing + COAT_SIDES;
+      const blend = (height - position.getY(lowerRing)) /
+        (position.getY(upperRing) - position.getY(lowerRing));
+      return Array.from({ length: COAT_SIDES }, (_, side) => {
+        const lower = lowerRing + side;
+        const upper = upperRing + side;
+        const angle = 2 * Math.PI * side / COAT_SIDES;
+        const point = new THREE.Vector3().fromBufferAttribute(position, lower)
+          .lerp(scratch.fromBufferAttribute(position, upper), blend);
+        const clearance = 0.016;
+        point.x += Math.sin(angle) * clearance;
+        point.z += Math.cos(angle) * clearance;
+        const depth = THREE.MathUtils.lerp(neckDepth.getX(lower), neckDepth.getX(upper), blend);
+        return { point, depth };
+      });
+    };
+    const samples = [...sampleEdge(1.144), ...sampleEdge(1.096)];
+    const indices: number[] = [];
+    const colors: number[] = [];
+    const edgeColors = [new THREE.Color('#77583e'), new THREE.Color('#58412f')];
+    for (let side = 0; side < COAT_SIDES; side++) {
+      const next = (side + 1) % COAT_SIDES;
+      indices.push(COAT_SIDES + side, COAT_SIDES + next, side, COAT_SIDES + next, next, side);
+    }
+    for (const edgeColor of edgeColors) {
+      for (let side = 0; side < COAT_SIDES; side++) {
+        colors.push(edgeColor.r, edgeColor.g, edgeColor.b);
+      }
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    const posed = new THREE.BufferAttribute(new Float32Array(samples.length * 3), 3);
+    posed.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position', posed);
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true }));
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    const buckle = createCollarBuckle();
+    mesh.add(buckle);
+    const uniforms = this.coat.uniforms;
+    const result = new THREE.Vector3();
+    const across = new THREE.Vector3();
+    const upward = new THREE.Vector3();
+    const outward = new THREE.Vector3();
+    const buckleBasis = new THREE.Matrix4();
+    const buckleSide = 1;
+    return {
+      mesh,
+      update() {
+        for (const [i, { point, depth }] of samples.entries()) {
+          // Follow the same deformation as the coat's vertex shader.
+          const blend = smoothstep(uniforms.uNeckBase.value, TUDOU_FACE_BASE, point.y);
+          scratch.copy(point).applyMatrix4(uniforms.uTorsoPose.value);
+          scratch.y *= 1 - uniforms.uSquash.value * smoothstep(0.18, 1.98, point.y);
+          result.copy(point).applyMatrix4(uniforms.uHeadPose.value).lerp(scratch, 1 - blend);
+          posed.setXYZ(i, result.x, result.y, result.z + depth * uniforms.uNeckFill.value);
+        }
+        posed.needsUpdate = true;
+        // Keep the clasp flush with the posed band, including during a nod.
+        const top = result.fromBufferAttribute(posed, buckleSide);
+        const bottom = scratch.fromBufferAttribute(posed, COAT_SIDES + buckleSide);
+        buckle.position.copy(top).lerp(bottom, 0.5);
+        upward.subVectors(top, bottom);
+        across.fromBufferAttribute(posed, buckleSide + 1)
+          .sub(scratch.fromBufferAttribute(posed, buckleSide - 1)).normalize();
+        outward.crossVectors(across, upward).normalize();
+        upward.crossVectors(outward, across).normalize();
+        buckle.position.addScaledVector(outward, 0.006);
+        buckle.quaternion.setFromRotationMatrix(buckleBasis.makeBasis(across, upward, outward));
+      },
+    };
   }
 
   public deform(

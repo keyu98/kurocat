@@ -67,6 +67,10 @@ html.win7-ulw-mode .tail-picker-bar {
   padding: 4.5px 2px;
 }
 
+.plain-collar .collar-pills {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .collar-pills {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -929,14 +933,16 @@ html.win7-ulw-mode .floating-side-menu {
 .footer-btn.danger:hover {
   background: rgba(255, 92, 92, 0.18);
 }
-.facai-only .cat-picker-label,
-.facai-only [data-action="toggle-mcp"],
-.facai-only [data-action="copy-mcp"],
-.facai-only [data-action="check-update"] {
+.single-cat .cat-picker-label,
+.single-cat [data-action="toggle-mcp"],
+.single-cat [data-action="copy-mcp"],
+.single-cat [data-action="check-update"] {
   display: none;
 }
 
-.facai-only #render-mode-row { display: none; }
+.single-cat #render-mode-row { display: none; }
+.render-error.hidden { display: none; }
+
 .render-error {
   position: fixed;
   inset: auto 12px 20px;

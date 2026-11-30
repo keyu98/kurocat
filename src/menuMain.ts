@@ -1,9 +1,10 @@
 import './style.css';
+import { isCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import { normalizeSwatChance } from './headPatSwat';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, FACAI_ONLY, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
 
 interface AppSettings {
@@ -27,7 +28,7 @@ interface AppSettings {
   obsPort: number;
   obsHidePet: boolean;
   renderMode?: '2d' | '3d';
-  collarColor?: 'none' | 'red' | 'blue' | 'pink' | 'green';
+  collarColor?: CollarColorId;
   headPatSwatChance?: number;
   headphoneMode?: 'auto' | 'on' | 'off';
 }
@@ -73,7 +74,7 @@ let settings: AppSettings = {
   soundEnabled: true,
   autostart: false,
   catBreed: DEFAULT_CAT_ID,
-  mcpEnabled: !FACAI_ONLY,
+  mcpEnabled: !SINGLE_CAT_SKIN,
   mcpPort: 27420,
   keyboardLayout: '65',
   keyboardOrientation: 'cat',
@@ -228,21 +229,12 @@ function syncUI(): void {
 
   const renderMode = resolveCatRenderMode(settings.catBreed, settings.renderMode);
   document.getElementById('render-mode-row')?.classList.toggle('hidden', requires3D(settings.catBreed));
-  const collarColor =
-    settings.collarColor === 'red' ||
-    settings.collarColor === 'blue' ||
-    settings.collarColor === 'pink' ||
-    settings.collarColor === 'green'
-      ? settings.collarColor
-      : 'none';
   document.querySelectorAll<HTMLButtonElement>('[data-rendermode]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.rendermode === renderMode);
   });
-  document.querySelectorAll<HTMLButtonElement>('[data-collar]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.collar === collarColor);
-  });
   const collarRowEl = document.getElementById('collar-row');
   if (collarRowEl) {
+    syncCollarMenu(collarRowEl, activeCat?.id ?? settings.catBreed, settings.collarColor);
     collarRowEl.classList.toggle('hidden', renderMode === '2d' || settings.catBreed === 'dafeiyu');
   }
 
@@ -406,8 +398,8 @@ async function triggerManualUpdateCheck(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
-  if (FACAI_ONLY) {
-    document.documentElement.classList.add('facai-only');
+  if (SINGLE_CAT_SKIN) {
+    document.documentElement.classList.add('single-cat');
     document.title = '发财';
   }
   if (isMacPlatform()) {
@@ -517,13 +509,7 @@ async function bootstrap(): Promise<void> {
     }
 
     const collarAttr = target.dataset.collar;
-    if (
-      collarAttr === 'none' ||
-      collarAttr === 'red' ||
-      collarAttr === 'blue' ||
-      collarAttr === 'pink' ||
-      collarAttr === 'green'
-    ) {
+    if (isCollarColor(collarAttr)) {
       void applySettingsPatch({ collarColor: collarAttr });
       return;
     }

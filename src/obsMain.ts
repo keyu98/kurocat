@@ -7,7 +7,8 @@ import {
 import { catAudio } from './audio';
 import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, requires3D, resolveCatRenderMode, type CatSkinConfig } from './catSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
-import type { CollarColorId, KuroCatEngine3D } from './catEngine3d';
+import { isCollarColor, resolveCollarColor, type CollarColorId } from './catCollar';
+import type { KuroCatEngine3D } from './catEngine3d';
 
 type ObsRenderMode = '2d' | '3d';
 type ObsHeadphoneMode = 'auto' | 'on' | 'off';
@@ -67,14 +68,7 @@ const overrideMode: ObsRenderMode | null =
       ? '2d'
       : null;
 const overrideCollarRaw = params.get('collar')?.trim().toLowerCase() || null;
-const overrideCollar: CollarColorId | null =
-  overrideCollarRaw === 'none' ||
-  overrideCollarRaw === 'red' ||
-  overrideCollarRaw === 'blue' ||
-  overrideCollarRaw === 'pink' ||
-  overrideCollarRaw === 'green'
-    ? overrideCollarRaw
-    : null;
+const overrideCollar = isCollarColor(overrideCollarRaw) ? overrideCollarRaw : null;
 const overrideHeadphoneRaw = params.get('headphones')?.trim().toLowerCase() || null;
 const overrideHeadphones: ObsHeadphoneMode | null =
   overrideHeadphoneRaw === 'auto' || overrideHeadphoneRaw === 'on' || overrideHeadphoneRaw === 'off'
@@ -199,14 +193,7 @@ function applyState(): void {
     overrideBubbles !== null ? overrideBubbles : currentSettings.showKeyBubbles !== false;
   const mode: ObsRenderMode =
     resolveCatRenderMode(activeCat?.id, overrideMode || currentSettings.renderMode);
-  const collar: CollarColorId =
-    overrideCollar ||
-    (currentSettings.collarColor === 'red' ||
-    currentSettings.collarColor === 'blue' ||
-    currentSettings.collarColor === 'pink' ||
-    currentSettings.collarColor === 'green'
-      ? currentSettings.collarColor
-      : 'none');
+  const collar = resolveCollarColor(activeCat?.id, overrideCollar ?? currentSettings.collarColor);
 
   engine.showKeyBubbles = showBubbles;
   engine.setCatAppearance(activeCat?.id || 'black', activeCat);

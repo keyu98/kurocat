@@ -1,4 +1,4 @@
-use crate::config::{AppSettings, APP_NAME, FACAI_ONLY};
+use crate::config::{AppSettings, APP_NAME, SINGLE_CAT};
 use crate::{
     apply_breed_and_save, apply_keyboard_layout_and_save, apply_keyboard_orientation_and_save,
     apply_scale_and_save, apply_tail_key_mode_and_save, is_pet_visible, reset_window_position,
@@ -10,7 +10,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Listener, Manager};
 
 fn default_tray_tooltip() -> &'static str {
-    if FACAI_ONLY {
+    if SINGLE_CAT {
         return APP_NAME;
     }
     #[cfg(windows)]
@@ -30,7 +30,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
     let toggle_show = MenuItem::with_id(
         app,
         "toggle_show",
-        if FACAI_ONLY { "显示 / 隐藏发财" } else { "显示 / 隐藏小黑猫" },
+        if SINGLE_CAT { format!("显示 / 隐藏{APP_NAME}") } else { "显示 / 隐藏小黑猫".to_string() },
         true,
         None::<&str>,
     )?;
@@ -145,27 +145,30 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         &[&obs_toggle, &obs_hide_pet, &obs_open_browser],
     )?;
 
-    let breed_black = MenuItem::with_id(app, "breed_black", "经典小黑猫", true, None::<&str>)?;
-    let breed_ragdoll = MenuItem::with_id(app, "breed_ragdoll", "暖奶茶布偶猫", true, None::<&str>)?;
-    let breed_orange = MenuItem::with_id(app, "breed_orange", "大橘猫（虎斑）", true, None::<&str>)?;
-    let breed_calico = MenuItem::with_id(app, "breed_calico", "三花猫", true, None::<&str>)?;
-    let breed_tuxedo = MenuItem::with_id(app, "breed_tuxedo", "奶牛猫", true, None::<&str>)?;
-    let breed_siamese = MenuItem::with_id(app, "breed_siamese", "暹罗猫", true, None::<&str>)?;
-    let breed_dafeiyu = MenuItem::with_id(app, "breed_dafeiyu", "🐳 大肥鱼（鲸鱼娘）", true, None::<&str>)?;
-    let breed_menu = Submenu::with_items(
-        app,
-        "角色外观",
-        true,
-        &[
-            &breed_black,
-            &breed_ragdoll,
-            &breed_orange,
-            &breed_calico,
-            &breed_tuxedo,
-            &breed_siamese,
-            &breed_dafeiyu,
-        ],
-    )?;
+    #[cfg(not(feature = "tudou-only"))]
+    let breed_menu = {
+        let breed_black = MenuItem::with_id(app, "breed_black", "经典小黑猫", true, None::<&str>)?;
+        let breed_ragdoll = MenuItem::with_id(app, "breed_ragdoll", "暖奶茶布偶猫", true, None::<&str>)?;
+        let breed_orange = MenuItem::with_id(app, "breed_orange", "大橘猫（虎斑）", true, None::<&str>)?;
+        let breed_calico = MenuItem::with_id(app, "breed_calico", "三花猫", true, None::<&str>)?;
+        let breed_tuxedo = MenuItem::with_id(app, "breed_tuxedo", "奶牛猫", true, None::<&str>)?;
+        let breed_siamese = MenuItem::with_id(app, "breed_siamese", "暹罗猫", true, None::<&str>)?;
+        let breed_dafeiyu = MenuItem::with_id(app, "breed_dafeiyu", "🐳 大肥鱼（鲸鱼娘）", true, None::<&str>)?;
+        Submenu::with_items(
+            app,
+            "角色外观",
+            true,
+            &[
+                &breed_black,
+                &breed_ragdoll,
+                &breed_orange,
+                &breed_calico,
+                &breed_tuxedo,
+                &breed_siamese,
+                &breed_dafeiyu,
+            ],
+        )?
+    };
 
     let scale_25 = MenuItem::with_id(app, "scale_25", "25%（迷你）", true, None::<&str>)?;
     let scale_50 = MenuItem::with_id(app, "scale_50", "50%（小巧）", true, None::<&str>)?;
@@ -260,7 +263,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             ],
         )?
     };
-    #[cfg(not(feature = "facai-only"))]
+    #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
     let check_update = MenuItem::with_id(
         app,
         "check_update",
@@ -286,6 +289,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &key_bubbles,
             &sound_toggle,
             &always_on_top,
+            #[cfg(not(feature = "tudou-only"))]
             &breed_menu,
             &kb_menu,
             &tail_menu,
@@ -295,9 +299,9 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &reset_pos,
             &autostart,
             &obs_menu,
-            #[cfg(not(feature = "facai-only"))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
             &mcp_toggle,
-            #[cfg(not(feature = "facai-only"))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
             &check_update,
             &sep2,
             &quit,
@@ -316,6 +320,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &key_bubbles,
             &sound_toggle,
             &always_on_top,
+            #[cfg(not(feature = "tudou-only"))]
             &breed_menu,
             &kb_menu,
             &tail_menu,
@@ -325,9 +330,9 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &reset_pos,
             &autostart,
             &obs_menu,
-            #[cfg(not(feature = "facai-only"))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
             &mcp_toggle,
-            #[cfg(not(feature = "facai-only"))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
             &check_update,
             &sep2,
             &quit,
@@ -346,6 +351,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &key_bubbles,
             &sound_toggle,
             &always_on_top,
+            #[cfg(not(feature = "tudou-only"))]
             &breed_menu,
             &kb_menu,
             &tail_menu,
@@ -353,19 +359,21 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &reset_pos,
             &autostart,
             &obs_menu,
-            #[cfg(not(feature = "facai-only"))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
             &mcp_toggle,
-            #[cfg(not(feature = "facai-only"))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
             &check_update,
             &sep2,
             &quit,
         ],
     )?;
 
-    #[cfg(feature = "facai-only")]
+    #[cfg(all(feature = "facai-only", not(feature = "tudou-only")))]
     let icon = Image::from_bytes(include_bytes!("../icons/facai-tray.png"))?;
-    #[cfg(not(feature = "facai-only"))]
+    #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
     let icon = Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?;
+    #[cfg(feature = "tudou-only")]
+    let icon = Image::from_bytes(include_bytes!("../icons/tudou-tray.png"))?;
     let pause_guard_for_click = pause_guard.clone();
 
     // Keep tray checkmarks synchronized when settings change from right-click menu, toast, or MCP.

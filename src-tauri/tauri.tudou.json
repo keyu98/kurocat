@@ -1,0 +1,34 @@
+{
+  "productName": "土豆",
+  "mainBinaryName": "Tudou",
+  "identifier": "com.kurocat.tudou",
+  "build": {
+    "beforeBuildCommand": "npm run build:tudou",
+    "frontendDist": "../dist-tudou"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "土豆",
+        "width": 420,
+        "height": 440,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required"
+      }
+    ]
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/tudou.ico"
+    ],
+    "shortDescription": "土豆桌面宠物"
+  }
+}

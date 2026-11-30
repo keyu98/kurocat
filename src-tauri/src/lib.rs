@@ -324,7 +324,7 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
     } else {
         config::default_cat_breed()
     };
-    if config::FACAI_ONLY {
+    if config::SINGLE_CAT {
         patch.mcp_enabled = false;
     }
     if patch.mcp_port == 0 {
@@ -851,7 +851,7 @@ fn get_app_version() -> String {
 
 #[tauri::command]
 fn get_cached_update_info() -> Option<updater::UpdateInfo> {
-    if config::FACAI_ONLY {
+    if config::SINGLE_CAT {
         None
     } else {
         updater::get_cached_update_info()
@@ -860,8 +860,8 @@ fn get_cached_update_info() -> Option<updater::UpdateInfo> {
 
 #[tauri::command]
 async fn check_for_update() -> Result<updater::UpdateInfo, String> {
-    if config::FACAI_ONLY {
-        return Err("发财专版独立更新".to_string());
+    if config::SINGLE_CAT {
+        return Err(format!("{}专版独立更新", config::APP_NAME));
     }
     tauri::async_runtime::spawn_blocking(updater::check_latest_update)
         .await
@@ -870,8 +870,8 @@ async fn check_for_update() -> Result<updater::UpdateInfo, String> {
 
 #[tauri::command]
 async fn install_update(app: AppHandle, info: updater::UpdateInfo) -> Result<(), String> {
-    if config::FACAI_ONLY {
-        return Err("发财专版独立更新".to_string());
+    if config::SINGLE_CAT {
+        return Err(format!("{}专版独立更新", config::APP_NAME));
     }
     tauri::async_runtime::spawn_blocking(move || updater::perform_update_install(&app, info))
         .await
@@ -2403,7 +2403,7 @@ pub fn run() {
                 paused_for_setup,
             );
             start_storage_watcher(handle.clone());
-            if !config::FACAI_ONLY {
+            if !config::SINGLE_CAT {
                 updater::start_background_update_checker(handle.clone());
                 let http_handle = handle.clone();
                 let mcp_port = if s.mcp_port == 0 { 27420 } else { s.mcp_port };

@@ -154,9 +154,16 @@ pub fn sanitize_cat_id(raw: &str) -> String {
 }
 
 pub fn builtin_cats() -> Vec<CatSkinConfig> {
+    let tudou = || {
+        serde_json::from_str(include_str!("../../src/assets/tudou/skin.json"))
+            .expect("valid built-in Tudou skin")
+    };
+    if crate::config::TUDOU_ONLY {
+        return vec![tudou()];
+    }
     let facai = serde_json::from_str(include_str!("../../src/assets/orange-white-longhair/skin.json"))
         .expect("valid built-in orange-white longhair skin");
-    if crate::config::FACAI_ONLY {
+    if crate::config::SINGLE_CAT {
         return vec![facai];
     }
     vec![
@@ -462,8 +469,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             spots: vec![],
         },
         facai,
-        serde_json::from_str(include_str!("../../src/assets/tudou/skin.json"))
-            .expect("valid built-in Tudou skin"),
+        tudou(),
     ]
 }
 
@@ -475,10 +481,11 @@ mod builtin_tests {
     fn tudou_is_available_in_standard_edition() {
         let cats = builtin_cats();
         let tudou = cats.iter().find(|cat| cat.id == "tudou");
-        if crate::config::FACAI_ONLY {
-            assert!(tudou.is_none());
+        if crate::config::SINGLE_CAT {
             assert_eq!(cats.len(), 1);
-        } else {
+            assert_eq!(cats[0].id, crate::config::default_cat_breed());
+        }
+        if !crate::config::SINGLE_CAT || crate::config::TUDOU_ONLY {
             let tudou = tudou.expect("Tudou is registered in the native cat selector");
             assert_eq!(tudou.name, "土豆");
             assert!(tudou.builtin);
@@ -489,7 +496,7 @@ mod builtin_tests {
 }
 
 pub fn load_custom_cats() -> Vec<CatSkinConfig> {
-    if crate::config::FACAI_ONLY {
+    if crate::config::SINGLE_CAT {
         return vec![];
     }
     let path = cats_path();
@@ -531,8 +538,8 @@ pub fn all_cats() -> Vec<CatSkinConfig> {
 }
 
 pub fn upsert_custom_cat(mut cat: CatSkinConfig) -> Result<CatSkinConfig, String> {
-    if crate::config::FACAI_ONLY {
-        return Err("发财专版只使用内置皮肤".to_string());
+    if crate::config::SINGLE_CAT {
+        return Err(format!("{}专版只使用内置皮肤", crate::config::APP_NAME));
     }
     cat.id = sanitize_cat_id(&cat.id);
     if cat.name.trim().is_empty() {
