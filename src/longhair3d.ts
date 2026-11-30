@@ -246,6 +246,7 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
       ...(part === 'COAT' ? {
         uFlank: { value: new THREE.Color() },
         uOrange: { value: new THREE.Color() },
+        uTail: { value: new THREE.Color() },
         uTorsoPose: { value: new THREE.Matrix4() },
         uHeadPose: { value: new THREE.Matrix4() },
         uSquash: { value: 0 },
@@ -308,7 +309,7 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
     fragmentShader: `
       uniform vec3 uCream, uGinger, uMark, uRuff;
       #ifdef COAT
-        uniform vec3 uFlank, uOrange;
+        uniform vec3 uFlank, uOrange, uTail;
         varying vec3 vFace;
         varying float vHeadMix;
         #ifdef TUDOU
@@ -475,21 +476,22 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
           p = vLocation;
           color = uCream;
 
-          // The saddle and rump wrap around the back, with uneven patches visible on the flanks.
-          float wrap = smoothstep(0.25, 0.49, -p.z + 0.31 * abs(p.x));
-          float saddle = oval(vec2(p.x, p.y + 0.10 * sin(3.0 * p.x)),
-                              vec2(0.05, 0.27), vec2(1.20, 0.48));
-          float rump = oval(p.xy, vec2(-0.23, -0.66), vec2(0.93, 0.35));
-          float leftFlank = oval(vec2(p.x + 0.071 * sin(p.y * 4.0), p.y + 0.14 * p.z),
-                                 vec2(-0.88, 0.04), vec2(0.35, 0.69));
-          float rightFlank = oval(vec2(p.x - 0.067 * sin(p.y * 4.0), p.y - 0.10 * p.z),
-                                  vec2(0.92, -0.06), vec2(0.32, 0.60));
-          float sidePatch = max(leftFlank, rightFlank) * (1.0 - smoothstep(0.42, 0.72, p.z));
-          float nape = oval(vec2(p.x + 0.045 * sin(p.y * 13.0), p.y),
-                            vec2(0.085, 0.81), vec2(0.69, 0.51))
-                       * (1.0 - smoothstep(-0.31, -0.025, vFace.z));
-          float backPatch = max(nape, max(saddle, rump) * wrap);
-          color = mix(color, uFlank, max(backPatch, sidePatch));
+          // Measure around the back in half-turns, and up from the base as a fraction of torso height.
+          float rearward = -p.z / max(length(p.xz), 0.0001);
+          float arc = acos(clamp(rearward, -1.0, 1.0)) / 3.14159265;
+          arc *= p.x > 0.0 ? -1.0 : 1.0;
+          float coatHeight = 0.5 * (p.y + 1.0);
+          // A rounded shoulder patch crosses the spine and drops around the flank opposite the tail.
+          float shoulderWrap = smoothstep(0.35, 0.78, arc);
+          float shoulderHeight = 0.64 - 0.135 * arc + 0.016 * cos(11.0 * arc) - 0.055 * shoulderWrap;
+          float shoulderPatch = oval(vec2(arc, coatHeight - shoulderHeight),
+                                     vec2(0.24, 0.0), vec2(0.56, 0.225 + 0.075 * shoulderWrap));
+          // The low patch carries the tail color onto the hip, leaving the waist ivory.
+          float rumpHeight = 0.075 + 0.10 * falloff(arc + 0.44, 0.36);
+          float rumpPatch = oval(vec2(arc, coatHeight - rumpHeight),
+                                 vec2(-0.33, 0.0), vec2(0.49, 0.205));
+          color = mix(color, uFlank, shoulderPatch);
+          color = mix(color, uTail, rumpPatch);
 
           // The broad ivory bib ends in a few rounded, downward locks.
           float bibEdge = -0.26 + 0.84 * abs(p.x) + 0.051 * cos(p.x * 23.0);
@@ -971,9 +973,11 @@ export class LonghairModel3D {
     const ginger = skin.maskColor ?? '#d99150';
     const mark = skin.stripeColor ?? '#ae6336';
     const ruff = skin.bellyBibColor ?? '#fffaf0';
+    const tail = skin.tailColor ?? ginger;
     setCoatColors(this.coat, skin.furColor, ginger, mark, ruff);
     this.coat.uniforms.uFlank.value.set(skin.flankColor ?? ginger);
     this.coat.uniforms.uOrange.value.set(skin.foreheadBridgeColor ?? skin.calicoPatchColor ?? ginger);
+    this.coat.uniforms.uTail.value.set(tail);
     setCoatColors(this.limbMaterial, this.shorthair ? ruff : skin.furColor);
     this.limbMaterial.uniforms.uRuff.value.set(ruff);
     this.swatPaw.setSkin(skin, this.shorthair);
@@ -982,7 +986,7 @@ export class LonghairModel3D {
     const innerEar = skin.earInnerColor ?? '#edb19d';
     setCoatColors(this.earCoat, skin.earOuterColor ?? ginger, innerEar, innerEar, skin.earTuftColor ?? skin.furColor);
     setCoatColors(this.noseCoat, skin.noseColor ?? '#df8781');
-    setCoatColors(this.tailMaterial, skin.tailColor ?? ginger);
+    setCoatColors(this.tailMaterial, tail);
     for (const eye of this.eyes) {
       eye.uniforms.uTop.value.set(skin.eyeColorTop);
       eye.uniforms.uBottom.value.set(skin.eyeColorBottom ?? '#eec268');
