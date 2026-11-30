@@ -1,4 +1,5 @@
 import orangeWhiteLonghair from './assets/orange-white-longhair/skin.json';
+import tudou from './assets/tudou/skin.json';
 
 export interface CatSpot {
   part: 'head' | 'body' | 'leftArm' | 'rightArm';
@@ -189,10 +190,20 @@ export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
 }
 
 export const ORANGE_WHITE_LONGHAIR = orangeWhiteLonghair as CatSkinConfig;
+export const TUDOU = tudou as CatSkinConfig;
+
+export function supportsHeadPatSwat(catId: string | undefined): boolean {
+  // Tudou always nuzzles when petted, regardless of the saved swat chance.
+  return catId !== TUDOU.id && catId !== 'dafeiyu';
+}
+
+export function usesSculptedModel(catId: string | undefined): boolean {
+  return catId === ORANGE_WHITE_LONGHAIR.id || catId === TUDOU.id;
+}
 
 export const FACAI_ONLY = import.meta.env.MODE === 'facai';
 export function requires3D(catId: string | undefined): boolean {
-  return FACAI_ONLY || catId === ORANGE_WHITE_LONGHAIR.id;
+  return FACAI_ONLY || usesSculptedModel(catId);
 }
 
 export function resolveCatRenderMode(catId: string | undefined, requested: string | undefined): '2d' | '3d' {
@@ -233,4 +244,5 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = FACAI_ONLY ? [ORANGE_WHITE_
     accentSideColor: '#2563eb',
   },
   ORANGE_WHITE_LONGHAIR,
+  TUDOU,
 ];
