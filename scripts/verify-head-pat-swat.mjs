@@ -418,6 +418,20 @@ try {
       for (let i = 0; i < 60; i++) g.update(0.016);
       out.finiteGeometry = [...g.sculptedModels.values()].every(({ model }) =>
         [...model.body.geometry.attributes.position.array].every(Number.isFinite));
+      // Measure the visible coat, rather than the separate pointer hit sphere.
+      // A round throat advances smoothly from the chest toward the lower face.
+      const coat = model.body.geometry.attributes.position;
+      const throat = [];
+      for (let i = 0; i < coat.count; i++) {
+        if (Math.abs(coat.getX(i)) < 1e-5 && coat.getZ(i) > 0 && coat.getY(i) > 1.0 && coat.getY(i) < 1.34) {
+          throat.push({ y: coat.getY(i), z: coat.getZ(i) });
+        }
+      }
+      throat.sort((a, b) => a.y - b.y);
+      out.roundThroatWithoutInwardNotch = throat.length >= 8
+        && throat.slice(1).every((p, i) => p.z >= throat[i].z - 0.002);
+      const tangents = throat.slice(1).map((p, i) => Math.atan2(p.z - throat[i].z, p.y - throat[i].y));
+      out.smoothJawChestTangents = tangents.slice(1).every((angle, i) => Math.abs(angle - tangents[i]) < 0.18);
       // Bound the actual nose against the upper facial envelope. This catches
       // the projecting snout seen at 75/90 degrees even when front views pass.
       const nose = model.head.children.find(child => child.geometry?.type === 'ExtrudeGeometry');
@@ -467,7 +481,10 @@ try {
           g.nextBlink = Infinity;
           g.idleAct = null;
           g.nextIdleAct = Infinity;
-          for (let i = 0; i < 100; i++) g.update(0.05);
+          g.petting = false; g.petUntil = -100; g.squintAmt = 0;
+          g.cursorActiveAt = g.lastMouse = g.lastKey = -100;
+          g.lastInput = 5;
+          for (let i = 0; i < 100; i++) { g.elapsed = 4.95; g.tailPhase = 0; g.update(0.05); }
           g.renderer.render(g.scene, g.camera);
         }, { azimuth, asleep });
         await page.screenshot({ path: `${outputDir}/${name}.png`, omitBackground: true });

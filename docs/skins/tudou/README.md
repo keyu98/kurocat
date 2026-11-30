@@ -44,6 +44,14 @@
 
 `eye-backing-comparison.png` 上排正面、下排 30°，每排依次为认可参考图／修改前／修改后。`nape-comparison.png` 为同一 75°镜头下后脑勺的修改前后近景。旧版来自 `7263616`，原始截图保存为 `eye-nape-before-front.png`、`eye-nape-before-quarter.png`、`eye-nape-before-side.png`；近景只做裁剪与等比缩放。另检查严格 90°、后侧面和真实睡眠姿态。浏览器回归直接取样两只眼睛下方的渲染像素，确认不再出现明亮白弧。
 
+## 圆润下巴与脸身衔接
+
+原来的下颊、喉部与后颈在同一高度接入躯干，侧面收缩过急，形成较深的颈部凹口。现在按环绕方向平滑调整接入高度：侧颊保留较低的圆弧，喉部与后颈在头部仍饱满的位置接入胸背；三次曲线分别匹配脸部和躯干的切线，点头变形也分布在更长的连接区。下巴和胸口仍共用一张连续网格，没有附加下巴球、嘴套层或轮廓线。
+
+`chin-comparison.png` 上排正面、下排 30°，每排依次为认可参考图／修改前 `c580ffe`／当前模型／叠图。仅按双眼中心做统一等比缩放和平移，没有局部拉伸；修改前截图保存在 `chin-before-front.png`、`chin-before-quarter.png`。`chin-profile-comparison.png` 依次展示严格 90°站姿修改前后、真实睡眠修改前后，基线保存在 `chin-before-profile.png` 和 `chin-before-sleep-profile.png`。
+
+`chin-metrics.json` 测量对齐后鼻部至下颊／肩部区域的左右轮廓平均偏差，图中眼距统一为 145 像素。正面由 6.69 像素到 6.64 像素，30°由 25.34 像素到 9.47 像素。局部轮廓仍有偏差，这些测量不代表美术相似度百分比或逐像素 100% 复刻。浏览器回归另检查实际外观网格的喉部没有向内凹折、下巴到胸口的相邻切线平滑，并保留短鼻和温顺蹭蹭检查。
+
 制作顺序：原照及发财模型截图 → 上轮内置 imagegen 生成双视图 → 用户认可目标图 → 保留原图并测量比例 → 重建几何和曲面材质 → 固定姿态对齐原图与实际模型、生成叠图 → 检查转头、侧面、背面、睡眠与互动 → 构建并打开生产入口验证。
 
 参考图中的平滑表面、暖色哑光材质和简化色块来自发财，三花特征来自土豆原照。应用中的角色为实时 3D 网格及曲面纹理，可转动和执行动作。发财的造型、相机及互动沿用原有实现，发财专版构建排除土豆的参考图资产。
@@ -63,6 +71,10 @@
 ![侧面修正前后：旧75度、新75度、新90度](profile-comparison-v1.png)
 
 ![正面及30度侧面的原图、实际模型和叠图](reference-comparison.png)
+
+![下巴至胸口：参考图、修改前、当前模型和叠图](chin-comparison.png)
+
+![严格侧面及真实睡眠的脸身衔接修改前后](chin-profile-comparison.png)
 
 ![嘴部放大：原图、修改前、修改后及叠图](muzzle-comparison.png)
 
@@ -92,6 +104,7 @@ npm run test:tudou:browser -- --portraits
 npm run test:swat:browser
 npm run preview:tudou:reference
 npm run preview:tudou:muzzle
+npm run preview:tudou:chin
 npm run build
 npm run build:facai
 cargo test --locked --manifest-path src-tauri/Cargo.toml
@@ -101,11 +114,13 @@ cargo build --locked --manifest-path src-tauri/Cargo.toml
 
 浏览器检查自行启动并关闭 Vite，覆盖土豆的菜单名称、主窗口和 OBS 强制 3D、透明画布、图形加速不可用的提示、头部射线、持续蹭蹭和眯眼、0%／25%／100% 概率下始终不挥爪、没有愤怒或抓痕、隐私中断、65%／108 键盘选键，以及土豆／发财／小黑猫反复切换时的几何复用和模型可见性。检查从正在挥爪的发财切换到土豆，并在真实菜单中来回切换，确认挥爪选项随角色显示。`--portraits` 将截图写入已忽略的 `artifacts/tudou/`；`--capture` 输出土豆的蹭蹭帧序列，发财测试仍输出左右挥爪序列。可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定 Chromium。
 
-已通过 42 项土豆浏览器检查（24 项温顺互动、11 项造型与换肤、7 项入口与菜单）、69 项发财浏览器回归、10 项挥爪逻辑单测，以及普通版／发财专版前端构建。土豆检查同时覆盖眼下像素没有白弧、鼻口／下巴深度、没有独立嘴套球或额外嘴线网格、转动相机时嘴部注册稳定，以及参考纹理加载和换肤后趾端正确隐藏。另通过 `vite preview` 加载普通版 `dist` 的 `obs.html?breed=tudou&mode=2d`：实际显示新版土豆 3D、成功加载参考材质，没有脚本或着色器错误，截图为上方的 `production.png`。
+已通过 44 项土豆浏览器检查（24 项温顺互动、13 项造型与换肤、7 项入口与菜单）、69 项发财浏览器回归、10 项挥爪逻辑单测，以及普通版／发财专版前端构建。土豆检查同时覆盖眼下像素没有白弧、鼻口／下巴深度、没有独立嘴套球或额外嘴线网格、转动相机时嘴部注册稳定，以及参考纹理加载和换肤后趾端正确隐藏。另通过 `vite preview` 加载普通版 `dist` 的 `obs.html?breed=tudou&mode=2d`：实际显示新版土豆 3D、成功加载参考材质，没有脚本或着色器错误，截图为上方的 `production.png`。
 
 `preview:tudou:reference` 校验原图 SHA-256，使用固定姿态分别渲染正面和 30°侧面，输出对照图及轮廓／五官测量到 `artifacts/tudou/reference-match/`；输出投影参数为 `projection.json`。改变造型或固定镜头后，先检查对照结果，再更新 `src/assets/tudou/reference-projection.json` 并重建。测量用于定位差异，最终美术效果以原图／模型／叠图人工验收。
 
 `preview:tudou:muzzle` 另外导出嘴部近景与局部测量到 `artifacts/tudou/muzzle-match/`。使用当前 3D 渲染器，固定姿态，以认可原图及保留的旧版截图作对照。
+
+`preview:tudou:chin` 导出脸身衔接近景、局部轮廓测量和严格侧面／睡眠对照到 `artifacts/tudou/chin-match/`。校验认可原图字节，检查正面轮廓没有明显退步、30°局部偏差至少减半。浏览器截图和 WebGL 画布各自的像素密度会统一换算。
 
 共享皮肤色值版本 `7263616` 已复验 Rust 普通版及 `facai-only` 模式库测试：各 25 项通过、1 项需要联网的更新检查按原设置忽略，0 失败；包括原生土豆目录注册与旧 2D 设置归一化验证。此前 Linux 原生构建及 `KuroCat --mcp` 启动检查也通过。后续眼下白弧、后脑勺和温顺摸头修正只涉及前端及浏览器验证，没有复跑 Rust 测试或重新打包 Windows／macOS 安装包。
 

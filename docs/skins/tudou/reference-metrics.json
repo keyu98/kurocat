@@ -1,10 +1,10 @@
 {
   "front": {
-    "silhouetteIoU": 0.9281506703983995,
+    "silhouetteIoU": 0.9316293703821543,
     "noseHeightError": 0.007121788414344971,
     "noseHeightDelta": -0.007121788414344971,
     "refArea": 192309,
-    "modelArea": 189353,
+    "modelArea": 190171,
     "referenceTransform": {
       "s": 0.7022106631989596,
       "x": -37.73732119635889,
@@ -122,11 +122,11 @@
     }
   },
   "quarter": {
-    "silhouetteIoU": 0.8746666666666667,
+    "silhouetteIoU": 0.8781301170174528,
     "noseHeightError": 0.0027844115085128105,
     "noseHeightDelta": 0.0027844115085128105,
     "refArea": 186949,
-    "modelArea": 187750,
+    "modelArea": 189263,
     "referenceTransform": {
       "s": 0.6976744186046512,
       "x": -493.48837209302326,
@@ -166,7 +166,7 @@
           504
         ],
         "model": [
-          181,
+          178,
           506
         ]
       },
@@ -224,8 +224,8 @@
           228
         ],
         "model": [
-          242,
-          235,
+          241,
+          234,
           228
         ]
       },

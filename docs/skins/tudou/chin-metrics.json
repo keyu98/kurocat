@@ -1,0 +1,22 @@
+{
+  "front": {
+    "beforeContourMeanErrorPx": 6.693069306930693,
+    "afterContourMeanErrorPx": 6.643564356435643,
+    "interEyeDistancePx": 145,
+    "regionRows": [
+      130,
+      230
+    ],
+    "note": "Local silhouette edge error after eye-center alignment; not a perceptual similarity percentage."
+  },
+  "quarter": {
+    "beforeContourMeanErrorPx": 25.336633663366335,
+    "afterContourMeanErrorPx": 9.470297029702971,
+    "interEyeDistancePx": 145,
+    "regionRows": [
+      130,
+      230
+    ],
+    "note": "Local silhouette edge error after eye-center alignment; not a perceptual similarity percentage."
+  }
+}

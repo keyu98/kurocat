@@ -19,7 +19,10 @@ const TUDOU_HEAD_SCALE = new THREE.Vector3(0.83, 1.05, 1.20);
 const TUDOU_HEAD_DROP = 0.15;
 const TUDOU_HEAD_FORWARD = 0.09;
 const TUDOU_RUFF_BASE = 0.93;
-const TUDOU_FACE_BASE = 1.20;
+// The throat and nape join while the head still has volume; the side cheeks
+// keep a lower, rounded edge instead of turning the whole neck into a cylinder.
+const TUDOU_FACE_BASE = 1.33;
+const TUDOU_CHEEK_BASE = 1.22;
 const TUDOU_EYE = { x: 0.250, y: 0.165, rx: 0.165, ry: 0.135 };
 const TUDOU_NOSE_Y = 0.025;
 // Muzzle volume belongs to the continuous face. Separate pad spheres and an
@@ -105,7 +108,6 @@ function makeCoatGeometry(
   const facePosition: number[] = [];
   const neckDepth: number[] = [];
   const indices: number[] = [];
-  const jointLength = faceBase - ruffBase;
   const derivativeStep = 0.008;
 
   const torsoRing = (height: number, aroundX: number, aroundZ: number, radius: number) => {
@@ -155,13 +157,16 @@ function makeCoatGeometry(
     const angle = 2 * Math.PI * side / sides;
     const x = Math.sin(angle);
     const z = Math.cos(angle);
+    const join = shorthair ? TUDOU_CHEEK_BASE + (faceBase - TUDOU_CHEEK_BASE)
+      * smoothstep(0, 0.65, Math.abs(z)) : faceBase;
+    const jointLength = join - ruffBase;
     const a = torsoRing(ruffBase, x, z, ruffRadius);
     const prior = torsoRing(ruffBase - derivativeStep, x, z, priorRadius);
-    const d = faceRing(faceBase, x, z);
-    const after = faceRing(faceBase + derivativeStep, x, z);
+    const d = faceRing(join, x, z);
+    const after = faceRing(join + derivativeStep, x, z);
     const tangentScale = jointLength / (3 * derivativeStep);
     return {
-      x, z, a, d,
+      x, z, a, d, join,
       b: { x: a.x + (a.x - prior.x) * tangentScale, z: a.z + (a.z - prior.z) * tangentScale },
       c: { x: d.x - (after.x - d.x) * tangentScale, z: d.z - (after.z - d.z) * tangentScale },
     };
@@ -173,19 +178,19 @@ function makeCoatGeometry(
     const height = crown * (1 - Math.cos(Math.PI * row / rings)) * 0.5;
     const torsoRadius = radiusAtHeight(Math.min(height, TORSO_HEIGHT));
     const headY = (height - headCenter) / headScale.y;
-    const t = clamp((height - ruffBase) / jointLength, 0, 1);
-    const s = 1 - t;
     const throatFade = Math.pow(1 - smoothstep(1.267, 1.409, height), 0.55);
     const throat = 0.139 * smoothstep(1.0, 1.245, height) * throatFade;
     const nape = 0.085 * smoothstep(1.126, 1.314, height) * (1 - smoothstep(1.327, 1.475, height));
     const pole = row === 0 || row === rings;
     for (let side = 0; side < (pole ? 1 : sides); side++) {
       const direction = directions[side];
+      const t = clamp((height - ruffBase) / (direction.join - ruffBase), 0, 1);
+      const s = 1 - t;
       const torso = torsoRing(height, direction.x, direction.z, torsoRadius);
       let p: { x: number; z: number };
       if (height <= ruffBase) {
         p = torso;
-      } else if (height >= faceBase) {
+      } else if (height >= direction.join) {
         p = faceRing(height, direction.x, direction.z);
       } else {
         // The cubic matches the flank and cheek tangents instead of folding at the join.
