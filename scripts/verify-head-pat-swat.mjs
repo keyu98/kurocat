@@ -383,6 +383,53 @@ try {
   if (tudou) {
     await page.waitForFunction(() => g.longhairModel.coat.uniforms.uReferenceReady.value === 1
       && g.longhairModel.limbMaterial.uniforms.uReferenceReady.value === 1);
+    checks.pawHandoff = await page.evaluate(async () => {
+      const { TUDOU, ORANGE_WHITE_LONGHAIR } = await import('/src/catSkins.ts');
+      const { MAX_PAW_HANDOFF_FRAME_SECONDS, PAW_HANDOFF_SECONDS } = await import('/src/pawHandoff3d.ts');
+      const out = {};
+      const advance = (span) => {
+        for (let left = span; left > 0; left -= 0.04) g.update(Math.min(left, 0.04));
+      };
+      g.setCatSkin(TUDOU);
+      for (const [from, to, at] of [[TUDOU, ORANGE_WHITE_LONGHAIR, 0.53], [ORANGE_WHITE_LONGHAIR, TUDOU, 0.58]]) {
+        g.setCatSkin(to, true);
+        const transition = g.pawHandoff;
+        const refreshed = structuredClone(to);
+        g.setCatSkin(refreshed, true);
+        advance(PAW_HANDOFF_SECONDS * at);
+        const departing = g.sculptedModels.get(from.id).model;
+        const arriving = g.sculptedModels.get(to.id).model;
+        const point = departing.swatPaw.root.getWorldPosition(departing.swatPaw.root.position.clone());
+        const otherPoint = arriving.swatPaw.root.getWorldPosition(arriving.swatPaw.root.position.clone());
+        out[`contact_${to.id}`] = Boolean(transition) && g.pawHandoff === transition &&
+          departing.body.visible && arriving.body.visible && departing.swatPaw.root.visible &&
+          arriving.swatPaw.root.visible && point.distanceTo(otherPoint) < 0.30 &&
+          ![...departing.swatPaw.claws, ...arriving.swatPaw.claws].some((claw) => claw.visible);
+        advance(PAW_HANDOFF_SECONDS * (1.01 - at));
+        out[`settles_${to.id}`] = !g.pawHandoff && g.catRoot.visible && arriving.body.visible &&
+          arriving.body.parent === g.catRoot && !departing.body.visible && g.currentSkin === refreshed;
+      }
+      g.playPawHandoff(ORANGE_WHITE_LONGHAIR, TUDOU);
+      out.replaysCurrentSkin = Boolean(g.pawHandoff) && g.currentSkin.id === TUDOU.id;
+      g.update(0.05, 2);
+      out.longFrameKeepsContactAhead = g.pawHandoff?.progress === MAX_PAW_HANDOFF_FRAME_SECONDS / PAW_HANDOFF_SECONDS;
+      g.setPrivacyMode(true);
+      out.privacyInterruptsReplay = !g.pawHandoff && g.catRoot.visible;
+      g.setCatSkin(ORANGE_WHITE_LONGHAIR, true);
+      out.privacySkipsNewAnimation = !g.pawHandoff;
+      g.setPrivacyMode(false);
+      g.setCatSkin(TUDOU, true);
+      const first = g.pawHandoff;
+      g.setCatSkin(ORANGE_WHITE_LONGHAIR, true);
+      out.rapidSwitchReplacesAnimation = Boolean(g.pawHandoff) && g.pawHandoff !== first;
+      g.setTailPickerActive(true);
+      out.pickerInterrupts = !g.pawHandoff && g.catRoot.visible;
+      g.setTailPickerActive(false);
+      g.setCatSkin(TUDOU);
+      return out;
+    });
+    assert.deepEqual(Object.entries(checks.pawHandoff).filter(([, value]) => !value), [], 'Paw handoff');
+
     checks.skinSwitching = await page.evaluate(async () => {
       const { ORANGE_WHITE_LONGHAIR, TUDOU, DEFAULT_BUILTIN_CATS } = await import('/src/catSkins.ts');
       const model = g.longhairModel;
@@ -659,6 +706,10 @@ try {
           window.testEvents[args.event] = callbacks.get(args.handler);
           return id++;
         }
+        if (cmd === "plugin:event|emit_to") {
+          window.testEmittedEvent = args;
+          return null;
+        }
         if (cmd === "is_win7_ulw_mode" || cmd === "get_game_active")
           return false;
         if (cmd === "update_settings") {
@@ -692,6 +743,9 @@ try {
     await ui.locator('[data-collar="brown"]').click();
     await ui.waitForFunction(() => window.testSettings.collarColor === "brown");
     assert.equal(await ui.locator('[data-collar="brown"].active').count(), 1);
+    await ui.getByRole('button', { name: /播放碰爪交班/ }).click();
+    await ui.waitForFunction(() => window.testEmittedEvent?.event === 'kuro-preview-paw-handoff');
+    assert.equal(await ui.evaluate(() => window.testSettings.catBreed), 'tudou');
   }
   await ui.evaluate(() =>
     document.querySelector('[data-rendermode="2d"]').click(),
@@ -704,6 +758,26 @@ try {
   );
   assert.equal(await ui.locator("#pet-canvas").isVisible(), false);
   assert.equal(await ui.locator("#render-error").isVisible(), false);
+  if (tudou) {
+    await ui.waitForFunction(() => typeof window.testEvents['kuro-preview-paw-handoff'] === 'function');
+    const handoffs = await ui.evaluate(async () => {
+      const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
+      const handoffs = [];
+      const original = KuroCatEngine3D.prototype.playPawHandoff;
+      KuroCatEngine3D.prototype.playPawHandoff = function (from, to) {
+        original.call(this, from, to);
+        handoffs.push([from.id, to.id, Boolean(this.pawHandoff)]);
+      };
+      try {
+        window.testEvents['kuro-preview-paw-handoff']({ payload: null });
+        window.testEvents['kuro-settings']({ payload: { ...window.testSettings, catBreed: 'orange-white-longhair' } });
+        return handoffs;
+      } finally {
+        KuroCatEngine3D.prototype.playPawHandoff = original;
+      }
+    });
+    assert.deepEqual(handoffs, [['orange-white-longhair', 'tudou', true], ['tudou', 'orange-white-longhair', true]]);
+  }
   await ui.waitForFunction(
     () => typeof window.testEvents["kuro-open-tail-picker"] === "function",
   );

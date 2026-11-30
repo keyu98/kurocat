@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { TUDOU, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
+import { TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
+import { MAX_PAW_HANDOFF_FRAME_SECONDS, PawHandoff3D, type HandoffTail3D } from './pawHandoff3d';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import type { KeyboardOrientation, TailKeyMode } from './catEngine';
 import { DEFAULT_TAIL_KEY_IDS } from './catEngine';
@@ -120,9 +121,8 @@ interface IdleAct3D {
   side: -1 | 1;
 }
 
-interface SimpleLimb3D {
+interface SimpleLimb3D extends HandoffTail3D {
   setVisible(visible: boolean): void;
-  update(point: (t: number, out: THREE.Vector3) => void, radius: (t: number) => number): void;
 }
 
 const CAP_GEO = new THREE.SphereGeometry(1, 10, 8);
@@ -156,6 +156,7 @@ function createCleanLimb(
   const tmp = new THREE.Vector3();
 
   return {
+    objects: [fill.mesh, ...caps],
     setVisible(visible) {
       fill.mesh.visible = visible;
       for (const cap of caps) cap.visible = visible;
@@ -545,11 +546,16 @@ function createHeadsetMaterial(
  */
 export class KuroCatEngine3D {
   private readonly headPatSwat = new HeadPatSwat();
+  private pawHandoff: PawHandoff3D | null = null;
+  private pendingHandoffSkin: CatSkinConfig | null = null;
   private tailPickerActive = false;
 
   public setTailPickerActive(active: boolean): void {
     this.tailPickerActive = active;
-    if (active) this.cancelHeadPatSwat();
+    if (active) {
+      this.finishPawHandoff();
+      this.cancelHeadPatSwat();
+    }
   }
 
   private cancelHeadPatSwat(): void {
@@ -594,7 +600,7 @@ export class KuroCatEngine3D {
   }
 
   private moveHeadPat(nx: number, ny: number, overHead: boolean): void {
-    const eligible = supportsHeadPatSwat(this.currentSkin?.id) && overHead &&
+    const eligible = !this.pawHandoff && supportsHeadPatSwat(this.currentSkin?.id) && overHead &&
       !this.tailPickerActive && !this.privacyMode && !this.leftMouseDown && !this.rightMouseDown &&
       !this.paws.L.down && !this.paws.R.down;
     if (this.headPatSwat.move(nx * 420, ny * 440, this.elapsed * 1000, eligible)) {
@@ -616,6 +622,7 @@ export class KuroCatEngine3D {
   }
 
   private petHead(x: number, duration: number): void {
+    if (this.pawHandoff) return;
     this.sootheTudou();
     this.petting = true;
     this.petUntil = this.elapsed + duration;
@@ -633,6 +640,7 @@ export class KuroCatEngine3D {
   private readonly furSystem = new FurShaderSystem();
 
   private readonly catRoot = new THREE.Group();
+  private readonly catShadow: THREE.Mesh;
   private readonly homePos = new THREE.Vector3(0.02, 0, -0.02);
   private readonly bodyGeo: THREE.LatheGeometry;
   private readonly bodyMesh: THREE.Mesh;
@@ -916,7 +924,7 @@ export class KuroCatEngine3D {
     this.scene.add(this.catRoot);
 
     // Soft studio contact shadow underneath the plush sitting body
-    const catShadow = new THREE.Mesh(
+    this.catShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(2.15, 1.75),
       new THREE.MeshBasicMaterial({
         map: makeSoftShadowTex(),
@@ -925,9 +933,9 @@ export class KuroCatEngine3D {
         opacity: 0.78,
       }),
     );
-    catShadow.rotation.x = -Math.PI / 2;
-    catShadow.position.set(0, 0.003, 0.02);
-    this.catRoot.add(catShadow);
+    this.catShadow.rotation.x = -Math.PI / 2;
+    this.catShadow.position.set(0, 0.003, 0.02);
+    this.catRoot.add(this.catShadow);
 
     // Exact measured KuroCat BODY_SLICES (forehead 49 -> cheeks 60 -> plush neck 52 -> chest 62 -> belly 70 -> thighs 73 -> base 46)
     const bodyCurve = new THREE.CatmullRomCurve3(
@@ -1581,6 +1589,7 @@ export class KuroCatEngine3D {
   }
 
   public stop(): void {
+    this.finishPawHandoff();
     this.cancelHeadPatSwat();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -1610,9 +1619,9 @@ export class KuroCatEngine3D {
       }
     }
 
-    const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+    const frameSeconds = Math.max(0.001, (nowMs - this.lastFrameMs) / 1000);
     this.lastFrameMs = nowMs;
-    this.update(dt);
+    this.update(Math.min(0.05, frameSeconds), frameSeconds);
     this.renderer.render(this.scene, this.camera);
 
     if (this.rafId !== frameId) return;
@@ -1623,6 +1632,7 @@ export class KuroCatEngine3D {
 
     // Sleep particles continue drawing at the idle rate.
     const busy =
+      this.pawHandoff !== null ||
       this.elapsed - this.lastInput < 3.0 ||
       this.elapsed - this.cursorActiveAt < 2.4 ||
       this.isCross ||
@@ -1670,37 +1680,84 @@ export class KuroCatEngine3D {
     }, sleepMs);
   };
 
-  public setCatSkin(skin: CatSkinConfig): void {
-    if (this.currentSkin?.id !== skin.id) this.cancelHeadPatSwat();
+  private sculptedModelFor(skin: CatSkinConfig): { model: LonghairModel3D; tail: SimpleLimb3D } {
+    const cached = this.sculptedModels.get(skin.id);
+    if (cached) return cached;
+
+    const model = new LonghairModel3D((height) => this.radiusAtY(height), Z_SCALE, HEAD_CY,
+      this.ears[0].mesh.geometry, skin.id === TUDOU.id);
+    if (model.shorthair) {
+      this.tudouCollar = model.createTudouCollar();
+      this.catRoot.add(this.tudouCollar.mesh);
+    }
+    this.catRoot.add(model.body);
+    this.headMount.add(model.head);
+    this.ears.forEach((ear, i) => ear.group.add(model.ears[i]));
+    const limbs = model.forelegs.map((foreleg) => foreleg.mesh);
+    this.scene.add(...limbs, ...model.toeCaps, model.swatPaw.root);
+    const tail = createCleanLimb(this.scene, {
+      segments: 38,
+      radial: 16,
+      fill: model.tailMaterial,
+      capStart: false,
+      surfaceNormals: model.shorthair,
+    });
+    for (const node of [model.body, model.head, ...model.ears, ...limbs, ...model.toeCaps]) node.visible = false;
+    tail.setVisible(false);
+    const created = { model, tail };
+    this.sculptedModels.set(skin.id, created);
+    return created;
+  }
+
+  public playPawHandoff(from: CatSkinConfig, to: CatSkinConfig): void {
+    if (pawHandoffPartner(from.id) !== to.id || this.currentSkin?.id !== to.id ||
+      this.privacyMode || this.tailPickerActive || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    this.finishPawHandoff();
+    this.cancelHeadPatSwat();
+    this.petting = false;
+    this.squintAmt = 0;
+    this.idleAct = null;
+    this.curiousUntil = -100;
+    catAudio.setPurrIntensity(0);
+    const outgoing = this.sculptedModelFor(from);
+    const incoming = this.sculptedModelFor(to);
+    outgoing.model.setSkin(from);
+    this.pawHandoff = new PawHandoff3D(
+      { ...outgoing, tailRest: outgoing.model.shorthair ? SHORTHAIR_TAIL_REST : LONGHAIR_TAIL_REST },
+      { ...incoming, tailRest: incoming.model.shorthair ? SHORTHAIR_TAIL_REST : LONGHAIR_TAIL_REST },
+      HEAD_CY, this.catShadow, this.hindPaws, getFxTexture('bang'),
+    );
+    this.catRoot.visible = false;
+    this.scene.add(this.pawHandoff.root);
+    this.wake();
+  }
+
+  private finishPawHandoff(): void {
+    if (!this.pawHandoff) return;
+    this.pawHandoff.finish();
+    this.pawHandoff = null;
+    this.catRoot.visible = true;
+    const pendingSkin = this.pendingHandoffSkin;
+    this.pendingHandoffSkin = null;
+    if (pendingSkin) this.setCatSkin(pendingSkin);
+  }
+
+  public setCatSkin(skin: CatSkinConfig, animateHandoff = false): void {
+    // Native catalog refreshes can send a fresh object for the cat already taking over.
+    if (this.pawHandoff && this.currentSkin?.id === skin.id) {
+      this.pendingHandoffSkin = this.currentSkin === skin ? null : skin;
+      return;
+    }
+    this.finishPawHandoff();
+    const previousSkin = this.currentSkin;
+    if (previousSkin?.id !== skin.id) this.cancelHeadPatSwat();
     this.currentSkin = skin;
     this.sootheTudou();
     const p = resolveFurPalette3D(skin, this.renderStyle);
     this.longhairActive = usesSculptedModel(skin.id);
     if (this.longhairActive) {
-      let cached = this.sculptedModels.get(skin.id);
-      if (!cached) {
-        const model = new LonghairModel3D((height) => this.radiusAtY(height), Z_SCALE, HEAD_CY,
-          this.ears[0].mesh.geometry, skin.id === TUDOU.id);
-        if (model.shorthair) {
-          this.tudouCollar = model.createTudouCollar();
-          this.catRoot.add(this.tudouCollar.mesh);
-        }
-        this.catRoot.add(model.body);
-        this.headMount.add(model.head);
-        this.ears.forEach((ear, i) => ear.group.add(model.ears[i]));
-        this.scene.add(...model.forelegs.map((foreleg) => foreleg.mesh));
-        if (model.toeCaps.length) this.scene.add(...model.toeCaps);
-        this.scene.add(model.swatPaw.root);
-        const tail = createCleanLimb(this.scene, {
-          segments: 38,
-          radial: 16,
-          fill: model.tailMaterial,
-          capStart: false,
-          surfaceNormals: skin.id === TUDOU.id,
-        });
-        cached = { model, tail };
-        this.sculptedModels.set(skin.id, cached);
-      }
+      const cached = this.sculptedModelFor(skin);
       this.longhairModel = cached.model;
       this.longhairTail = cached.tail;
       this.longhairModel.setSkin(skin);
@@ -1759,10 +1816,13 @@ export class KuroCatEngine3D {
       e.mat.uniforms.uIs3D.value = this.renderStyle === '3d' ? 1.0 : 0.0;
       e.mat.uniforms.uLimbalAmt.value = p.isDarkFur ? 0.22 : 0.56;
     }
+    if (animateHandoff && previousSkin && previousSkin.id !== skin.id) this.playPawHandoff(previousSkin, skin);
     this.wakeRendering();
   }
 
   public setRenderStyle(style: RenderStyle3D): void {
+    if (style === this.renderStyle) return;
+    this.finishPawHandoff();
     this.renderStyle = style;
     const is3d = style === '3d' ? 1 : 0;
     for (const m of this.headsetShaderMats) {
@@ -1831,7 +1891,10 @@ export class KuroCatEngine3D {
   }
 
   public setPrivacyMode(active: boolean): void {
-    if (active) this.cancelHeadPatSwat();
+    if (active) {
+      this.finishPawHandoff();
+      this.cancelHeadPatSwat();
+    }
     this.privacyMode = active;
     if (active) {
       this.desk.releaseAllKeys();
@@ -2219,31 +2282,45 @@ export class KuroCatEngine3D {
     }
   }
 
-  private update(dt: number): void {
+  private update(dt: number, handoffDt = dt): void {
     this.elapsed += dt;
     const t = this.elapsed;
+    // Preserve the contact pose when a WebView stalls or resumes after being occluded.
+    if (this.pawHandoff && !this.pawHandoff.advance(Math.min(handoffDt, MAX_PAW_HANDOFF_FRAME_SECONDS))) {
+      this.finishPawHandoff();
+    }
     const longhair = this.longhairActive ? this.longhairModel : null;
     const swatPose = this.headPatSwat.pose(t * 1000);
 
     // 1) Camera smooth 360° turntable framing (skip redundant lookAt matrix rebuild when static)
-    const az = (this.sOrbitAz.step(this.orbitAzimuthTarget, dt) * Math.PI) / 180;
+    const progress = this.pawHandoff?.progress ?? 0;
+    const staging = smoothstep(0, 0.26, progress) * (1 - smoothstep(0.69, 1, progress));
+    const az = (this.sOrbitAz.step(this.orbitAzimuthTarget, dt) * (1 - staging) * Math.PI) / 180;
     const orbitEl = this.sOrbitEl.step(this.orbitElevTarget, dt);
-    const el = ((longhair?.shorthair ? clamp(orbitEl - 10.5, 8, 60) : orbitEl) * Math.PI) / 180;
+    const regularEl = longhair?.shorthair ? clamp(orbitEl - 10.5, 8, 60) : orbitEl;
+    const el = (mix(regularEl, 19, staging) * Math.PI) / 180;
     const is108 = this.desk.getLayoutId() === '108';
-    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}`;
+    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}`;
     if (camKey !== this.lastCamKey) {
       this.lastCamKey = camKey;
       const baseDist = is108 ? 9.7 : 8.1;
       const reqHalfW = is108 ? 1.98 : 1.56;
       const tanHalfFov = Math.tan((this.camera.fov * Math.PI) / 360);
       const aspectFitDist = reqHalfW / (tanHalfFov * Math.max(0.55, this.camera.aspect));
-      const dist = Math.max(baseDist, aspectFitDist) / Math.max(0.25, this.renderScale);
+      const regularDist = Math.max(baseDist, aspectFitDist) / Math.max(0.25, this.renderScale);
+      const handoffDist = 2.04 / (tanHalfFov * Math.max(0.55, this.camera.aspect));
+      const dist = mix(regularDist, Math.max(regularDist, handoffDist), staging);
       this.camera.position.set(
         this.camAnchor.x + Math.sin(az) * Math.cos(el) * dist,
         this.camAnchor.y + Math.sin(el) * dist,
         this.camAnchor.z + Math.cos(az) * Math.cos(el) * dist,
       );
       this.camera.lookAt(this.camAnchor);
+    }
+
+    if (this.pawHandoff) {
+      this.desk.update(dt, this.leftMouseDown, this.rightMouseDown, this.sDeskHop.step(0, dt), this.privacyClose);
+      return;
     }
 
     // 2) Emotional state machine

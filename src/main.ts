@@ -10,7 +10,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, pawHandoffPartner, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -226,7 +226,7 @@ function syncEngine3DState(): void {
   engine3d.showKeyBubbles = settings.showKeyBubbles;
   engine3d.setRenderStyle('3d');
   if (activeCat) {
-    engine3d.setCatSkin(activeCat);
+    engine3d.setCatSkin(activeCat, active3d && !privacyActive && !tailPickerOpen);
   }
   engine3d.setCollar(collar);
   engine3d.setHeadphones(shouldWearHeadphonesNow());
@@ -236,6 +236,13 @@ function syncEngine3DState(): void {
   engine3d.setPrivacyMode(privacyActive);
   engine3d.setTailPickerActive(tailPickerOpen);
   engine3d.resize();
+}
+
+function previewPawHandoff(): void {
+  if (!active3d || !engine3d) return;
+  const to = catList.find((cat) => cat.id === settings.catBreed);
+  const from = catList.find((cat) => cat.id === pawHandoffPartner(to?.id));
+  if (from && to) engine3d.playPawHandoff(from, to);
 }
 
 function show3DUnavailable(): void {
@@ -417,6 +424,8 @@ function syncMenuUI(): void {
 
   engine.showKeyBubbles = settings.showKeyBubbles;
   engine.setCatAppearance(activeCat?.id || 'black', activeCat);
+  document.getElementById('btn-preview-paw-handoff')?.classList.toggle('hidden',
+    !catList.some((cat) => cat.id === pawHandoffPartner(activeCat?.id)) || isWin7Ulw);
   engine.setHeadphones(shouldWearHeadphonesNow());
   engine.setKeyboardConfig(kbLayout, kbOrient);
   engine.setTailKeyConfig(tailMode, tailIds);
@@ -984,6 +993,8 @@ async function bootstrap(): Promise<void> {
     void openTailPicker();
   });
 
+  await listen('kuro-preview-paw-handoff', previewPawHandoff);
+
   await listen<number>('kuro-scale-preview', (ev) => {
     if (typeof ev.payload === 'number' && Number.isFinite(ev.payload)) {
       engine.setRenderScale(Math.max(0.2, Math.min(1.5, ev.payload)));
@@ -1276,6 +1287,10 @@ async function bootstrap(): Promise<void> {
         break;
       case 'open-tail-picker':
         void openTailPicker();
+        break;
+      case 'preview-paw-handoff':
+        closeContextMenu();
+        previewPawHandoff();
         break;
       case 'reset-pos':
         void invoke('reset_position');

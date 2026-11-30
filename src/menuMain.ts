@@ -2,9 +2,9 @@ import './style.css';
 import { isCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import { normalizeSwatChance } from './headPatSwat';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, pawHandoffPartner, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
 
 interface AppSettings {
@@ -226,6 +226,9 @@ function syncUI(): void {
 
   const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
   renderBreedPills();
+  document.getElementById('btn-preview-paw-handoff')?.classList.toggle('hidden',
+    !catList.some((cat) => cat.id === pawHandoffPartner(activeCat?.id)) ||
+    document.documentElement.classList.contains('win7-ulw-mode'));
 
   const renderMode = resolveCatRenderMode(settings.catBreed, settings.renderMode);
   document.getElementById('render-mode-row')?.classList.toggle('hidden', requires3D(settings.catBreed));
@@ -592,6 +595,12 @@ async function bootstrap(): Promise<void> {
         break;
       case 'open-tail-picker':
         void invoke('open_tail_picker_from_menu');
+        break;
+      case 'preview-paw-handoff':
+        closeMenu();
+        void emitTo('main', 'kuro-preview-paw-handoff').catch((error) => {
+          console.warn('Could not preview paw handoff:', error);
+        });
         break;
       case 'desktop-shortcut':
         void createDesktopShortcut();

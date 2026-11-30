@@ -139,7 +139,7 @@ function syncObs3D(
     engine3d.setHeadPatSwatChance(currentSettings.headPatSwatChance);
     engine3d.showKeyBubbles = showBubbles;
     engine3d.setRenderStyle('3d');
-    if (activeCat) engine3d.setCatSkin(activeCat);
+    if (activeCat) engine3d.setCatSkin(activeCat, active3d && !privacyActive && !overrideBreed);
     engine3d.setCollar(collar);
     engine3d.setHeadphones(computeObsHeadphonesOn(activeCat));
     engine3d.setKeyboardConfig(layout, orient);
