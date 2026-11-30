@@ -25,6 +25,7 @@
     "tauri:build:facai:macos": "tauri build --config src-tauri/tauri.facai.json --config src-tauri/tauri.facai.macos.json --features facai-only --target universal-apple-darwin --bundles app --no-sign -- --locked",
     "tauri:build:tudou": "tauri build --config src-tauri/tauri.tudou.json --features tudou-only --target x86_64-pc-windows-msvc --no-bundle --no-sign -- --locked",
     "tauri:build:duo": "tauri build --config src-tauri/tauri.duo.json --features duo --target x86_64-pc-windows-msvc --no-bundle --no-sign -- --locked",
+    "tauri:build:duo:macos": "tauri build --config src-tauri/tauri.duo.json --config src-tauri/tauri.duo.macos.json --features duo --target universal-apple-darwin --bundles app --no-sign -- --locked",
     "tauri:build": "tauri build"
   },
   "dependencies": {

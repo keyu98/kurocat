@@ -104,7 +104,7 @@ pub fn default_headphone_mode() -> String {
 }
 
 pub fn default_head_pat_swat_chance() -> f64 {
-    0.25
+    1.0
 }
 
 pub fn normalize_head_pat_swat_chance(value: f64) -> f64 {
@@ -601,10 +601,14 @@ mod tests {
         let mut legacy = serde_json::to_value(AppSettings::default()).unwrap();
         legacy.as_object_mut().unwrap().remove("headPatSwatChance");
         let restored: AppSettings = serde_json::from_value(legacy).unwrap();
-        assert_eq!(restored.head_pat_swat_chance, 0.25);
+        assert_eq!(restored.head_pat_swat_chance, 1.0);
+        let mut explicit = serde_json::to_value(AppSettings::default()).unwrap();
+        explicit["headPatSwatChance"] = serde_json::json!(0.25);
+        let preserved: AppSettings = serde_json::from_value(explicit).unwrap();
+        assert_eq!(preserved.head_pat_swat_chance, 0.25);
         assert_eq!(normalize_head_pat_swat_chance(-1.0), 0.0);
         assert_eq!(normalize_head_pat_swat_chance(2.0), 1.0);
-        assert_eq!(normalize_head_pat_swat_chance(f64::NAN), 0.25);
+        assert_eq!(normalize_head_pat_swat_chance(f64::NAN), 1.0);
         assert_eq!(normalize_head_pat_swat_chance(0.3), 0.3);
     }
 

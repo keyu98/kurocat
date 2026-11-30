@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
+import { ORANGE_WHITE_LONGHAIR, TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
 import { MAX_PAW_HANDOFF_FRAME_SECONDS, PawHandoff3D, type HandoffTail3D } from './pawHandoff3d';
 import type { KeyboardLayoutId } from './keyboardLayout';
@@ -599,11 +599,22 @@ export class KuroCatEngine3D {
     return hits.length > 0 && hits[0].point.y >= 1.15;
   }
 
-  private moveHeadPat(nx: number, ny: number, overHead: boolean): void {
-    const eligible = !this.pawHandoff && supportsHeadPatSwat(this.currentSkin?.id) && overHead &&
+  private isCursorNearCat(nx: number, ny: number): boolean {
+    const is108 = this.desk.getLayoutId() === '108';
+    const dx = (nx - (is108 ? 0.51 : 0.48)) / (is108 ? 0.21 : 0.25);
+    const dy = (ny - 0.49) / 0.27;
+    return dx * dx + dy * dy <= 1;
+  }
+
+  private moveHeadPat(nx: number, ny: number, overCat: boolean, overHead: boolean): void {
+    const eligible = !this.pawHandoff && supportsHeadPatSwat(this.currentSkin?.id) &&
       !this.tailPickerActive && !this.privacyMode && !this.leftMouseDown && !this.rightMouseDown &&
       !this.paws.L.down && !this.paws.R.down;
-    if (this.headPatSwat.move(nx * 420, ny * 440, this.elapsed * 1000, eligible)) {
+    const now = this.elapsed * 1000;
+    const approached = this.currentSkin?.id === ORANGE_WHITE_LONGHAIR.id &&
+      this.headPatSwat.approach(now, eligible && overCat);
+    const rubbed = this.headPatSwat.move(nx * 420, ny * 440, now, eligible && overHead);
+    if (approached || rubbed) {
       this.petting = false;
       this.squintAmt = 0;
       this.curiousUntil = -100;
@@ -2067,7 +2078,7 @@ export class KuroCatEngine3D {
       this.wakeRendering();
     }
     const overHead = overCat && this.isCursorOverHead();
-    this.moveHeadPat(relX, relY, overHead);
+    this.moveHeadPat(relX, relY, overCat, overHead);
     if (overHead && !this.privacyMode && !this.headPatSwat.isActive(this.elapsed * 1000) &&
       !this.leftMouseDown && !this.rightMouseDown && delta > 0.006) {
       this.petHead(this.cursorNdc.x * 2.0, 0.36);
@@ -2132,15 +2143,12 @@ export class KuroCatEngine3D {
       }
     }
 
-    let overHead = false;
-    if (insideCanvas && allowPetting && !this.leftMouseDown && !this.rightMouseDown) {
-      overHead = this.isCursorOverHead();
-      this.moveHeadPat(nx, ny, overHead);
-      if (overHead && !this.privacyMode && !this.headPatSwat.isActive(this.elapsed * 1000)) {
-        this.petHead(this.cursorNdc.x * 2.5, 0.30);
-      }
-    } else {
-      this.headPatSwat.resetGesture();
+    const overCat = insideCanvas && allowPetting && !this.leftMouseDown && !this.rightMouseDown &&
+      this.isCursorNearCat(nx, ny);
+    const overHead = overCat && this.isCursorOverHead();
+    this.moveHeadPat(nx, ny, overCat, overHead);
+    if (overHead && !this.privacyMode && !this.headPatSwat.isActive(this.elapsed * 1000)) {
+      this.petHead(this.cursorNdc.x * 2.5, 0.30);
     }
     return overHead;
   }
@@ -2422,6 +2430,10 @@ export class KuroCatEngine3D {
 
     // 4) Spine lean, hunch, squash & breathing on continuous one-piece body
     const mousing = this.isMousing();
+    // The desk mouse keeps moving by itself; Facai's paws stay off it while
+    // preparing and delivering a swat, without rerouting the tail to the mouse.
+    const swatFreesMousePaw = Boolean(swatPose && mousing &&
+      this.currentSkin?.id === ORANGE_WHITE_LONGHAIR.id);
     const typingActive = t - this.lastKey < 0.65 || this.paws.L.down || this.paws.R.down;
     const striking =
       this.paws.L.down && (!this.paws.R.down || this.paws.L.t0 >= this.paws.R.t0)
@@ -2430,8 +2442,10 @@ export class KuroCatEngine3D {
           ? this.paws.R
           : null;
 
+    const crouch = swatPose?.crouch ?? 0;
     let targetShift = 0;
-    if (mousing) targetShift = -0.24;
+    if (swatPose) targetShift = clamp(this.cursorNdc.x * 0.12, -0.14, 0.14);
+    else if (mousing) targetShift = -0.24;
     else if (striking && striking.keyId) {
       const kt = this.desk.keyTopWorld(striking.keyId, this.tmpV1);
       targetShift = clamp((kt.x - 0.14) * 0.15, -0.22, 0.22);
@@ -2439,12 +2453,15 @@ export class KuroCatEngine3D {
       targetShift = 0.08 * this.tailTap.reach;
     }
 
-    const targetHunch = typingActive
-      ? 0.09 + 0.08 * this.excite
-      : curious * 0.07 + (petActive ? -0.05 : 0);
+    const targetHunch = crouch > 0
+      ? 0.16 * crouch
+      : typingActive
+        ? 0.09 + 0.08 * this.excite
+        : curious * 0.07 + (petActive ? -0.05 : 0);
     const targetSquash =
       this.sleepAmt * 0.20 +
-      (petActive ? 0.06 : 0) -
+      (petActive ? 0.06 : 0) +
+      crouch * 0.075 -
       curious * 0.04 +
       Math.sin(t * 2.0) * 0.014;
 
@@ -2467,6 +2484,13 @@ export class KuroCatEngine3D {
     if (this.asleep || this.privacyMode) {
       targetPitch = 0.16;
       targetRoll = 0.08;
+    } else if (swatPose) {
+      // Windup and strike both keep the head and pupils locked onto the live cursor.
+      targetYaw = gx * 0.30;
+      targetPitch = -0.05 - gy * 0.18;
+      targetRoll = gx * 0.055;
+      targetGazeX = gx;
+      targetGazeY = gy;
     } else if (petActive) {
       this.rub += dt * 4.5;
       targetYaw = this.petX * 0.16;
@@ -2495,7 +2519,7 @@ export class KuroCatEngine3D {
         targetGazeX = mix(targetGazeX, act.side * 0.85, actEnv);
       }
     }
-    if (cross > 0.05) {
+    if (cross > 0.05 && !swatPose) {
       targetYaw = mix(targetYaw, this.crossHuffDir * 0.20, cross * 0.65);
       targetGazeX = mix(targetGazeX, this.crossHuffDir * 0.72, cross * 0.65);
     }
@@ -2711,7 +2735,9 @@ export class KuroCatEngine3D {
       const swat = swatPose?.side === paw.side ? swatPose : null;
       if (swat) {
         paw.tuckWeight = 1 - swat.weight;
-        this.tmpPawLocal.set(swat.x * 0.65, 0.14 + swat.lift * 1.70,
+        const aimX = clamp(this.cursorNdc.x, -1, 1) * 0.32 * swat.reach;
+        const aimY = clamp(this.cursorNdc.y, -1, 1) * 0.18 * swat.reach;
+        this.tmpPawLocal.set((swat.x + aimX) * 0.65, 0.14 + (swat.lift + aimY) * 1.70,
           (longhair ? 0.725 : 0.54) + swat.reach * 0.65);
         this.attachLocal(this.tmpPawLocal, paw.pos);
         paw.spring.x.copy(paw.pos);
@@ -2719,7 +2745,7 @@ export class KuroCatEngine3D {
         paw.last.copy(paw.pos);
         return;
       }
-      const activeForMouse = isLeft && mousing;
+      const activeForMouse = isLeft && mousing && !swatFreesMousePaw;
       const activeForKey = Boolean(paw.keyId && (paw.down || t - paw.t0 < 0.52)) && !this.asleep && !this.privacyMode;
       const wantTuck = !activeForMouse && !activeForKey ? 1 : 0;
       paw.tuckWeight += (wantTuck - paw.tuckWeight) * approach(wantTuck ? 6.5 : 22, dt);
@@ -2774,7 +2800,7 @@ export class KuroCatEngine3D {
       this.attachLocal(shoulderLocal, arm.shoulder);
       arm.hand.copy(pawTrack.pos);
 
-      const onMouse = arm.s < 0 && mousing && swatPose?.side !== arm.s;
+      const onMouse = arm.s < 0 && mousing && !swatFreesMousePaw && swatPose?.side !== arm.s;
       const reach = arm.shoulder.distanceTo(arm.hand);
       const lift = mix(0.24, 0.06, clamp((reach - 0.85) / 0.85, 0, 1)) * (1 - tuck * 0.65);
 

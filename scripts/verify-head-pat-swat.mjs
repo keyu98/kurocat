@@ -56,6 +56,8 @@ try {
     window.skin = DEFAULT_BUILTIN_CATS.find((skin) => skin.id === catId);
     window.resolveCatRenderMode = resolveCatRenderMode;
     const { KuroCatEngine3D } = await import("/src/catEngine3d.ts");
+    const { SWAT_WINDUP_MS } = await import("/src/headPatSwat.ts");
+    window.swatWindupMs = SWAT_WINDUP_MS;
     window.g = new KuroCatEngine3D(document.getElementById("cat"), {
       embedded: false,
     });
@@ -77,7 +79,8 @@ try {
       if (!rows.length) throw Error("No head raycast row");
       return rows[Math.floor(rows.length / 2)];
     };
-    window.rub3 = (side = 1) => {
+    window.rub3 = (side = 1, settleWindup = true, withDeskMouse = false) => {
+      if (withDeskMouse) g.onGlobalMouseMove(0.54, 0.48);
       const { y, xs } = headLine();
       const a = xs[0],
         b = xs[xs.length - 1],
@@ -89,6 +92,10 @@ try {
         for (const x of [a, m, b, m, a, m, b]) {
           g.elapsed += 0.02;
           g.onWindowCursor(x, y, true);
+        }
+        if (settleWindup && g.headPatSwat.isWindingUp(g.elapsed * 1000)) {
+          const untilReady = (g.headPatSwat.windupStartedAt + swatWindupMs) / 1000 - g.elapsed;
+          g.update(Math.max(0.001, untilReady + 0.02));
         }
         return g.headPatSwat.isActive(g.elapsed * 1000);
       } finally {
@@ -104,6 +111,58 @@ try {
   }, catId);
   assert.deepEqual(errors, [], 'Initial shader compilation');
   if (!tudou) {
+    checks.approach = await page.evaluate(() => {
+      const out = {}, paw = g.longhairModel.swatPaw;
+      out.startsWithWindup = rub3(1, false, true) && g.headPatSwat.isWindingUp(g.elapsed * 1000);
+      if (!out.startsWithWindup) throw Error("Approach did not start a windup");
+      const windupAt = g.headPatSwat.windupStartedAt / 1000;
+      const advanceTo = (age) => {
+        for (let guard = 0; guard < 100 && g.elapsed < windupAt + age - 1e-6; guard++) {
+          g.update(Math.min(0.04, windupAt + age - g.elapsed));
+        }
+      };
+      advanceTo(0.24);
+      out.raisesPawAndCrouches = paw.root.visible && g.paws.R.pos.y > 0.9 && g.paws.R.pos.y < 1.5 &&
+        g.bend.z > 0.015 && g.bend.squash > 0.01;
+      out.noNuzzleOrPurr = !g.petting && g.squintAmt < 0.05;
+      out.noContactDuringWindup = !g.clawScratches.sprite.visible;
+      advanceTo(0.40);
+      const readyY = g.paws.R.pos.y;
+      const { y, xs } = headLine();
+      g.onWindowCursor(xs[0], y, true);
+      const mouseBefore = g.desk.mouseTopWorld(g.paws.L.pos.clone());
+      g.onGlobalMouseMove(0.68, 0.56);
+      advanceTo(0.72);
+      const mouseNow = g.desk.mouseTopWorld(g.paws.L.pos.clone());
+      const tailTip = g.tailCurve.points[g.tailCurve.points.length - 1];
+      out.halfRaisedPoseVisiblyHolds = g.headPatSwat.isWindingUp(g.elapsed * 1000) &&
+        readyY > 0.95 && readyY < 1.5 && Math.abs(g.paws.R.pos.y - readyY) < 0.03;
+      out.deskMouseMovesByItself = mouseNow.distanceTo(mouseBefore) > 0.002;
+      out.tailDoesNotChaseDeskMouse = tailTip.distanceTo(mouseNow) > 0.8;
+      out.frontPawLeavesDeskMouse = g.paws.L.pos.distanceTo(mouseNow) > 0.25;
+      out.headAndEyesTrackLeft = g.headRot.yaw < 0 && g.sGazeX.x < -0.05;
+      advanceTo(0.901);
+      const joinedPose = g.headPatSwat.pose(g.elapsed * 1000);
+      out.joinsStrikeFromReadyPose = !g.headPatSwat.isWindingUp(g.elapsed * 1000) &&
+        joinedPose.lift > 0.64 && joinedPose.lift < 0.66 && !g.clawScratches.sprite.visible;
+      if (!out.joinsStrikeFromReadyPose) throw Error(JSON.stringify({
+        elapsed: g.elapsed, windupAt, joinedPose,
+        winding: g.headPatSwat.isWindingUp(g.elapsed * 1000),
+        windupStartedAt: g.headPatSwat.windupStartedAt,
+        startedAt: g.headPatSwat.startedAt,
+      }));
+      g.onWindowCursor(xs[xs.length - 1], y, true);
+      advanceTo(1.16);
+      out.eyesTrackRightDuringStrike = g.sGazeX.x > 0.05;
+      out.contactFollowsWindup = g.clawScratches.sprite.visible;
+      for (let i = 0; i < 20; i++) g.update(0.05);
+      g.cancelHeadPatSwat();
+      g.headPatSwat.rolledAt = -Infinity;
+      g.headPatSwat.resetGesture();
+      g.update(0.05);
+      return out;
+    });
+    assert.deepEqual(Object.entries(checks.approach).filter(([, value]) => !value), [], "Approach windup checks");
     checks.threeD = await page.evaluate(() => {
       const out = {};
       const paw = g.longhairModel.swatPaw;
@@ -111,9 +170,10 @@ try {
       out.otherCatsKeep2d = resolveCatRenderMode("black", "2d") === "2d";
       out.headSwats = rub3();
       out.purrSuppressed = !g.petting;
+      g.headPatSwat.startedAt = g.elapsed * 1000 - 172;
       g.update(0.016);
       const raised = g.paws.R.pos.clone();
-      g.headPatSwat.startedAt = g.elapsed * 1000 - 180;
+      g.headPatSwat.startedAt = g.elapsed * 1000 - 260;
       g.update(0.016);
       out.pawMoves = g.paws.R.pos.distanceTo(raised) > 0.3;
       out.rightSwatUsesRightPaw = g.headPatSwat.pose(g.elapsed * 1000).side === 1 &&
@@ -238,7 +298,8 @@ try {
         g.elapsed += 0.02;
         g.onWindowCursor(x, 0.64, true);
       }
-      out.bellyDoesNotSwat = !g.headPatSwat.isActive(g.elapsed * 1000);
+      out.bodyApproachAlsoWindsUp = g.headPatSwat.isActive(g.elapsed * 1000) &&
+        g.headPatSwat.isWindingUp(g.elapsed * 1000);
       g.headPatSwat.resetGesture();
       g.headPatSwat.rolledAt = -Infinity;
       g.setTailPickerActive(true);
@@ -638,7 +699,7 @@ try {
       g.resize();
       g.update(0.016);
       g.renderer.render(g.scene, g.camera);
-      rub3(side);
+      rub3(side, false, true);
     }, side);
     for (let i = 0; i < 80; i++) {
       await page.evaluate(() => {
@@ -726,6 +787,9 @@ try {
   assert.match(await ui.locator(`[data-breed="${catId}"]`).innerText(), tudou ? /土豆/ : /发财/);
   assert.equal(await ui.locator("#render-mode-row").isVisible(), false);
   assert.equal(await ui.locator('#swat-chance-row').isVisible(), !tudou);
+  if (!tudou) {
+    assert.equal(await ui.locator('[data-swatchance="1"]').getAttribute('aria-pressed'), 'true');
+  }
   if (tudou) {
     await ui.locator('[data-breed="orange-white-longhair"]').click();
     await ui.waitForFunction(() => !document.querySelector('#swat-chance-row').classList.contains('hidden'));

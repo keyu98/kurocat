@@ -13,7 +13,7 @@ const js = ts.transpileModule(source, {
     module: ts.ModuleKind.ESNext,
   },
 }).outputText;
-const { HeadPatSwat, normalizeSwatChance, SWAT_DURATION_MS, SWAT_IMPACT_MS } = await import(
+const { HeadPatSwat, normalizeSwatChance, SWAT_DURATION_MS, SWAT_IMPACT_MS, SWAT_WINDUP_MS, SWAT_WINDUP_LIFT_MS } = await import(
   `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`
 );
 
@@ -46,12 +46,14 @@ test("probability boundaries and disabled setting", () => {
     rub(off, 0, () => 0),
     false,
   );
+  const quarter = new HeadPatSwat();
+  quarter.chance = 0.25;
   assert.equal(
-    rub(new HeadPatSwat(), 0, () => 0.249),
+    rub(quarter, 0, () => 0.249),
     true,
   );
   assert.equal(
-    rub(new HeadPatSwat(), 0, () => 0.25),
+    rub(quarter, 3200, () => 0.25),
     false,
   );
   const on = new HeadPatSwat();
@@ -64,6 +66,7 @@ test("probability boundaries and disabled setting", () => {
 
 test("a normal outcome consumes the cooldown; continued motion cannot reroll every frame", () => {
   const s = new HeadPatSwat();
+  s.chance = 0.25;
   let rolls = 0;
   assert.equal(
     rub(s, 0, () => {
@@ -129,9 +132,9 @@ test("leaving the head or a long pause resets an incomplete gesture; cancel stop
 });
 
 test("persisted/custom chances normalize safely", () => {
-  assert.equal(normalizeSwatChance(undefined), 0.25);
-  assert.equal(normalizeSwatChance(NaN), 0.25);
-  assert.equal(normalizeSwatChance(Infinity), 0.25);
+  assert.equal(normalizeSwatChance(undefined), 1);
+  assert.equal(normalizeSwatChance(NaN), 1);
+  assert.equal(normalizeSwatChance(Infinity), 1);
   assert.equal(normalizeSwatChance(-1), 0);
   assert.equal(normalizeSwatChance(2), 1);
   assert.equal(normalizeSwatChance(0.3), 0.3);
@@ -186,12 +189,88 @@ test("a successful action chooses either paw at the 50% boundary and holds it th
 });
 
 test("paw selection is independent of the configured trigger chance and is skipped on a miss", () => {
-  const s = new HeadPatSwat(); // default total chance remains 25%
+  const s = new HeadPatSwat();
+  s.chance = 0.25;
   const draws = [0.249, 0.75];
   assert.equal(rub(s, 0, () => draws.shift()), true);
   assert.equal(s.pose(300).side, 1, "a low chance must still allow the right paw");
   const missed = new HeadPatSwat();
+  missed.chance = 0.25;
   let rolls = 0;
   assert.equal(rub(missed, 0, () => { rolls++; return 0.25; }), false);
   assert.equal(rolls, 1, "a normal reaction must not draw a paw");
+});
+
+
+test("Facai approaches wind up by default, honor lowered chances, and never reroll during one visit", () => {
+  const attacking = new HeadPatSwat();
+  let draws = 0;
+  const random = () => { draws++; return draws === 1 ? 0.999 : 0.75; };
+  assert.equal(attacking.approach(0, true, random), true);
+  assert.equal(attacking.isWindingUp(0), true);
+  assert.equal(attacking.approach(20, true, random), false);
+  assert.equal(draws, 2, "one approach consumes only chance and paw draws");
+
+  const nuzzling = new HeadPatSwat();
+  nuzzling.chance = 0.8;
+  draws = 0;
+  assert.equal(nuzzling.approach(0, true, () => { draws++; return 0.8; }), false);
+  assert.equal(nuzzling.isActive(0), false);
+  assert.equal(nuzzling.approach(20, true, () => { draws++; return 0; }), false);
+  assert.equal(draws, 1, "a nuzzle outcome is stable until the cursor leaves");
+
+  const disabled = new HeadPatSwat();
+  disabled.chance = 0;
+  assert.equal(disabled.approach(0, true, () => assert.fail("disabled swats must not draw")), false);
+});
+
+test("approach windup joins the raised strike pose without a transform or expression jump", () => {
+  const s = new HeadPatSwat();
+  assert.equal(s.approach(1000, true, () => 0), true);
+  const start = s.pose(1000);
+  assert.equal(start.lift, 0);
+  assert.equal(start.anger, 0);
+  assert.equal(start.claws, 0);
+  const lifted = s.pose(1000 + SWAT_WINDUP_LIFT_MS);
+  const held = s.pose(1000 + SWAT_WINDUP_MS - 180);
+  const ready = s.pose(1000 + SWAT_WINDUP_MS - 0.001);
+  assert.ok(ready.lift > 0.64 && ready.lift < 0.66, "the ready paw stays half-raised");
+  assert.ok(ready.crouch > 0.99 && ready.anger > 0.99);
+  for (const key of ["x", "lift", "reach", "grip", "anger", "crouch"]) {
+    assert.equal(lifted[key], ready[key], `${key} must settle early`);
+    assert.equal(held[key], ready[key], `${key} must visibly hold before the strike`);
+  }
+  assert.equal(s.takeImpact(1000 + SWAT_WINDUP_MS), false);
+
+  const strike = s.pose(1000 + SWAT_WINDUP_MS);
+  assert.equal(s.isWindingUp(1000 + SWAT_WINDUP_MS), false);
+  for (const key of ["x", "lift", "reach", "grip", "weight", "anger", "crouch"]) {
+    assert.ok(Math.abs(ready[key] - strike[key]) < 0.0001, `${key} must be continuous`);
+  }
+  assert.ok(strike.reach < 0.11, "the strike starts from its half-raised pose");
+  const fullyRaised = s.pose(1000 + SWAT_WINDUP_MS + (0.38 - 0.22) * SWAT_DURATION_MS);
+  assert.ok(fullyRaised.lift > ready.lift + 0.25, "the strike visibly rises above the held pose");
+
+  const contact = 1000 + SWAT_WINDUP_MS + (0.52 - 0.22) * SWAT_DURATION_MS;
+  assert.equal(s.takeImpact(contact - 1), false);
+  assert.equal(s.takeImpact(contact + 1), true);
+  assert.equal(s.takeImpact(contact + 2), false);
+  assert.equal(s.pose(1000 + SWAT_WINDUP_MS + SWAT_DURATION_MS), null);
+});
+
+test("leaving cancels a pending windup and a completed approach cannot loop in place", () => {
+  const s = new HeadPatSwat();
+  assert.equal(s.approach(0, true, () => 0), true);
+  s.pose(200);
+  assert.equal(s.approach(220, false), false);
+  assert.equal(s.isActive(220), false);
+  assert.equal(s.approach(230, true, () => 0), false, "cooldown survives a cancelled windup");
+  assert.equal(s.approach(3000, false), false);
+
+  assert.equal(s.approach(3100, true, () => 0), true);
+  for (let age = 0; age <= SWAT_WINDUP_MS + SWAT_DURATION_MS; age += 20) s.pose(3100 + age);
+  assert.equal(s.isActive(3100 + SWAT_WINDUP_MS + SWAT_DURATION_MS), false);
+  assert.equal(s.approach(5000, true, () => assert.fail("must not reroll without an exit")), false);
+  assert.equal(s.approach(5010, false), false);
+  assert.equal(s.approach(6200, true, () => 0), true, "a later fresh approach can attack again");
 });

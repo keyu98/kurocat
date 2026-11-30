@@ -161,7 +161,7 @@ fn tool_definitions() -> Value {
                         "description": "Logical key IDs tapped by the tail when tailKeyMode is 'custom' (e.g. ['enter', 'space', 'bs', 'esc', 'r', 'tab', 'up', 'down', 'left', 'right', 'np_0'])."
                     },
                     "showKeyBubbles": { "type": "boolean" },
-                    "headPatSwatChance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chance of a playful paw swat after intentional head strokes (default 0.25; 0 disables it)." },
+                    "headPatSwatChance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chance of a playful paw swat after intentional head strokes (default 1.0; 0 disables it)." },
                     "soundEnabled": { "type": "boolean" },
                     "alwaysOnTop": { "type": "boolean" },
                     "clickThroughLocked": { "type": "boolean" },
