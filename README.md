@@ -168,6 +168,14 @@ npm run tauri:dev      # 本地热更新调试
 npm run tauri:build    # 编译 Release 可执行文件与安装包
 ```
 
+### 土豆和发财双猫版（Windows x64）
+
+在装有 Rust MSVC 工具链与 Visual Studio C++ 生成工具的 Windows 上运行 `npm ci` 和 `npm run tauri:build:duo`。双猫版单文件位于 `src-tauri/target/x86_64-pc-windows-msvc/release/TudouFacai.exe`，使用系统 WebView2。也可手动运行 GitHub Actions 的 **Build Tudou and Facai for Windows** 工作流，从运行产物下载 EXE。
+
+首次启动显示土豆。右键桌宠或托盘图标，在「角色外观」中切换土豆与发财。应用每次显示一只猫，下次启动会记住所选角色。双猫版使用自己的「土豆和发财」图标和 `%APPDATA%\kuro-cat-duo` 配置目录。
+
+图标从两只猫的实际 3D 画面生成，参考视角与原始提示词见[图标记录](docs/skins/duo-icon.md)。
+
 ### macOS 发布签名（升级后保留系统权限）
 
 macOS 按代码签名记住 KuroCat 的「辅助功能」和「输入监控」授权。临时签名（ad hoc）每个版本都不同，用户升级后必须重新授权；每次发版都用同一张代码签名证书签名，授权就能保留。自签名证书即可，不需要 Apple 开发者账号。维护者只需配置一次：

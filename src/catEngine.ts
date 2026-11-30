@@ -8,7 +8,7 @@ import {
   resolveKeyByVk,
 } from './keyboardLayout';
 import { catAudio } from './audio';
-import { SINGLE_CAT_SKIN, resolveCustomSkin, type CatSkinConfig, type ResolvedSkin } from './catSkins';
+import { PET_EDITION_NAME, SINGLE_CAT_SKIN, resolveCustomSkin, type CatSkinConfig, type ResolvedSkin } from './catSkins';
 import { DaFeiYuRenderer, type DaFeiYuLayout } from './dafeiyuRenderer';
 
 export const LOGICAL_W = 420;
@@ -247,7 +247,7 @@ export class KuroCatEngine {
   private tailPickerHoverId: string | null = null;
   private renderScale = 1.0;
   private embedded = false;
-  private dafeiyu = SINGLE_CAT_SKIN ? null : new DaFeiYuRenderer();
+  private dafeiyu = PET_EDITION_NAME ? null : new DaFeiYuRenderer();
   private catTail = {
     heldVks: new Set<number>(),
     targetX: 320,

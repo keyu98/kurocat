@@ -204,17 +204,21 @@ export function usesSculptedModel(catId: string | undefined): boolean {
 export const SINGLE_CAT_SKIN = import.meta.env.MODE === 'tudou' ? TUDOU
   : import.meta.env.MODE === 'facai' ? ORANGE_WHITE_LONGHAIR
   : null;
+const DUO_EDITION = import.meta.env.MODE === 'duo';
+export const PET_EDITION_NAME = DUO_EDITION ? '土豆和发财' : SINGLE_CAT_SKIN?.name;
+
 export function requires3D(catId: string | undefined): boolean {
-  return SINGLE_CAT_SKIN !== null || usesSculptedModel(catId);
+  return Boolean(PET_EDITION_NAME) || usesSculptedModel(catId);
 }
 
 export function resolveCatRenderMode(catId: string | undefined, requested: string | undefined): '2d' | '3d' {
   return requires3D(catId) || requested !== '2d' ? '3d' : '2d';
 }
 
-export const DEFAULT_CAT_ID = SINGLE_CAT_SKIN?.id ?? 'black';
+export const DEFAULT_CAT_ID = DUO_EDITION ? TUDOU.id : SINGLE_CAT_SKIN?.id ?? 'black';
 
-export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = SINGLE_CAT_SKIN ? [SINGLE_CAT_SKIN] : [
+export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = DUO_EDITION ? [TUDOU, ORANGE_WHITE_LONGHAIR]
+  : SINGLE_CAT_SKIN ? [SINGLE_CAT_SKIN] : [
   {
     id: 'black',
     name: '小黑猫',

@@ -3,6 +3,7 @@ dist/
 dist-web/
 dist-facai/
 dist-tudou/
+dist-duo/
 src-tauri/target/
 src-tauri/target-win7/
 *.exe

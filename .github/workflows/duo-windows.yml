@@ -1,0 +1,39 @@
+name: Build Tudou and Facai for Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - run: npm ci
+
+      - name: Build portable EXE
+        run: npm run tauri:build:duo
+
+      - name: Print EXE checksum
+        run: Get-FileHash -Algorithm SHA256 -LiteralPath src-tauri/target/x86_64-pc-windows-msvc/release/TudouFacai.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TudouFacai-Windows-x64
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/TudouFacai.exe
+          if-no-files-found: error

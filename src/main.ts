@@ -10,7 +10,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -143,7 +143,7 @@ let settings: AppSettings = {
   soundEnabled: true,
   autostart: false,
   catBreed: DEFAULT_CAT_ID,
-  mcpEnabled: !SINGLE_CAT_SKIN,
+  mcpEnabled: !PET_EDITION_NAME,
   mcpPort: 27420,
   keyboardLayout: '65',
   keyboardOrientation: 'cat',
@@ -842,9 +842,13 @@ async function triggerManualUpdateCheck(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
-  if (SINGLE_CAT_SKIN) {
-    document.documentElement.classList.add('single-cat');
-    document.title = '发财';
+  if (PET_EDITION_NAME) {
+    document.documentElement.classList.add('pet-edition');
+    document.documentElement.classList.toggle('single-cat', Boolean(SINGLE_CAT_SKIN));
+    document.title = PET_EDITION_NAME;
+    document.querySelectorAll('[data-standard-only]').forEach((element) => element.remove());
+    const pickerLabel = document.querySelector('.cat-picker-label');
+    if (pickerLabel) pickerLabel.textContent = '角色外观';
   }
   if (!requires3D(settings.catBreed)) engine.start();
   else canvas.classList.add('hidden');

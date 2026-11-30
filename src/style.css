@@ -933,14 +933,11 @@ html.win7-ulw-mode .floating-side-menu {
 .footer-btn.danger:hover {
   background: rgba(255, 92, 92, 0.18);
 }
-.single-cat .cat-picker-label,
-.single-cat [data-action="toggle-mcp"],
-.single-cat [data-action="copy-mcp"],
-.single-cat [data-action="check-update"] {
+.single-cat .cat-picker-label {
   display: none;
 }
 
-.single-cat #render-mode-row { display: none; }
+.pet-edition #render-mode-row { display: none; }
 .render-error.hidden { display: none; }
 
 .render-error {

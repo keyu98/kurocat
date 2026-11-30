@@ -6,15 +6,40 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const FACAI_ONLY: bool = cfg!(feature = "facai-only");
 pub(crate) const TUDOU_ONLY: bool = cfg!(feature = "tudou-only");
 pub(crate) const SINGLE_CAT: bool = FACAI_ONLY || TUDOU_ONLY;
-pub(crate) const APP_NAME: &str = if TUDOU_ONLY { "土豆" } else if FACAI_ONLY { "发财" } else { "KuroCat" };
-const APP_DATA_FOLDER: &str = if TUDOU_ONLY { "kuro-cat-tudou" } else if FACAI_ONLY { "kuro-cat-facai" } else { "kuro-cat-pet" };
+pub(crate) const DUO_EDITION: bool = cfg!(feature = "duo");
+pub(crate) const PET_EDITION: bool = SINGLE_CAT || DUO_EDITION;
+pub(crate) const APP_NAME: &str = if TUDOU_ONLY {
+    "土豆"
+} else if FACAI_ONLY {
+    "发财"
+} else if DUO_EDITION {
+    "土豆和发财"
+} else {
+    "KuroCat"
+};
+const APP_DATA_FOLDER: &str = if TUDOU_ONLY {
+    "kuro-cat-tudou"
+} else if FACAI_ONLY {
+    "kuro-cat-facai"
+} else if DUO_EDITION {
+    "kuro-cat-duo"
+} else {
+    "kuro-cat-pet"
+};
 
 pub(crate) fn default_cat_breed() -> String {
-    if TUDOU_ONLY { "tudou" } else if FACAI_ONLY { "orange-white-longhair" } else { "black" }.to_string()
+    if FACAI_ONLY && !TUDOU_ONLY {
+        "orange-white-longhair"
+    } else if TUDOU_ONLY || DUO_EDITION {
+        "tudou"
+    } else {
+        "black"
+    }
+    .to_string()
 }
 
 fn default_mcp_enabled() -> bool {
-    !SINGLE_CAT
+    !PET_EDITION
 }
 
 fn default_privacy_password_guard() -> bool {
@@ -42,7 +67,7 @@ pub fn default_render_mode() -> String {
 }
 
 pub fn normalize_render_mode(raw: &str) -> String {
-    if SINGLE_CAT {
+    if PET_EDITION {
         return "3d".to_string();
     }
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -287,6 +312,15 @@ pub fn load_settings() -> AppSettings {
         if let Ok(mut parsed) = serde_json::from_str::<AppSettings>(&content) {
             if SINGLE_CAT {
                 parsed.cat_breed = default_cat_breed();
+            } else if DUO_EDITION {
+                let clean = crate::cats::sanitize_cat_id(&parsed.cat_breed);
+                parsed.cat_breed = if crate::cats::cat_exists(&clean) {
+                    clean
+                } else {
+                    default_cat_breed()
+                };
+            }
+            if PET_EDITION {
                 parsed.mcp_enabled = false;
             }
             parsed.scale = parsed.scale.clamp(0.20, 1.50);
@@ -339,7 +373,15 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
     }
 
     let subkey = to_wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-    let value_name = to_wide(if TUDOU_ONLY { "KuroCatTudou" } else if FACAI_ONLY { "KuroCatFacai" } else { "KuroCat" });
+    let value_name = to_wide(if TUDOU_ONLY {
+        "KuroCatTudou"
+    } else if FACAI_ONLY {
+        "KuroCatFacai"
+    } else if DUO_EDITION {
+        "KuroCatDuo"
+    } else {
+        "KuroCat"
+    });
     let legacy_value_name = to_wide("KuroCatPet");
 
     unsafe {
@@ -356,7 +398,7 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
         }
 
         // Clean up legacy autostart key so users upgrading from <=v4.2 never run two copies
-        if !SINGLE_CAT {
+        if !PET_EDITION {
             let _ = RegDeleteValueW(hkey, legacy_value_name.as_ptr());
         }
 
@@ -395,7 +437,15 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
 pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
     let home = std::env::var("HOME").map_err(|e| e.to_string())?;
     let agents_dir = PathBuf::from(home).join("Library").join("LaunchAgents");
-    let identifier = if TUDOU_ONLY { "com.kurocat.tudou" } else if FACAI_ONLY { "com.kurocat.facai" } else { "com.kurocat.pet" };
+    let identifier = if TUDOU_ONLY {
+        "com.kurocat.tudou"
+    } else if FACAI_ONLY {
+        "com.kurocat.facai"
+    } else if DUO_EDITION {
+        "com.kurocat.duo"
+    } else {
+        "com.kurocat.pet"
+    };
     let plist_path = agents_dir.join(format!("{identifier}.plist"));
 
     if enabled {
@@ -497,8 +547,16 @@ pub fn create_desktop_shortcut() -> Result<String, String> {
          Write-Output $lnk",
         exe = exe_str,
         wd = work_dir,
-        shortcut = if TUDOU_ONLY { "Tudou.lnk" } else if FACAI_ONLY { "Facai.lnk" } else { "KuroCat.lnk" },
-        name = if SINGLE_CAT { format!("{APP_NAME}桌面宠物") } else { "KuroCat Desktop Companion".to_string() },
+        shortcut = if TUDOU_ONLY {
+            "Tudou.lnk"
+        } else if FACAI_ONLY {
+            "Facai.lnk"
+        } else if DUO_EDITION {
+            "TudouFacai.lnk"
+        } else {
+            "KuroCat.lnk"
+        },
+        name = if PET_EDITION { format!("{APP_NAME}桌面宠物") } else { "KuroCat Desktop Companion".to_string() },
     );
 
     let output = Command::new("powershell.exe")
@@ -535,7 +593,7 @@ mod tests {
         assert_eq!(normalize_cat_render_mode("3d", "orange-white-longhair"), "3d");
         assert_eq!(normalize_cat_render_mode("2d", "tudou"), "3d");
         assert_eq!(normalize_cat_render_mode("3d", "tudou"), "3d");
-        assert_eq!(normalize_cat_render_mode("2d", "black"), if SINGLE_CAT { "3d" } else { "2d" });
+        assert_eq!(normalize_cat_render_mode("2d", "black"), if PET_EDITION { "3d" } else { "2d" });
     }
 
     #[test]

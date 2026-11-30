@@ -166,6 +166,9 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
     if crate::config::SINGLE_CAT {
         return vec![facai];
     }
+    if crate::config::DUO_EDITION {
+        return vec![tudou(), facai];
+    }
     vec![
         CatSkinConfig {
             id: "black".to_string(),
@@ -485,6 +488,11 @@ mod builtin_tests {
             assert_eq!(cats.len(), 1);
             assert_eq!(cats[0].id, crate::config::default_cat_breed());
         }
+        if crate::config::DUO_EDITION && !crate::config::SINGLE_CAT {
+            let ids: Vec<_> = cats.iter().map(|cat| cat.id.as_str()).collect();
+            assert_eq!(ids, ["tudou", "orange-white-longhair"]);
+            assert_eq!(ids[0], crate::config::default_cat_breed());
+        }
         if !crate::config::SINGLE_CAT || crate::config::TUDOU_ONLY {
             let tudou = tudou.expect("Tudou is registered in the native cat selector");
             assert_eq!(tudou.name, "土豆");
@@ -496,7 +504,7 @@ mod builtin_tests {
 }
 
 pub fn load_custom_cats() -> Vec<CatSkinConfig> {
-    if crate::config::SINGLE_CAT {
+    if crate::config::PET_EDITION {
         return vec![];
     }
     let path = cats_path();
@@ -538,7 +546,7 @@ pub fn all_cats() -> Vec<CatSkinConfig> {
 }
 
 pub fn upsert_custom_cat(mut cat: CatSkinConfig) -> Result<CatSkinConfig, String> {
-    if crate::config::SINGLE_CAT {
+    if crate::config::PET_EDITION {
         return Err(format!("{}专版只使用内置皮肤", crate::config::APP_NAME));
     }
     cat.id = sanitize_cat_id(&cat.id);

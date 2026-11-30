@@ -1,13 +1,13 @@
 import path from 'node:path';
 import { defineConfig } from 'vite';
 
-const EMPTY_TEXTURE = '\0single-cat:empty-texture';
+const EMPTY_TEXTURE = '\0pet-edition:empty-texture';
 const FACAI_ID_ONLY = '\0tudou:facai-id';
 
 export default defineConfig(({ mode }) => ({
   clearScreen: false,
-  plugins: mode === 'facai' || mode === 'tudou' ? [{
-    name: 'single-cat-exclude-assets',
+  plugins: ['facai', 'tudou', 'duo'].includes(mode) ? [{
+    name: 'pet-edition-exclude-assets',
     enforce: 'pre',
     resolveId(source) {
       if (source.startsWith('./assets/dafeiyu/') || (mode === 'facai' && source === './assets/tudou/reference.png')) {
