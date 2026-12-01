@@ -1,6 +1,6 @@
 import './style.css';
 import { normalizeSwatChance } from './headPatSwat';
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
@@ -10,7 +10,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, pawHandoffPartner, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, pawHandoffPartner, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -1100,10 +1100,15 @@ async function bootstrap(): Promise<void> {
   });
 
   let lastPetHover = false;
+  let petDragInProgress = false;
+  let shakeChannel: Channel<null> | undefined;
   await listen<WindowCursorInfo>('kuro-cursor', (ev) => {
     const c = ev.payload;
     altOverride = Boolean(c.altOverride);
-    if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overCat);
+    if (active3d && engine3d) {
+      const petting = c.overCat && !(petDragInProgress && shakeChannel);
+      engine3d.onWindowCursor(c.relX, c.relY, petting);
+    }
     else engine.onWindowCursor(c.relX, c.relY, c.overCat);
     const interactive = !settings.clickThroughLocked || altOverride;
     const petHover = c.overCat && interactive;
@@ -1129,7 +1134,7 @@ async function bootstrap(): Promise<void> {
 
   // Left-click keycap toggle in tail-picker mode, OR drag to reposition transparent window (both 2D & 3D canvases!)
   const handleCanvasMouseDown = async (e: MouseEvent) => {
-    if (e.button === 0) {
+    if (e.button === 0 && !petDragInProgress) {
       closeContextMenu();
       if (tailPickerOpen) {
         const hit = (active3d && engine3d ? engine3d : engine).hitTestKeyAtClientPoint(e.clientX, e.clientY);
@@ -1141,15 +1146,27 @@ async function bootstrap(): Promise<void> {
         }
       }
       if (settings.clickThroughLocked && !altOverride && !e.altKey) return;
+      const catId = settings.catBreed;
+      let onShake: Channel<null> | undefined;
+      if (active3d && usesSculptedModel(catId) && !tailPickerOpen && !privacyActive) {
+        onShake = new Channel(() => {
+          if (shakeChannel === onShake && active3d && settings.catBreed === catId) {
+            engine3d?.playDragDizzy();
+          }
+        });
+      }
+      shakeChannel = onShake;
+      petDragInProgress = true;
       canvas.classList.add('pet-dragging');
       canvas3d.classList.add('pet-dragging');
       void invoke('set_dragging', { dragging: true });
       try {
-        const nativeHandled = await invoke<boolean>('start_pet_drag').catch(() => false);
+        const nativeHandled = await invoke<boolean>('start_pet_drag', { onShake }).catch(() => false);
         if (!nativeHandled) {
           await getCurrentWindow().startDragging();
         }
       } finally {
+        petDragInProgress = false;
         canvas.classList.remove('pet-dragging');
         canvas3d.classList.remove('pet-dragging');
         engine.onMouseUp('left');

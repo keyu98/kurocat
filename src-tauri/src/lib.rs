@@ -2,6 +2,8 @@
 
 mod cats;
 mod config;
+#[cfg(any(windows, target_os = "macos"))]
+mod drag_shake;
 mod game_detect;
 mod input_hook;
 #[cfg(target_os = "macos")]
@@ -29,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+use tauri::ipc::{Channel, JavaScriptChannelId};
 use tauri::{AppHandle, Emitter, Listener, LogicalSize, Manager, PhysicalPosition, Size, State};
 
 pub const BASE_WIDTH: f64 = 420.0;
@@ -709,14 +712,34 @@ fn set_dragging(state: State<'_, AppState>, dragging: bool) {
     state.dragging.store(dragging, Ordering::Relaxed);
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+fn watch_drag_shake(on_shake: Option<Channel<()>>, x: f64, y: f64) -> impl FnMut(f64, f64) {
+    let mut watcher =
+        on_shake.map(|channel| (channel, drag_shake::DragShake::new(x, y), Instant::now()));
+    move |x, y| {
+        if let Some((channel, shake, started)) = &mut watcher {
+            if shake.sample(x, y, started.elapsed()) {
+                let _ = channel.send(());
+                watcher = None;
+            }
+        }
+    }
+}
+
 /// Native 120Hz unclamped pointer drag on Windows:
 /// Bypasses Windows' `WM_NCLBUTTONDOWN(HTCAPTION)` titlebar drag loop so Aero Snap never fights
 /// the user and the transparent headspace above the cat's ears can smoothly slide above `y = 0`,
 /// allowing the cat itself to reach the very top edge of any monitor cleanly.
-/// Returns `true` when handled natively (Windows); `false` on other platforms so the frontend
-/// falls back to Tauri's `startDragging()`.
+/// On macOS, observe the pointer during the standard AppKit window drag when shake feedback is requested.
+/// Returns `false` if the frontend should fall back to Tauri's `startDragging()`.
 #[tauri::command]
-async fn start_pet_drag(app: AppHandle) -> bool {
+async fn start_pet_drag(
+    app: AppHandle,
+    webview: tauri::Webview,
+    on_shake: Option<JavaScriptChannelId>,
+) -> bool {
+    let on_shake: Option<Channel<()>> = on_shake.map(|id| id.channel_on(webview));
+
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::POINT;
@@ -755,6 +778,17 @@ async fn start_pet_drag(app: AppHandle) -> bool {
         }
         let offset_x = start_pt.x - start_wx;
         let offset_y = start_pt.y - start_wy;
+        // Keep the starting monitor's scale for the whole gesture, including a screen crossing.
+        let scale = if on_shake.is_some() {
+            win.scale_factor().unwrap_or(1.0)
+        } else {
+            1.0
+        };
+        let mut sample_shake = watch_drag_shake(
+            on_shake,
+            f64::from(start_pt.x) / scale,
+            f64::from(start_pt.y) / scale,
+        );
 
         let state = app.state::<AppState>();
         state.dragging.store(true, Ordering::Relaxed);
@@ -772,6 +806,7 @@ async fn start_pet_drag(app: AppHandle) -> bool {
                 }
                 let mut pt = POINT { x: 0, y: 0 };
                 if unsafe { GetCursorPos(&mut pt) } != 0 {
+                    sample_shake(f64::from(pt.x) / scale, f64::from(pt.y) / scale);
                     let (v_left, v_top, v_w, v_h) = unsafe {
                         (
                             GetSystemMetrics(SM_XVIRTUALSCREEN),
@@ -832,9 +867,38 @@ async fn start_pet_drag(app: AppHandle) -> bool {
         save_window_pos(app);
         true
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = app;
+        use input_hook::macos_hook::{cursor_pos_points, left_mouse_pressed};
+
+        let Some(on_shake) = on_shake else {
+            return false;
+        };
+        let Some(win) = app.get_webview_window("main") else {
+            return false;
+        };
+        let Some((x, y)) = cursor_pos_points() else {
+            return false;
+        };
+        let mut sample_shake = watch_drag_shake(Some(on_shake), x, y);
+        if win.start_dragging().is_err() {
+            return false;
+        }
+
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            while left_mouse_pressed() {
+                if let Some((x, y)) = cursor_pos_points() {
+                    sample_shake(x, y);
+                }
+                std::thread::sleep(Duration::from_millis(8));
+            }
+        })
+        .await;
+        true
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        let _ = (app, on_shake);
         false
     }
 }

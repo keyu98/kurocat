@@ -41,6 +41,7 @@ const EYE_MAX_RY = 0.160;
 const Z_SCALE = 0.82;
 const BODY_H = 1.98;
 const HEAD_CY = 1.56;
+const DRAG_DIZZY_SECONDS = 2.6;
 const collarRadius = (t: number) => 0.032 * (0.28 + 0.72 * smoothstep(0, 0.22, Math.min(t, 1 - t)));
 
 const LONGHAIR_TAIL_REST = [
@@ -238,7 +239,7 @@ function getPopupTexture(text: string): { tex: THREE.CanvasTexture; aspect: numb
   return entry;
 }
 
-function getFxTexture(kind: 'z' | 'anger' | 'bang' | 'dust'): THREE.CanvasTexture {
+function getFxTexture(kind: 'z' | 'anger' | 'bang' | 'dust' | 'dizzy-star'): THREE.CanvasTexture {
   const key = `fx:${kind}`;
   const hit = spriteTexCache.get(key);
   if (hit) return hit.tex;
@@ -293,6 +294,23 @@ function getFxTexture(kind: 'z' | 'anger' | 'bang' | 'dust'): THREE.CanvasTextur
     g.strokeStyle = '#1d1d1b';
     g.lineWidth = 7;
     g.stroke();
+  } else if (kind === 'dizzy-star') {
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const angle = (i * Math.PI) / 5 - Math.PI / 2;
+      const radius = i % 2 ? 25 : 54;
+      const x = 64 + Math.cos(angle) * radius;
+      const y = 64 + Math.sin(angle) * radius;
+      if (i === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.closePath();
+    g.lineJoin = 'round';
+    g.lineWidth = 8;
+    g.strokeStyle = '#825320';
+    g.fillStyle = '#ffe879';
+    g.stroke();
+    g.fill();
   } else {
     g.beginPath();
     g.arc(64, 64, 44, 0, Math.PI * 2);
@@ -546,6 +564,8 @@ function createHeadsetMaterial(
  */
 export class KuroCatEngine3D {
   private readonly headPatSwat = new HeadPatSwat();
+  private dizzyAt = -Infinity;
+  private dizzyReducedMotion = false;
   private pawHandoff: PawHandoff3D | null = null;
   private pendingHandoffSkin: CatSkinConfig | null = null;
   private tailPickerActive = false;
@@ -555,6 +575,7 @@ export class KuroCatEngine3D {
     if (active) {
       this.finishPawHandoff();
       this.cancelHeadPatSwat();
+      this.clearDragDizzy();
     }
   }
 
@@ -562,6 +583,43 @@ export class KuroCatEngine3D {
     this.headPatSwat.cancel();
     if (this.longhairModel) this.longhairModel.swatPaw.root.visible = false;
     this.clawScratches.clear();
+  }
+
+  public playDragDizzy(): void {
+    if (!usesSculptedModel(this.currentSkin?.id) || this.privacyMode || this.tailPickerActive) return;
+    this.finishPawHandoff();
+    this.cancelHeadPatSwat();
+    this.petting = false;
+    this.squintAmt = 0;
+    this.idleAct = null;
+    this.curiousUntil = -100;
+    this.pointerSamples.length = 0;
+    catAudio.setPurrIntensity(0);
+    this.dizzyAt = this.elapsed;
+    this.dizzyReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.wake();
+  }
+
+  private clearDragDizzy(): void {
+    this.dizzyAt = -Infinity;
+    for (const star of this.dizzyStars) star.visible = false;
+  }
+
+  private updateDizzyStars(age: number, weight: number): void {
+    for (const star of this.dizzyStars) star.visible = weight > 0.005;
+    if (weight <= 0.005) return;
+    this.headMount.updateWorldMatrix(true, false);
+    const center = this.tmpFxPos.set(0, 0.64, 0.12).applyMatrix4(this.headMount.matrixWorld);
+    const orbit = this.dizzyReducedMotion ? 0 : age * 6.5;
+    for (const [index, star] of this.dizzyStars.entries()) {
+      const angle = orbit + (index * Math.PI * 2) / this.dizzyStars.length;
+      const front = Math.sin(angle);
+      star.position.set(Math.cos(angle) * 0.52, front * 0.12, front * 0.22)
+        .applyQuaternion(this.camera.quaternion).add(center);
+      star.scale.setScalar(0.19 + front * 0.035);
+      star.material.opacity = weight * (0.85 + front * 0.15);
+      star.material.rotation = Math.cos(angle) * 0.38;
+    }
   }
 
   public hitTestKeyAtClientPoint(clientX: number, clientY: number) {
@@ -608,6 +666,7 @@ export class KuroCatEngine3D {
 
   private moveHeadPat(nx: number, ny: number, overCat: boolean, overHead: boolean): void {
     const eligible = !this.pawHandoff && supportsHeadPatSwat(this.currentSkin?.id) &&
+      this.elapsed - this.dizzyAt >= DRAG_DIZZY_SECONDS &&
       !this.tailPickerActive && !this.privacyMode && !this.leftMouseDown && !this.rightMouseDown &&
       !this.paws.L.down && !this.paws.R.down;
     const now = this.elapsed * 1000;
@@ -633,7 +692,7 @@ export class KuroCatEngine3D {
   }
 
   private petHead(x: number, duration: number): void {
-    if (this.pawHandoff) return;
+    if (this.pawHandoff || this.elapsed - this.dizzyAt < DRAG_DIZZY_SECONDS) return;
     this.sootheTudou();
     this.petting = true;
     this.petUntil = this.elapsed + duration;
@@ -787,6 +846,7 @@ export class KuroCatEngine3D {
   ];
 
   private readonly angerSprite: THREE.Sprite;
+  private readonly dizzyStars: THREE.Sprite[];
   private readonly popups: Popup3D[] = [];
   private readonly fxList: Fx3D[] = [];
   private readonly petMeshes: THREE.Object3D[] = [];
@@ -1271,6 +1331,16 @@ export class KuroCatEngine3D {
     this.angerSprite.visible = false;
     this.scene.add(this.angerSprite);
 
+    this.dizzyStars = Array.from({ length: 3 }, () => {
+      const star = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: getFxTexture('dizzy-star'), depthTest: false, depthWrite: false, transparent: true,
+      }));
+      star.renderOrder = 46;
+      star.visible = false;
+      this.scene.add(star);
+      return star;
+    });
+
     this.resize();
   }
 
@@ -1602,6 +1672,7 @@ export class KuroCatEngine3D {
   public stop(): void {
     this.finishPawHandoff();
     this.cancelHeadPatSwat();
+    this.clearDragDizzy();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -1644,6 +1715,7 @@ export class KuroCatEngine3D {
     // Sleep particles continue drawing at the idle rate.
     const busy =
       this.pawHandoff !== null ||
+      this.elapsed - this.dizzyAt < DRAG_DIZZY_SECONDS ||
       this.elapsed - this.lastInput < 3.0 ||
       this.elapsed - this.cursorActiveAt < 2.4 ||
       this.isCross ||
@@ -1726,6 +1798,7 @@ export class KuroCatEngine3D {
 
     this.finishPawHandoff();
     this.cancelHeadPatSwat();
+    this.clearDragDizzy();
     this.petting = false;
     this.squintAmt = 0;
     this.idleAct = null;
@@ -1762,7 +1835,10 @@ export class KuroCatEngine3D {
     }
     this.finishPawHandoff();
     const previousSkin = this.currentSkin;
-    if (previousSkin?.id !== skin.id) this.cancelHeadPatSwat();
+    if (previousSkin?.id !== skin.id) {
+      this.cancelHeadPatSwat();
+      this.clearDragDizzy();
+    }
     this.currentSkin = skin;
     this.sootheTudou();
     const p = resolveFurPalette3D(skin, this.renderStyle);
@@ -1905,6 +1981,7 @@ export class KuroCatEngine3D {
     if (active) {
       this.finishPawHandoff();
       this.cancelHeadPatSwat();
+      this.clearDragDizzy();
     }
     this.privacyMode = active;
     if (active) {
@@ -2299,6 +2376,9 @@ export class KuroCatEngine3D {
     }
     const longhair = this.longhairActive ? this.longhairModel : null;
     const swatPose = this.headPatSwat.pose(t * 1000);
+    const dizzyAge = t - this.dizzyAt;
+    const dizzy = smoothstep(0, 0.15, dizzyAge) * (1 - smoothstep(1.2, DRAG_DIZZY_SECONDS, dizzyAge));
+    const dizzySway = dizzy > 0 && !this.dizzyReducedMotion ? Math.sin(dizzyAge * 13) * dizzy : 0;
 
     // 1) Camera smooth 360° turntable framing (skip redundant lookAt matrix rebuild when static)
     const progress = this.pawHandoff?.progress ?? 0;
@@ -2360,11 +2440,11 @@ export class KuroCatEngine3D {
     // Curious trigger from swift cursor sweep
     this.pointerSamples = this.pointerSamples.filter((s) => t - s.t <= 0.22);
     const pointerSpeed = this.pointerSamples.reduce((a, s) => a + s.dist, 0) / 0.22;
-    const canCurious = !this.asleep && !this.privacyMode && !this.isCross && !swatPose && t - this.lastKey > 0.9;
+    const canCurious = !this.asleep && !this.privacyMode && !this.isCross && !swatPose && dizzy === 0 && t - this.lastKey > 0.9;
     if (canCurious && this.pointerSamples.length >= 4 && pointerSpeed > 0.92) {
       this.curiousUntil = Math.max(this.curiousUntil, t + 2.2);
     }
-    const curiousNow = !this.asleep && !this.privacyMode && !this.isCross && !swatPose && t < this.curiousUntil;
+    const curiousNow = !this.asleep && !this.privacyMode && !this.isCross && !swatPose && dizzy === 0 && t < this.curiousUntil;
     const curious = clamp(this.sCurious.step(curiousNow ? 1 : 0, dt), 0, 1);
 
     // Grumpy annoyance state; Tudou stays soothed throughout a head rub.
@@ -2393,7 +2473,7 @@ export class KuroCatEngine3D {
     }
     // The swat's expression follows its own short envelope; it must not leave
     // the long-lived typing-annoyance mood set after the paw returns home.
-    const cross = Math.max(clamp(this.sCross.step(this.isCross ? 1 : 0, dt), 0, 1), swatPose?.anger ?? 0);
+    const cross = Math.max(clamp(this.sCross.step(this.isCross ? 1 : 0, dt), 0, 1), swatPose?.anger ?? 0) * (1 - dizzy);
 
     // Calm idle fidgets
     if (this.idleAct && t > this.idleAct.t0 + this.idleAct.dur) this.idleAct = null;
@@ -2405,6 +2485,7 @@ export class KuroCatEngine3D {
       !this.privacyMode &&
       !petActive &&
       !swatPose &&
+      dizzy === 0 &&
       !this.isCross &&
       !curiousNow
     ) {
@@ -2465,7 +2546,7 @@ export class KuroCatEngine3D {
       curious * 0.04 +
       Math.sin(t * 2.0) * 0.014;
 
-    this.bend.x = this.sShift.step(targetShift, dt);
+    this.bend.x = this.sShift.step(targetShift, dt) + 0.16 * dizzySway;
     this.bend.z = this.sHunch.step(targetHunch, dt);
     this.bend.squash = this.sSquash.step(targetSquash, dt);
     this.bend.bellySwell = this.sleepAmt * 0.095 + (typingActive ? 0.035 : 0);
@@ -2529,7 +2610,7 @@ export class KuroCatEngine3D {
 
     this.headRot.pitch = this.sPitch.step(targetPitch, dt);
     this.headRot.yaw = this.sYaw.step(targetYaw, dt);
-    this.headRot.roll = this.sRoll.step(targetRoll, dt) + wakeShake;
+    this.headRot.roll = this.sRoll.step(targetRoll * (1 - dizzy), dt) + wakeShake * (1 - dizzy) + 0.23 * dizzySway;
 
     // Deform one-piece body+head smoothly & sync headMount + optional collar!
     this.placeHead();
@@ -2559,8 +2640,8 @@ export class KuroCatEngine3D {
       this.headsetGroup.visible = false;
     }
 
-    const gazeX = this.sGazeX.step(targetGazeX, dt);
-    const gazeY = this.sGazeY.step(targetGazeY, dt);
+    const gazeX = this.sGazeX.step(targetGazeX * (1 - dizzy), dt);
+    const gazeY = this.sGazeY.step(mix(targetGazeY, -0.32, dizzy), dt);
 
     // 6) Compact ears: perk when curious, fold flat sideways into airplane ears when cross
     const earTarget =
@@ -2595,6 +2676,7 @@ export class KuroCatEngine3D {
       blinkClose = Math.max(blinkClose, Math.sin(actU * Math.PI));
     }
     if (swatPose) blinkClose = 0;
+    blinkClose *= 1 - dizzy;
 
     const isSleepOrPrivacy = this.sleepAmt > 0.45 || this.privacyClose > 0.45;
     const isPetSquint = !isSleepOrPrivacy && this.squintAmt > 0.38 && blinkClose < 0.3;
@@ -2611,10 +2693,11 @@ export class KuroCatEngine3D {
     const shineAmt = pal?.eyeCatchlight ? 1.0 + curious * 0.20 : Math.min(1.16, curious * 1.25);
 
     longhair?.pose(
-      isSleepOrPrivacy || isBlinkClosed ? 0 : isPetSquint ? 0.10 : 1 - blinkClose,
+      isSleepOrPrivacy || isBlinkClosed ? 0 : mix(isPetSquint ? 0.10 : 1 - blinkClose, 0.92, dizzy),
       gazeX,
       gazeY,
       cross,
+      dizzy > 0 ? { weight: dizzy, phase: this.dizzyReducedMotion ? 0 : dizzyAge * 4.0 } : undefined,
     );
     for (const e of this.eyes) {
       e.blush.visible = !longhair && showBlush;
@@ -2922,6 +3005,7 @@ export class KuroCatEngine3D {
       this.clawScratches.strike(contact, this.camera, t, swatPose.side);
     }
     this.clawScratches.update(t, this.camera);
+    this.updateDizzyStars(dizzyAge, dizzy);
 
     // 10) Floating Key Bubbles, Anger Mark 💢 & Sleep Zzz FX
     for (let i = this.popups.length - 1; i >= 0; i--) {

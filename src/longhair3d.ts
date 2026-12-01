@@ -630,6 +630,8 @@ function eyeMaterial(shorthair = false): THREE.ShaderMaterial {
       uAnger: { value: 0 },
       uSide: { value: 1 },
       uGaze: { value: new THREE.Vector2() },
+      uDizzy: { value: 0 },
+      uDizzyPhase: { value: 0 },
       uTop: { value: new THREE.Color() },
       uBottom: { value: new THREE.Color() },
       uPupil: { value: new THREE.Color() },
@@ -644,6 +646,7 @@ function eyeMaterial(shorthair = false): THREE.ShaderMaterial {
     fragmentShader: `
       uniform float uOpen;
       uniform float uAnger, uSide;
+      uniform float uDizzy, uDizzyPhase;
       uniform vec2 uGaze;
       uniform vec3 uTop, uBottom, uPupil;
       varying vec2 vUv;
@@ -666,15 +669,28 @@ function eyeMaterial(shorthair = false): THREE.ShaderMaterial {
           vec3 amber = mix(uTop, uBottom, clamp(0.5 - p.y * 0.5, 0.0, 1.0));
           float lowerGlow = smoothstep(0.05, 0.82, -p.y) * (1.0 - smoothstep(0.65, 0.94, r));
           amber = mix(amber, min(amber * 1.20 + 0.04, vec3(1.0)), lowerGlow * 0.45);
-          color = mix(amber, amber * 0.53, smoothstep(0.83, 0.98, r) * 0.55);
+          vec3 iris = mix(amber, amber * 0.53, smoothstep(0.83, 0.98, r) * 0.55);
           float pupilR = length((p - uGaze) / vec2(mix(${shorthair ? '0.62' : '0.55'}, 0.28, uAnger), 0.67));
           float pupilAA = max(0.023, fwidth(pupilR) * 0.58);
           float pupil = (1.0 - smoothstep(1.0 - pupilAA, 1.0 + pupilAA, pupilR))
                         * (1.0 - smoothstep(0.90, 0.97, r));
-          color = mix(color, uPupil, pupil);
+          color = mix(iris, uPupil, pupil);
           float glint = 1.0 - smoothstep(0.145, 0.190, length(p - vec2(-0.28, 0.32) - uGaze * 0.44));
           float reflection = 1.0 - smoothstep(0.058, 0.090, length(p - vec2(0.27, -0.30) - uGaze * 0.34));
           color = mix(color, vec3(1.0, 0.97, 0.87), max(glint, reflection * 0.94));
+          if (uDizzy > 0.0) {
+            // Each revolution adds one radial step. The mirrored angle gives the two eyes opposite spins.
+            float spacing = 0.32;
+            float angle = r > 0.001 ? atan(p.y, p.x * uSide) : 0.0;
+            float winding = r / spacing - (angle - uDizzyPhase) / 6.2831853;
+            float distanceToCoil = abs(fract(winding + 0.5) - 0.5) * spacing;
+            float coil = 1.0 - smoothstep(0.052 - aa * 0.5, 0.052 + aa * 0.5, distanceToCoil);
+            coil = mix(1.0, coil, smoothstep(0.035, 0.12, r));
+            coil *= 1.0 - smoothstep(0.79, 0.88, r);
+            vec3 brightIris = mix(amber, vec3(1.0, 0.71, 0.37), 0.56);
+            vec3 spiralIris = mix(iris, brightIris, 1.0 - smoothstep(0.80, 0.97, r));
+            color = mix(color, mix(spiralIris, uPupil, coil), uDizzy);
+          }
           // Slanted upper lids descend toward the nose. Fur shows through
           // above the lid, while a dark rim makes the scowl readable at pet size.
           float lid = mix(1.18, 0.16, uAnger) + uSide * p.x * 0.38 * uAnger;
@@ -1098,12 +1114,14 @@ export class LonghairModel3D {
     this.coat.uniforms.uNeckFill.value = 0.12 + 0.88 * Math.max(sleep, nod * 0.36);
   }
 
-  public pose(open: number, gazeX: number, gazeY: number, anger = 0): void {
+  public pose(open: number, gazeX: number, gazeY: number, anger = 0, dizziness?: { weight: number; phase: number }): void {
     for (const [index, eye] of this.eyes.entries()) {
       eye.uniforms.uOpen.value = open;
       eye.uniforms.uAnger.value = anger;
       eye.uniforms.uSide.value = index === 0 ? -1 : 1;
       eye.uniforms.uGaze.value.set(gazeX * 0.14, gazeY * 0.12);
+      eye.uniforms.uDizzy.value = dizziness?.weight ?? 0;
+      eye.uniforms.uDizzyPhase.value = dizziness?.phase ?? 0;
     }
   }
 }

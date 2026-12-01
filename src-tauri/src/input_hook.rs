@@ -924,6 +924,7 @@ pub mod macos_hook {
     extern "C" {
         fn CGPreflightListenEventAccess() -> bool;
         fn CGRequestListenEventAccess() -> bool;
+        fn CGEventSourceButtonState(state_id: i32, button: u32) -> bool;
         fn CGEventSourceFlagsState(state_id: i32) -> u64;
         fn CGEventTapCreate(
             tap: u32,
@@ -1161,6 +1162,12 @@ pub mod macos_hook {
             CFRelease(ev as *const c_void);
             Some((pt.x, pt.y))
         }
+    }
+
+    pub fn left_mouse_pressed() -> bool {
+        const COMBINED_SESSION_STATE: i32 = 0;
+        const LEFT_MOUSE_BUTTON: u32 = 0;
+        unsafe { CGEventSourceButtonState(COMBINED_SESSION_STATE, LEFT_MOUSE_BUTTON) }
     }
 
     fn request_permissions_once() {
