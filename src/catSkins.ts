@@ -1,5 +1,6 @@
 import orangeWhiteLonghair from './assets/orange-white-longhair/skin.json';
 import tudou from './assets/tudou/skin.json';
+import tudouFacai from './assets/tudou-facai/skin.json';
 
 export interface CatSpot {
   part: 'head' | 'body' | 'leftArm' | 'rightArm';
@@ -211,6 +212,14 @@ export const SINGLE_CAT_SKIN = import.meta.env.MODE === 'tudou' ? TUDOU
   : import.meta.env.MODE === 'facai' ? ORANGE_WHITE_LONGHAIR
   : null;
 const DUO_EDITION = import.meta.env.MODE === 'duo';
+export const DUO_CAT_ID = tudouFacai.id;
+
+export function duoCooperationSkins(cats: readonly CatSkinConfig[]): [CatSkinConfig, CatSkinConfig] | null {
+  if (!DUO_EDITION) return null;
+  const tudou = cats.find((cat) => cat.id === TUDOU.id);
+  const facai = cats.find((cat) => cat.id === ORANGE_WHITE_LONGHAIR.id);
+  return tudou && facai ? [tudou, facai] : null;
+}
 export const PET_EDITION_NAME = DUO_EDITION ? '土豆和发财' : SINGLE_CAT_SKIN?.name;
 
 export function requires3D(catId: string | undefined): boolean {
@@ -223,7 +232,7 @@ export function resolveCatRenderMode(catId: string | undefined, requested: strin
 
 export const DEFAULT_CAT_ID = DUO_EDITION ? TUDOU.id : SINGLE_CAT_SKIN?.id ?? 'black';
 
-export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = DUO_EDITION ? [TUDOU, ORANGE_WHITE_LONGHAIR]
+export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = DUO_EDITION ? [TUDOU, ORANGE_WHITE_LONGHAIR, tudouFacai]
   : SINGLE_CAT_SKIN ? [SINGLE_CAT_SKIN] : [
   {
     id: 'black',

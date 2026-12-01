@@ -321,6 +321,7 @@ fn get_mcp_config(state: State<'_, AppState>) -> String {
 #[tauri::command]
 fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSettings) -> AppSettings {
     patch.scale = patch.scale.clamp(0.20, 1.50);
+    patch.migrate_duo_appearance();
     let clean_breed = sanitize_cat_id(&patch.cat_breed);
     patch.cat_breed = if cat_exists(&clean_breed) {
         clean_breed
@@ -712,15 +713,30 @@ fn set_dragging(state: State<'_, AppState>, dragging: bool) {
     state.dragging.store(dragging, Ordering::Relaxed);
 }
 
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum PetDragFeedback {
+    Move { dx: f64, dy: f64 },
+    Shake,
+}
+
 #[cfg(any(windows, target_os = "macos"))]
-fn watch_drag_shake(on_shake: Option<Channel<()>>, x: f64, y: f64) -> impl FnMut(f64, f64) {
-    let mut watcher =
-        on_shake.map(|channel| (channel, drag_shake::DragShake::new(x, y), Instant::now()));
+fn watch_pet_drag(on_drag: Option<Channel<PetDragFeedback>>, x: f64, y: f64) -> impl FnMut(f64, f64) {
+    let mut watcher = on_drag.map(|channel| (channel, drag_shake::DragShake::new(x, y), Instant::now()));
+    let mut previous = (x, y);
+    let mut last_emit = Duration::ZERO;
     move |x, y| {
         if let Some((channel, shake, started)) = &mut watcher {
-            if shake.sample(x, y, started.elapsed()) {
-                let _ = channel.send(());
-                watcher = None;
+            let age = started.elapsed();
+            let dx = x - previous.0;
+            let dy = y - previous.1;
+            if age - last_emit >= Duration::from_millis(24) && (dx.abs() >= 1.0 || dy.abs() >= 1.0) {
+                let _ = channel.send(PetDragFeedback::Move { dx, dy });
+                previous = (x, y);
+                last_emit = age;
+            }
+            if shake.sample(x, y, age) {
+                let _ = channel.send(PetDragFeedback::Shake);
             }
         }
     }
@@ -730,15 +746,15 @@ fn watch_drag_shake(on_shake: Option<Channel<()>>, x: f64, y: f64) -> impl FnMut
 /// Bypasses Windows' `WM_NCLBUTTONDOWN(HTCAPTION)` titlebar drag loop so Aero Snap never fights
 /// the user and the transparent headspace above the cat's ears can smoothly slide above `y = 0`,
 /// allowing the cat itself to reach the very top edge of any monitor cleanly.
-/// On macOS, observe the pointer during the standard AppKit window drag when shake feedback is requested.
+/// On macOS, observe the pointer during the standard AppKit window drag when feedback is requested.
 /// Returns `false` if the frontend should fall back to Tauri's `startDragging()`.
 #[tauri::command]
 async fn start_pet_drag(
     app: AppHandle,
     webview: tauri::Webview,
-    on_shake: Option<JavaScriptChannelId>,
+    on_drag: Option<JavaScriptChannelId>,
 ) -> bool {
-    let on_shake: Option<Channel<()>> = on_shake.map(|id| id.channel_on(webview));
+    let on_drag: Option<Channel<PetDragFeedback>> = on_drag.map(|id| id.channel_on(webview));
 
     #[cfg(windows)]
     {
@@ -779,13 +795,13 @@ async fn start_pet_drag(
         let offset_x = start_pt.x - start_wx;
         let offset_y = start_pt.y - start_wy;
         // Keep the starting monitor's scale for the whole gesture, including a screen crossing.
-        let scale = if on_shake.is_some() {
+        let scale = if on_drag.is_some() {
             win.scale_factor().unwrap_or(1.0)
         } else {
             1.0
         };
-        let mut sample_shake = watch_drag_shake(
-            on_shake,
+        let mut sample_drag = watch_pet_drag(
+            on_drag,
             f64::from(start_pt.x) / scale,
             f64::from(start_pt.y) / scale,
         );
@@ -806,7 +822,7 @@ async fn start_pet_drag(
                 }
                 let mut pt = POINT { x: 0, y: 0 };
                 if unsafe { GetCursorPos(&mut pt) } != 0 {
-                    sample_shake(f64::from(pt.x) / scale, f64::from(pt.y) / scale);
+                    sample_drag(f64::from(pt.x) / scale, f64::from(pt.y) / scale);
                     let (v_left, v_top, v_w, v_h) = unsafe {
                         (
                             GetSystemMetrics(SM_XVIRTUALSCREEN),
@@ -871,7 +887,7 @@ async fn start_pet_drag(
     {
         use input_hook::macos_hook::{cursor_pos_points, left_mouse_pressed};
 
-        let Some(on_shake) = on_shake else {
+        let Some(on_drag) = on_drag else {
             return false;
         };
         let Some(win) = app.get_webview_window("main") else {
@@ -880,7 +896,7 @@ async fn start_pet_drag(
         let Some((x, y)) = cursor_pos_points() else {
             return false;
         };
-        let mut sample_shake = watch_drag_shake(Some(on_shake), x, y);
+        let mut sample_drag = watch_pet_drag(Some(on_drag), x, y);
         if win.start_dragging().is_err() {
             return false;
         }
@@ -888,7 +904,7 @@ async fn start_pet_drag(
         let _ = tauri::async_runtime::spawn_blocking(move || {
             while left_mouse_pressed() {
                 if let Some((x, y)) = cursor_pos_points() {
-                    sample_shake(x, y);
+                    sample_drag(x, y);
                 }
                 std::thread::sleep(Duration::from_millis(8));
             }
@@ -898,7 +914,7 @@ async fn start_pet_drag(
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
-        let _ = (app, on_shake);
+        let _ = (app, on_drag);
         false
     }
 }
@@ -1640,12 +1656,20 @@ fn win_wait_for_previous_pid_if_requested() {
     }
 }
 
-fn is_over_interactive_silhouette(rx: f64, ry: f64, is_108: bool) -> (bool, bool) {
+fn is_over_interactive_silhouette(rx: f64, ry: f64, is_108: bool, duo_cooperation: bool) -> (bool, bool) {
     // Cat body/head oval centered around (0.48, 0.49) for 65% or (0.51, 0.48) for 108-key
     let (cat_cx, cat_rx) = if is_108 { (0.51, 0.21) } else { (0.48, 0.25) };
     let dx_cat = (rx - cat_cx) / cat_rx;
     let dy_cat = (ry - 0.49) / 0.27;
-    let over_cat = (dx_cat * dx_cat + dy_cat * dy_cat) <= 1.0;
+    let over_cat = if duo_cooperation {
+        let dy = (ry - 0.48) / 0.24;
+        [0.32, 0.72].iter().any(|center| {
+            let dx = (rx - center) / 0.23;
+            dx * dx + dy * dy <= 1.0
+        })
+    } else {
+        (dx_cat * dx_cat + dy_cat * dy_cat) <= 1.0
+    };
 
     // Keyboard & mouse lower area
     let over_desk = if is_108 {
@@ -1806,13 +1830,14 @@ fn start_hit_test_loop(
             let rx = (cx - win_x) as f64 / w;
             let ry = (cy - win_y) as f64 / h;
             let inside = rx >= 0.0 && rx <= 1.0 && ry >= 0.0 && ry <= 1.0;
-            let (locked, always_on_top, is_108, cur_scale) = {
+            let (locked, always_on_top, is_108, cur_scale, duo_cooperation) = {
                 let s = settings.lock().unwrap();
                 (
                     s.click_through_locked,
                     s.always_on_top,
                     s.keyboard_layout == "108",
                     s.scale.clamp(0.20, 1.50),
+                    config::DUO_EDITION && s.cat_breed == config::DUO_CAT_ID && !is_win7_ulw,
                 )
             };
             let layout_str = if is_108 { "108" } else { "65" };
@@ -1931,7 +1956,7 @@ fn start_hit_test_loop(
             let inside_pet = pet_rx >= 0.0 && pet_rx <= 1.0 && pet_ry >= 0.0 && pet_ry <= 1.0;
 
             let (over_interactive, raw_over_cat) = if inside_pet {
-                is_over_interactive_silhouette(pet_rx, pet_ry, is_108)
+                is_over_interactive_silhouette(pet_rx, pet_ry, is_108, duo_cooperation)
             } else {
                 (false, false)
             };
@@ -2737,6 +2762,15 @@ mod side_menu_layout_tests {
         let menu = (266, 400);
         let (_mx, my) = compute_side_menu_pos(pet, work, menu, 10, 10);
         assert!(my + menu.1 <= pet.1, "should open cleanly above the cat");
+    }
+
+    #[test]
+    fn duo_hit_test_covers_both_pets_and_leaves_outside_space_click_through() {
+        for is_108 in [false, true] {
+            assert_eq!(super::is_over_interactive_silhouette(0.32, 0.39, is_108, true), (true, true));
+            assert_eq!(super::is_over_interactive_silhouette(0.72, 0.39, is_108, true), (true, true));
+            assert_eq!(super::is_over_interactive_silhouette(0.04, 0.08, is_108, true), (false, false));
+        }
     }
 
     #[test]

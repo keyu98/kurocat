@@ -10,7 +10,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, pawHandoffPartner, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, duoCooperationSkins, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -58,6 +58,8 @@ type InputEvent =
   | { kind: 'mouseWheel'; delta: number }
   | { kind: 'mouseMove'; x: number; y: number; nx: number; ny: number }
   | { kind: 'privacyTyping' };
+
+type PetDragFeedback = { kind: 'move'; dx: number; dy: number } | { kind: 'shake' };
 
 interface WindowCursorInfo {
   relX: number;
@@ -221,13 +223,13 @@ function syncEngine3DState(): void {
       : 'smart';
   const tailIds = Array.isArray(settings.tailKeyIds) ? settings.tailKeyIds : [...DEFAULT_TAIL_KEY_IDS];
   const collar = resolveCollarColor(activeCat?.id, settings.collarColor);
+  const duoSkins = settings.catBreed === DUO_CAT_ID && !isWin7Ulw ? duoCooperationSkins(catList) : null;
+  const animateAppearance = active3d && !privacyActive && !tailPickerOpen;
 
   engine3d.setHeadPatSwatChance(settings.headPatSwatChance);
   engine3d.showKeyBubbles = settings.showKeyBubbles;
   engine3d.setRenderStyle('3d');
-  if (activeCat) {
-    engine3d.setCatSkin(activeCat, active3d && !privacyActive && !tailPickerOpen);
-  }
+  if (!duoSkins && activeCat) engine3d.setCatSkin(activeCat, animateAppearance);
   engine3d.setCollar(collar);
   engine3d.setHeadphones(shouldWearHeadphonesNow());
   engine3d.setGameActive(gameActive);
@@ -235,14 +237,8 @@ function syncEngine3DState(): void {
   engine3d.setTailKeyConfig(tailMode, tailIds);
   engine3d.setPrivacyMode(privacyActive);
   engine3d.setTailPickerActive(tailPickerOpen);
+  if (duoSkins) engine3d.setDuoCooperation(duoSkins, animateAppearance);
   engine3d.resize();
-}
-
-function previewPawHandoff(): void {
-  if (!active3d || !engine3d) return;
-  const to = catList.find((cat) => cat.id === settings.catBreed);
-  const from = catList.find((cat) => cat.id === pawHandoffPartner(to?.id));
-  if (from && to) engine3d.playPawHandoff(from, to);
 }
 
 function show3DUnavailable(): void {
@@ -424,8 +420,6 @@ function syncMenuUI(): void {
 
   engine.showKeyBubbles = settings.showKeyBubbles;
   engine.setCatAppearance(activeCat?.id || 'black', activeCat);
-  document.getElementById('btn-preview-paw-handoff')?.classList.toggle('hidden',
-    !catList.some((cat) => cat.id === pawHandoffPartner(activeCat?.id)) || isWin7Ulw);
   engine.setHeadphones(shouldWearHeadphonesNow());
   engine.setKeyboardConfig(kbLayout, kbOrient);
   engine.setTailKeyConfig(tailMode, tailIds);
@@ -993,8 +987,6 @@ async function bootstrap(): Promise<void> {
     void openTailPicker();
   });
 
-  await listen('kuro-preview-paw-handoff', previewPawHandoff);
-
   await listen<number>('kuro-scale-preview', (ev) => {
     if (typeof ev.payload === 'number' && Number.isFinite(ev.payload)) {
       engine.setRenderScale(Math.max(0.2, Math.min(1.5, ev.payload)));
@@ -1101,12 +1093,12 @@ async function bootstrap(): Promise<void> {
 
   let lastPetHover = false;
   let petDragInProgress = false;
-  let shakeChannel: Channel<null> | undefined;
+  let dragChannel: Channel<PetDragFeedback> | undefined;
   await listen<WindowCursorInfo>('kuro-cursor', (ev) => {
     const c = ev.payload;
     altOverride = Boolean(c.altOverride);
     if (active3d && engine3d) {
-      const petting = c.overCat && !(petDragInProgress && shakeChannel);
+      const petting = c.overCat && !(petDragInProgress && dragChannel);
       engine3d.onWindowCursor(c.relX, c.relY, petting);
     }
     else engine.onWindowCursor(c.relX, c.relY, c.overCat);
@@ -1147,26 +1139,29 @@ async function bootstrap(): Promise<void> {
       }
       if (settings.clickThroughLocked && !altOverride && !e.altKey) return;
       const catId = settings.catBreed;
-      let onShake: Channel<null> | undefined;
-      if (active3d && usesSculptedModel(catId) && !tailPickerOpen && !privacyActive) {
-        onShake = new Channel(() => {
-          if (shakeChannel === onShake && active3d && settings.catBreed === catId) {
-            engine3d?.playDragDizzy();
-          }
+      const dragEngine = active3d && (catId === DUO_CAT_ID || usesSculptedModel(catId)) && !tailPickerOpen && !privacyActive ? engine3d : null;
+      let onDrag: Channel<PetDragFeedback> | undefined;
+      if (dragEngine) {
+        dragEngine.beginPetDrag();
+        onDrag = new Channel((message) => {
+          if (dragChannel !== onDrag || !active3d || settings.catBreed !== catId) return;
+          if (message.kind === 'move') dragEngine.movePetDrag(message.dx, message.dy);
+          else if (message.kind === 'shake') dragEngine.playDragDizzy();
         });
       }
-      shakeChannel = onShake;
+      dragChannel = onDrag;
       petDragInProgress = true;
       canvas.classList.add('pet-dragging');
       canvas3d.classList.add('pet-dragging');
       void invoke('set_dragging', { dragging: true });
       try {
-        const nativeHandled = await invoke<boolean>('start_pet_drag', { onShake }).catch(() => false);
+        const nativeHandled = await invoke<boolean>('start_pet_drag', { onDrag }).catch(() => false);
         if (!nativeHandled) {
           await getCurrentWindow().startDragging();
         }
       } finally {
         petDragInProgress = false;
+        dragEngine?.endPetDrag();
         canvas.classList.remove('pet-dragging');
         canvas3d.classList.remove('pet-dragging');
         engine.onMouseUp('left');
@@ -1304,10 +1299,6 @@ async function bootstrap(): Promise<void> {
         break;
       case 'open-tail-picker':
         void openTailPicker();
-        break;
-      case 'preview-paw-handoff':
-        closeContextMenu();
-        previewPawHandoff();
         break;
       case 'reset-pos':
         void invoke('reset_position');

@@ -7,7 +7,7 @@ export interface HandoffTail3D {
   update(point: (t: number, out: THREE.Vector3) => void, radius: (t: number) => number): void;
 }
 
-interface HandoffActorParts {
+export interface SculptedActorParts {
   model: LonghairModel3D;
   tail: HandoffTail3D;
   tailRest: readonly THREE.Vector3[];
@@ -20,24 +20,29 @@ const MEETING_HEIGHT = 1.06;
 const pulse = (t: number, start: number, peak: number, end: number): number =>
   smoothstep(start, peak, t) * (1 - smoothstep(peak, end, t));
 
-class HandoffActor3D {
+export class SculptedCatActor3D {
   readonly root = new THREE.Group();
-  private readonly head = new THREE.Group();
+  protected readonly head = new THREE.Group();
+  protected readonly model: LonghairModel3D;
+  protected readonly shadow: THREE.Mesh;
+  protected readonly hindPaws: THREE.Mesh[] = [];
   private readonly originals: Array<{ node: THREE.Object3D; parent: THREE.Object3D; visible: boolean }> = [];
-  private readonly shoulder = new THREE.Vector3();
-  private readonly wrist = new THREE.Vector3();
-  private readonly contact = new THREE.Vector3();
-  private readonly foreleg = new THREE.QuadraticBezierCurve3();
 
   constructor(
-    private readonly parts: HandoffActorParts,
-    private readonly side: -1 | 1,
-    private readonly headHeight: number,
+    parts: SculptedActorParts,
+    protected readonly headHeight: number,
     shadow: THREE.Mesh,
     hindPaws: readonly THREE.Mesh[],
+    tailSide = 1,
   ) {
     const { model, tail, tailRest } = parts;
-    this.root.add(this.head, shadow.clone());
+    this.model = model;
+    this.shadow = shadow.clone();
+    this.shadow.matrixAutoUpdate = true;
+    this.shadow.position.set(0, 0.003, 0.02);
+    this.shadow.rotation.set(-Math.PI / 2, 0, 0);
+    this.shadow.scale.setScalar(1);
+    this.root.add(this.head, this.shadow);
     this.move(model.body, this.root);
     this.move(model.head, this.head);
     model.ears.forEach((ear, i) => {
@@ -56,7 +61,7 @@ class HandoffActor3D {
       toe.visible = false;
     }
     for (const node of tail.objects) this.move(node, this.root);
-    const tailCurve = new THREE.CatmullRomCurve3(tailRest.map((point) => point.clone()));
+    const tailCurve = new THREE.CatmullRomCurve3(tailRest.map((point) => new THREE.Vector3(tailSide * point.x, point.y, point.z)));
     tail.update((u, out) => tailCurve.getPoint(u, out), (u) => model.shorthair
       ? 0.125 + 0.065 * Math.sin(Math.PI * u) ** 2
       : 0.106 + 0.086 * Math.sin(Math.PI * u) ** 1.45);
@@ -68,10 +73,11 @@ class HandoffActor3D {
       paw.position.set(sign * (model.shorthair ? 0.54 : 0.56), model.shorthair ? 0.10 : 0.065,
         model.shorthair ? 0.37 : 0.34);
       this.root.add(paw);
+      this.hindPaws.push(paw);
     }
   }
 
-  private move(node: THREE.Object3D, destination: THREE.Object3D): void {
+  protected move(node: THREE.Object3D, destination: THREE.Object3D): void {
     if (node.parent) this.originals.push({ node, parent: node.parent, visible: node.visible });
     destination.add(node);
     node.visible = true;
@@ -83,9 +89,21 @@ class HandoffActor3D {
       node.visible = visible;
     }
   }
+}
+
+class HandoffActor3D extends SculptedCatActor3D {
+  private readonly shoulder = new THREE.Vector3();
+  private readonly wrist = new THREE.Vector3();
+  private readonly contact = new THREE.Vector3();
+  private readonly foreleg = new THREE.QuadraticBezierCurve3();
+
+  constructor(parts: SculptedActorParts, private readonly side: -1 | 1, headHeight: number,
+    shadow: THREE.Mesh, hindPaws: readonly THREE.Mesh[]) {
+    super(parts, headHeight, shadow, hindPaws);
+  }
 
   pose(t: number, touch: number, firmness: number): void {
-    const { model } = this.parts;
+    const { model } = this;
     const side = this.side;
     const outgoing = side < 0;
     const enter = smoothstep(0.05, 0.34, t);
@@ -121,7 +139,7 @@ class HandoffActor3D {
   }
 
   private poseLeg(index: number, reach: number, recoil: number): void {
-    const { model } = this.parts;
+    const { model } = this;
     const legSide = index === 0 ? -1 : 1;
     const activeLeg = legSide === -this.side;
     this.shoulder.set(legSide * 0.34, model.shorthair ? 0.99 : 0.80, 0.35);
@@ -162,7 +180,7 @@ export class PawHandoff3D {
   private readonly touch: number;
   private readonly firmness: number;
 
-  constructor(from: HandoffActorParts, to: HandoffActorParts, headHeight: number, shadow: THREE.Mesh,
+  constructor(from: SculptedActorParts, to: SculptedActorParts, headHeight: number, shadow: THREE.Mesh,
     hindPaws: readonly THREE.Mesh[], impactTexture: THREE.Texture) {
     this.outgoing = new HandoffActor3D(from, -1, headHeight, shadow, hindPaws);
     this.incoming = new HandoffActor3D(to, 1, headHeight, shadow, hindPaws);

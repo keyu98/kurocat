@@ -175,7 +175,13 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         let submenu = Submenu::new(app, "角色外观", true)?;
         for cat in crate::cats::builtin_cats() {
             let item = MenuItem::with_id(
-                app, format!("duo-breed:{}", cat.id), cat.name, true, None::<&str>,
+                app, format!("duo-breed:{}", cat.id),
+                if cfg!(any(windows, target_os = "macos")) {
+                    cat.name.replace('&', "&&")
+                } else {
+                    cat.name
+                },
+                true, None::<&str>,
             )?;
             submenu.append(&item)?;
         }

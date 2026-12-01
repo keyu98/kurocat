@@ -1,0 +1,319 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+
+const port = 1457;
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'duo', '--host', '127.0.0.1', '--port', String(port)], {
+  stdio: ['ignore', 'pipe', 'inherit'],
+});
+let browser;
+try {
+  await new Promise((resolve, reject) => {
+    server.stdout.on('data', (data) => { if (String(data).includes('Local:')) resolve(); });
+    server.on('error', reject);
+    server.on('exit', (code) => reject(new Error(`Vite exited (${code})`)));
+    setTimeout(() => reject(new Error('Vite startup timed out')), 15000).unref();
+  });
+  browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  });
+  const page = await browser.newPage({ viewport: { width: 420, height: 440 }, deviceScaleFactor: 1 });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (line) => { if (line.type() === 'error') errors.push(line.text()); });
+  await page.addInitScript(() => {
+    let next = 0;
+    const callbacks = new Map();
+    const listeners = new Map();
+    let settings = {
+      catBreed: new URLSearchParams(location.search).get('appearance') || 'tudou',
+      scale: 1, clickThroughLocked: false, alwaysOnTop: true, showKeyBubbles: true,
+      soundEnabled: false, renderMode: '3d', keyboardLayout: '65', keyboardOrientation: 'viewer', tailKeyIds: [],
+    };
+    window.sendNative = (event, payload) => {
+      for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ payload });
+    };
+    window.updateTestSettings = (patch) => {
+      settings = { ...settings, ...patch };
+      window.sendNative('kuro-settings', settings);
+    };
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+      transformCallback(fn) { callbacks.set(++next, fn); return next; },
+      unregisterCallback(id) { callbacks.delete(id); },
+      async invoke(cmd, args) {
+        if (cmd === 'get_settings') return settings;
+        if (cmd === 'get_cats') return [];
+        if (cmd === 'get_app_version') return '5.1.0';
+        if (cmd === 'open_context_menu') throw new Error('Use the inline menu in Chromium');
+        if (cmd === 'start_pet_drag') {
+          if (args.onDrag && window.holdDrag) {
+            let index = 0;
+            window.reportDrag = (message) => callbacks.get(args.onDrag.id)?.({ index: index++, message });
+            return new Promise((resolve) => {
+              window.finishDrag = () => {
+                callbacks.get(args.onDrag.id)?.({ index, end: true });
+                window.reportDrag = undefined;
+                resolve(true);
+              };
+            });
+          }
+          return true;
+        }
+        if (cmd === 'update_settings') {
+          updateTestSettings(args.patch);
+          return settings;
+        }
+        if (cmd === 'plugin:event|listen') {
+          listeners.set(args.event, [...(listeners.get(args.event) ?? []), args.handler]);
+          return args.handler;
+        }
+        return null;
+      },
+    };
+  });
+  const canvas = page.locator('#pet-canvas-3d');
+  await page.goto(`http://127.0.0.1:${port}/?appearance=tudou-facai`);
+  await canvas.waitFor({ state: 'visible' });
+  const coldStart = await page.evaluate(async () => {
+    const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
+    let cat;
+    const resize = KuroCatEngine3D.prototype.resize;
+    KuroCatEngine3D.prototype.resize = function () { cat = this; resize.call(this); };
+    try { window.dispatchEvent(new Event('resize')); }
+    finally { KuroCatEngine3D.prototype.resize = resize; }
+    const visible = (mesh) => {
+      for (let part = mesh; part; part = part.parent) if (!part.visible) return false;
+      return true;
+    };
+    const genericParts = [...cat.tailLimb.objects, ...cat.arms.flatMap((arm) => [...arm.limb.objects, arm.paw])];
+    return { duo: cat.isDuoCooperationActive, genericPartsVisible: genericParts.filter(visible).length };
+  });
+  if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), 'kurocat-duo-cold-start.png') });
+  assert.deepEqual(coldStart, { duo: true, genericPartsVisible: 0 }, 'Restoring the pair appearance must hide the default model');
+  await page.goto(`http://127.0.0.1:${port}`);
+  await canvas.waitFor({ state: 'visible' });
+  await page.evaluate(async () => {
+    const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
+    const resize = KuroCatEngine3D.prototype.resize;
+    KuroCatEngine3D.prototype.resize = function () { window.g = this; resize.call(this); };
+    window.dispatchEvent(new Event('resize'));
+    cancelAnimationFrame(g.rafId);
+    clearTimeout(g.idleTimer);
+    g.rafId = g.idleTimer = null;
+    window.advance = (seconds) => {
+      for (let i = 0; i < Math.round(seconds * 60); i++) g.update(1 / 60);
+      g.renderer.render(g.scene, g.camera);
+    };
+    window.press = (vk, repeat = false) => sendNative('kuro-input', { kind: 'keyDown', vk, repeat });
+    window.release = (vk) => sendNative('kuro-input', { kind: 'keyUp', vk });
+    window.keyState = (id) => {
+      const key = g.desk.getKeyById(id);
+      const match = g.cooperation.cats.find((cat) => cat.paws.some((paw) => paw.stroke?.id === id));
+      const paw = match?.paws.find((entry) => entry.stroke?.id === id);
+      const error = paw ? match.root.localToWorld(paw.position.clone()).sub(g.desk.keyTopWorld(id)) : null;
+      return { side: match?.side ?? 0, down: key.down, distance: error?.length() ?? null };
+    };
+    window.aimAtCat = (side) => {
+      const cat = g.cooperation.cats[side < 0 ? 0 : 1];
+      for (let y = 0.34; y < 0.55; y += 0.015) {
+        for (let x = side < 0 ? 0.24 : 0.57; x < (side < 0 ? 0.47 : 0.80); x += 0.015) {
+          g.cursorNdc.set(x * 2 - 1, 1 - y * 2);
+          g.raycaster.setFromCamera(g.cursorNdc, g.camera);
+          const hit = cat.hit(g.raycaster);
+          if (hit && cat.headHit(hit)) {
+            sendNative('kuro-cursor', { relX: x, relY: y, insideWindow: true, overCat: true });
+            return;
+          }
+        }
+      }
+      throw new Error(`Unable to find head for ${side}`);
+    };
+  });
+  assert.equal(await page.evaluate(() => g.isDuoCooperationActive), false);
+  await canvas.click({ button: 'right' });
+  const pair = page.locator('[data-breed="tudou-facai"]');
+  assert.match(await pair.textContent(), /土豆&发财/);
+  assert.equal(await page.locator('[data-action="preview-paw-handoff"]').count(), 0);
+  await pair.click();
+  assert.match(await pair.getAttribute('class'), /\bactive\b/);
+  assert.equal(await page.evaluate(() => g.isDuoCooperationActive && !g.catRoot.visible), true);
+  assert.equal(await page.evaluate(() => { advance(0.85); return g.cooperation.isTransitioning && g.cooperation.flash.visible; }), true);
+  await page.evaluate(() => advance(0.8));
+  assert.equal(await page.evaluate(() => g.cooperation.isTransitioning), false);
+
+  for (const [layout, keyboardOrientation, modifierSide, vk, partnerKey] of [
+    ['65', 'viewer', -1, 0x50, 'p'],
+    ['108', 'cat', 1, 0x69, 'np_9'],
+  ]) {
+    await page.setViewportSize({ width: layout === '108' ? 540 : 420, height: 440 });
+    await page.evaluate(({ layout, keyboardOrientation, vk }) => {
+      updateTestSettings({ keyboardLayout: layout, keyboardOrientation });
+      advance(0.2);
+      press(0xa0);
+      advance(0.17);
+      press(vk);
+      press(vk, true);
+      advance(0.35);
+    }, { layout, keyboardOrientation, vk });
+    const [modifier, partner, held] = await page.evaluate((id) => [keyState('lshift'), keyState(id), g.cooperation.held.size], partnerKey);
+    assert.equal(held, 2, 'Repeated events do not claim more paws');
+    assert.equal(modifier.side, modifierSide);
+    assert.equal(partner.side, -modifierSide);
+    assert.ok(modifier.down && modifier.distance < 0.08 && partner.down && partner.distance < 0.08, 'Both paws reach the shared keyboard');
+    if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), `kurocat-duo-cooperation-${layout}.png`) });
+    await page.evaluate((vk) => { release(vk); advance(0.4); press(0x20); advance(0.13); }, vk);
+    assert.deepEqual(await page.evaluate((id) => [keyState('lshift').down, keyState(id).down, keyState('space').side], partnerKey), [true, false, -modifierSide]);
+    await page.evaluate(() => { release(0x20); release(0xa0); advance(0.4); });
+    assert.equal(await page.evaluate(() => g.cooperation.held.size === 0 && !keyState('lshift').down && !keyState('space').down), true);
+  }
+
+  await page.evaluate(() => {
+    press(0xa0);
+    sendNative('kuro-privacy', true);
+    press(0x50);
+    advance(0.3);
+  });
+  assert.equal(await page.evaluate(() => g.cooperation.held.size === 0 && !keyState('lshift').down && !keyState('p').down &&
+    g.cooperation.cats.every((cat) => cat.model.eyes.every((eye) => eye.uniforms.uOpen.value === 0)) && g.popups.length === 0), true);
+  await page.evaluate(() => {
+    sendNative('kuro-privacy', false);
+    press(0x50);
+    release(0x50);
+    advance(0.10);
+  });
+  assert.equal(await page.evaluate(() => keyState('p').down && keyState('p').distance < 0.08), true, 'A quick tap still reaches a key');
+  await page.evaluate(() => { advance(0.35); });
+  assert.equal(await page.evaluate(() => keyState('p').side === 0 && !keyState('p').down), true);
+  await page.evaluate(() => { press(0xa0); press(0x10); release(0xa0); advance(0.3); });
+  assert.equal(await page.evaluate(() => keyState('lshift').down && g.cooperation.held.size === 1), true);
+  await page.evaluate(() => { release(0x10); advance(0.35); });
+  assert.equal(await page.evaluate(() => keyState('lshift').side === 0 && !keyState('lshift').down), true);
+  await page.setViewportSize({ width: 420, height: 440 });
+  await page.evaluate(() => {
+    updateTestSettings({ keyboardLayout: '65', keyboardOrientation: 'viewer', collarColor: 'red', headphoneMode: 'on' });
+    advance(0.15);
+    aimAtCat(-1);
+    advance(0.18);
+  });
+  assert.equal(await page.evaluate(() => g.cooperation.cats[0].isPetting(g.elapsed) &&
+    g.cooperation.cats[0].model.eyes[0].uniforms.uOpen.value < 0.22 && !g.cooperation.swat.isActive(g.elapsed * 1000)), true);
+  await page.evaluate(() => { aimAtCat(1); advance(0.25); });
+  assert.equal(await page.evaluate(() => g.cooperation.cats[1].model.swatPaw.root.visible && g.cooperation.swat.isWindingUp(g.elapsed * 1000)), true);
+  await page.evaluate(() => advance(0.93));
+  assert.equal(await page.evaluate(() => g.clawScratches.sprite.visible), true);
+  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.headset.visible && cat.collar.visible)), true);
+  await page.evaluate(() => { updateTestSettings({ collarColor: 'none', headphoneMode: 'off' }); window.holdDrag = true; });
+  await canvas.hover({ position: { x: 218, y: 215 } });
+  await page.mouse.down();
+  await page.waitForFunction(() => typeof window.reportDrag === 'function');
+  assert.equal(await page.evaluate(() => { advance(0.12); return g.cooperation.cats.every((cat) => cat.root.position.y === 0); }), true);
+  await page.evaluate(() => { reportDrag({ kind: 'move', dx: 35, dy: -6 }); advance(0.15); });
+  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.position.y > 0.23 && cat.root.rotation.z < -0.055)), true);
+  await page.evaluate(() => { reportDrag({ kind: 'move', dx: -40, dy: 7 }); advance(0.15); });
+  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.rotation.z > 0.04)), true);
+  await page.evaluate(() => { reportDrag({ kind: 'shake' }); advance(0.34); });
+  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.stars.every((star) => star.visible) &&
+    cat.model.eyes.every((eye) => eye.uniforms.uDizzy.value > 0.95))), true);
+  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.scale.y / cat.root.scale.x > 1.26 &&
+    cat.paws.every((paw) => paw.position.y < -0.035) &&
+    cat.arm.v1.distanceTo(cat.arm.v0.clone().lerp(cat.arm.v2, 0.48)) < 0.025 &&
+    [...cat.pads, ...cat.hindPaws].every((paw) => paw.position.clone().set(0, 0, 1).applyQuaternion(paw.quaternion).y < -0.85))),
+  true, 'Both lifted cats straighten their legs and point their toes down');
+  if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), 'kurocat-duo-appearance-dizzy.png') });
+  await page.mouse.up();
+  await page.evaluate(() => finishDrag());
+  await page.locator('.pet-dragging').waitFor({ state: 'detached' });
+  await page.evaluate(() => advance(0.65));
+  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => Math.abs(cat.root.position.y) < 0.008 &&
+    Math.abs(cat.root.rotation.z) < 0.008 && Math.abs(cat.root.scale.y - cat.root.scale.x) < 0.003 &&
+    [...cat.pads, ...cat.hindPaws].every((paw) => Math.abs(paw.rotation.x) < 0.008))), true);
+  await page.evaluate(() => { advance(2.4); g.elapsed += 20; advance(1.1); });
+  assert.deepEqual(await page.evaluate(() => g.cooperation.cats.map((cat) => cat.isAsleep && cat.zzz.visible)), [true, false]);
+  await page.evaluate(() => { g.elapsed += 8; advance(1.1); });
+  assert.equal(await page.evaluate(() => g.cooperation.isAsleep && g.cooperation.cats.every((cat) => cat.zzz.visible &&
+    cat.stars.every((star) => !star.visible) && cat.model.eyes.every((eye) => eye.uniforms.uOpen.value === 0))), true);
+  if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), 'kurocat-duo-appearance-sleep.png') });
+  await page.evaluate(() => { press(0x41); advance(0.28); });
+  assert.deepEqual(await page.evaluate(() => g.cooperation.cats.map((cat) => cat.isAsleep)), [false, true]);
+  await page.evaluate(() => {
+    release(0x41);
+    updateTestSettings({ tailKeyMode: 'custom', tailKeyIds: ['enter'] });
+    press(0x0d);
+    advance(0.14);
+  });
+  assert.equal(await page.evaluate(() => g.cooperation.cats.some((cat) => cat.tailStroke?.id === 'enter') && g.desk.getKeyById('enter').down), true);
+  await page.evaluate(() => { release(0x0d); advance(0.35); });
+  await canvas.click({ button: 'right' });
+  await page.locator('[data-breed="orange-white-longhair"]').click();
+  assert.equal(await page.evaluate(() => { advance(0.58); return g.cooperation.isTransitioning && g.cooperation.flash.visible; }), true);
+  await page.evaluate(() => advance(0.95));
+  assert.equal(await page.evaluate(() => !g.isDuoCooperationActive && g.currentSkin.id === 'orange-white-longhair' && g.catRoot.visible), true);
+  for (const id of ['orange-white-longhair', 'tudou']) {
+    await page.evaluate((id) => { if (g.currentSkin.id !== id) updateTestSettings({ catBreed: id }); advance(1.7); }, id);
+    const restingHeadScale = await page.evaluate(() => g.headMount.getWorldScale(g.tmpV1.clone()).y);
+    await canvas.hover({ position: { x: 215, y: 205 } });
+    await page.mouse.down();
+    await page.waitForFunction(() => typeof window.reportDrag === 'function');
+    await page.evaluate(() => { reportDrag({ kind: 'move', dx: 42, dy: 4 }); advance(0.18); });
+    assert.equal(await page.evaluate(() => g.catRoot.position.y > 0.23 && g.catRoot.rotation.z < -0.04 &&
+      g.catShadow.getWorldPosition(g.tmpV1.clone()).y < 0.02 && g.paws.L.pos.y > 0.16), true);
+    await page.evaluate(() => { reportDrag({ kind: 'shake' }); advance(0.26); });
+    assert.equal(await page.evaluate(() => g.dizzyStars.every((star) => star.visible)), true);
+    if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), `kurocat-pickup-${id}.png`) });
+    const shape = await page.evaluate(() => ({
+      torsoRatio: g.catRoot.scale.y / g.catRoot.scale.x,
+      headScale: g.headMount.getWorldScale(g.tmpV1.clone()).y,
+      paws: [g.paws.L, g.paws.R].map((paw) => g.catRoot.worldToLocal(paw.pos.clone()).y),
+      armBend: g.arms.map(({ shoulder, hand, c1, c2 }) => Math.max(
+        c1.distanceTo(shoulder.clone().lerp(hand, 0.36)), c2.distanceTo(shoulder.clone().lerp(hand, 0.72)),
+      )),
+      toeDirection: [...g.hindPaws, ...(g.longhairModel.shorthair ? g.longhairModel.toeCaps : g.carriedFrontFeet)].map((foot) =>
+        foot.position.clone().set(0, 0, 1).applyQuaternion(foot.quaternion).y),
+    }));
+    assert.ok(shape.torsoRatio > 1.26 && Math.abs(shape.headScale - restingHeadScale) < 0.015 &&
+      shape.paws.every((height) => height < -0.025) && shape.armBend.every((bend) => bend < 0.025) &&
+      shape.toeDirection.every((y) => y < -0.85),
+    `The ${id} torso lengthens and legs straighten while the head keeps its proportions: ${JSON.stringify(shape)}`);
+    assert.equal(await page.evaluate(() => {
+      g.renderer.render(g.scene, g.camera);
+      const gl = g.renderer.getContext();
+      const row = new Uint8Array(gl.drawingBufferWidth * 4);
+      for (const y of [0, gl.drawingBufferHeight - 1]) {
+        gl.readPixels(0, y, gl.drawingBufferWidth, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
+        if (row.some((channel, i) => i % 4 === 3 && channel > 10)) return false;
+      }
+      return true;
+    }), true, 'The carried cat, dizzy stars and keyboard fit inside the window');
+    await page.mouse.up();
+    await page.evaluate(() => finishDrag());
+    await page.locator('.pet-dragging').waitFor({ state: 'detached' });
+    await page.evaluate(() => advance(0.65));
+    assert.equal(await page.evaluate(() => Math.abs(g.catRoot.position.y) < 0.008 && Math.abs(g.catRoot.rotation.z) < 0.008 &&
+      Math.abs(g.catRoot.scale.y - g.catRoot.scale.x) < 0.003 && g.carriedFrontFeet.every((foot) => !foot.visible) &&
+      [...g.hindPaws, ...g.longhairModel.toeCaps].every((foot) => Math.abs(foot.rotation.x) < 0.008)), true);
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou-facai' }); advance(0.15); });
+  assert.equal(await page.evaluate(() => g.isDuoCooperationActive && !g.cooperation.isTransitioning), true);
+  await canvas.hover({ position: { x: 218, y: 215 } });
+  await page.mouse.down();
+  await page.waitForFunction(() => typeof window.reportDrag === 'function');
+  await page.evaluate(() => { reportDrag({ kind: 'move', dx: 42, dy: 4 }); reportDrag({ kind: 'shake' }); advance(0.28); });
+  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.position.y > 0.20 &&
+    Math.abs(cat.root.rotation.z) < 0.001 && cat.model.eyes[0].uniforms.uDizzyPhase.value === 0)), true);
+  await page.mouse.up();
+  await page.evaluate(() => finishDrag());
+  await page.goto(`http://127.0.0.1:${port}/menu.html`);
+  await page.locator('[data-breed="tudou-facai"]').click();
+  assert.match(await page.locator('[data-breed="tudou-facai"]').getAttribute('class'), /\bactive\b/);
+  assert.equal(await page.locator('[data-action="preview-paw-handoff"]').count(), 0);
+  assert.deepEqual(errors, []);
+  console.log('Pair appearance, automatic handoffs, co-op keys, pickup and landing in all appearances, shake, dozing, personality, accessories and privacy passed');
+} finally {
+  await browser?.close();
+  server.kill();
+}

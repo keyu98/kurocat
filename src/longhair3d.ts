@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CatSkinConfig } from './catSkins';
 import { clamp, mergeStaticGeometries, smoothstep, TaperTube3D } from './keyboard3d';
+import { preserveCarriedHeadSize } from './petPickup3d';
 import { alignTudouMuzzle, attachTudouReference } from './tudouReference3d';
 
 const HEAD_Y = 0.125;
@@ -1096,10 +1097,12 @@ export class LonghairModel3D {
     headMount: THREE.Group,
     bend: { x: number; z: number; squash: number; bellySwell: number },
     sleep: number,
+    pickupRelax = 0,
   ): void {
     headMount.position.y -= this.shorthair ? TUDOU_HEAD_DROP : HEAD_DROP;
     headMount.position.z += (this.shorthair ? TUDOU_HEAD_FORWARD : HEAD_FORWARD) + sleep * 0.024;
     headMount.scale.copy(this.shorthair ? TUDOU_HEAD_SCALE : HEAD_SCALE);
+    preserveCarriedHeadSize(headMount, pickupRelax);
     headMount.updateMatrix();
 
     const torso = this.coat.uniforms.uTorsoPose.value as THREE.Matrix4;

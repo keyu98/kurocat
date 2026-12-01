@@ -167,7 +167,9 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
         return vec![facai];
     }
     if crate::config::DUO_EDITION {
-        return vec![tudou(), facai];
+        let pair = serde_json::from_str(include_str!("../../src/assets/tudou-facai/skin.json"))
+            .expect("valid built-in Tudou and Facai appearance");
+        return vec![tudou(), facai, pair];
     }
     vec![
         CatSkinConfig {
@@ -490,7 +492,7 @@ mod builtin_tests {
         }
         if crate::config::DUO_EDITION && !crate::config::SINGLE_CAT {
             let ids: Vec<_> = cats.iter().map(|cat| cat.id.as_str()).collect();
-            assert_eq!(ids, ["tudou", "orange-white-longhair"]);
+            assert_eq!(ids, ["tudou", "orange-white-longhair", crate::config::DUO_CAT_ID]);
             assert_eq!(ids[0], crate::config::default_cat_breed());
         }
         if !crate::config::SINGLE_CAT || crate::config::TUDOU_ONLY {

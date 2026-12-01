@@ -5,7 +5,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, requires3D, resolveCatRenderMode, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, duoCooperationSkins, requires3D, resolveCatRenderMode, type CatSkinConfig } from './catSkins';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import { isCollarColor, resolveCollarColor, type CollarColorId } from './catCollar';
 import type { KuroCatEngine3D } from './catEngine3d';
@@ -136,16 +136,19 @@ function syncObs3D(
   }
 
   if (engine3d) {
+    const duoSkins = activeCat?.id === DUO_CAT_ID ? duoCooperationSkins(catList) : null;
+    const animateAppearance = active3d && !privacyActive && !overrideBreed;
     engine3d.setHeadPatSwatChance(currentSettings.headPatSwatChance);
     engine3d.showKeyBubbles = showBubbles;
     engine3d.setRenderStyle('3d');
-    if (activeCat) engine3d.setCatSkin(activeCat, active3d && !privacyActive && !overrideBreed);
+    if (!duoSkins && activeCat) engine3d.setCatSkin(activeCat, animateAppearance);
     engine3d.setCollar(collar);
     engine3d.setHeadphones(computeObsHeadphonesOn(activeCat));
     engine3d.setKeyboardConfig(layout, orient);
     engine3d.setTailKeyConfig(tailMode, tailIds);
     engine3d.setRenderScale(overrideScale ?? 1.0);
     engine3d.setPrivacyMode(privacyActive);
+    if (duoSkins) engine3d.setDuoCooperation(duoSkins, animateAppearance);
     if (!active3d) {
       engine.stop();
       canvas.classList.add('hidden');

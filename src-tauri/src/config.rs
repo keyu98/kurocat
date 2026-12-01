@@ -7,6 +7,7 @@ const FACAI_ONLY: bool = cfg!(feature = "facai-only");
 pub(crate) const TUDOU_ONLY: bool = cfg!(feature = "tudou-only");
 pub(crate) const SINGLE_CAT: bool = FACAI_ONLY || TUDOU_ONLY;
 pub(crate) const DUO_EDITION: bool = cfg!(feature = "duo");
+pub(crate) const DUO_CAT_ID: &str = "tudou-facai";
 pub(crate) const PET_EDITION: bool = SINGLE_CAT || DUO_EDITION;
 pub(crate) const APP_NAME: &str = if TUDOU_ONLY {
     "土豆"
@@ -240,6 +241,17 @@ pub struct AppSettings {
     pub headphone_mode: String,
     #[serde(default = "default_head_pat_swat_chance")]
     pub head_pat_swat_chance: f64,
+    #[serde(default, rename = "duoCooperation", skip_serializing)]
+    legacy_duo_cooperation: bool,
+}
+
+impl AppSettings {
+    pub(crate) fn migrate_duo_appearance(&mut self) {
+        if DUO_EDITION && self.legacy_duo_cooperation {
+            self.cat_breed = DUO_CAT_ID.to_string();
+        }
+        self.legacy_duo_cooperation = false;
+    }
 }
 
 impl Default for AppSettings {
@@ -272,6 +284,7 @@ impl Default for AppSettings {
             collar_color: default_collar_color(),
             headphone_mode: default_headphone_mode(),
             head_pat_swat_chance: default_head_pat_swat_chance(),
+            legacy_duo_cooperation: false,
         }
     }
 }
@@ -310,6 +323,7 @@ pub fn load_settings() -> AppSettings {
     let path = config_path();
     if let Ok(content) = fs::read_to_string(&path) {
         if let Ok(mut parsed) = serde_json::from_str::<AppSettings>(&content) {
+            parsed.migrate_duo_appearance();
             if SINGLE_CAT {
                 parsed.cat_breed = default_cat_breed();
             } else if DUO_EDITION {
@@ -594,6 +608,17 @@ mod tests {
         assert_eq!(normalize_cat_render_mode("2d", "tudou"), "3d");
         assert_eq!(normalize_cat_render_mode("3d", "tudou"), "3d");
         assert_eq!(normalize_cat_render_mode("2d", "black"), if PET_EDITION { "3d" } else { "2d" });
+    }
+
+    #[test]
+    fn legacy_cooperation_toggle_migrates_to_the_pair_appearance() {
+        let mut legacy = serde_json::to_value(AppSettings::default()).unwrap();
+        legacy["duoCooperation"] = serde_json::json!(true);
+        let mut settings: AppSettings = serde_json::from_value(legacy).unwrap();
+        settings.migrate_duo_appearance();
+        let expected = if DUO_EDITION { DUO_CAT_ID.to_string() } else { default_cat_breed() };
+        assert_eq!(settings.cat_breed, expected);
+        assert!(serde_json::to_value(settings).unwrap().get("duoCooperation").is_none());
     }
 
     #[test]

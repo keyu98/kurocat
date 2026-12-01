@@ -767,10 +767,6 @@ try {
           window.testEvents[args.event] = callbacks.get(args.handler);
           return id++;
         }
-        if (cmd === "plugin:event|emit_to") {
-          window.testEmittedEvent = args;
-          return null;
-        }
         if (cmd === "is_win7_ulw_mode" || cmd === "get_game_active")
           return false;
         if (cmd === "update_settings") {
@@ -807,9 +803,7 @@ try {
     await ui.locator('[data-collar="brown"]').click();
     await ui.waitForFunction(() => window.testSettings.collarColor === "brown");
     assert.equal(await ui.locator('[data-collar="brown"].active').count(), 1);
-    await ui.getByRole('button', { name: /播放碰爪交班/ }).click();
-    await ui.waitForFunction(() => window.testEmittedEvent?.event === 'kuro-preview-paw-handoff');
-    assert.equal(await ui.evaluate(() => window.testSettings.catBreed), 'tudou');
+    assert.equal(await ui.getByRole('button', { name: /播放碰爪交班/ }).count(), 0);
   }
   await ui.evaluate(() =>
     document.querySelector('[data-rendermode="2d"]').click(),
@@ -823,7 +817,7 @@ try {
   assert.equal(await ui.locator("#pet-canvas").isVisible(), false);
   assert.equal(await ui.locator("#render-error").isVisible(), false);
   if (tudou) {
-    await ui.waitForFunction(() => typeof window.testEvents['kuro-preview-paw-handoff'] === 'function');
+    await ui.waitForFunction(() => typeof window.testEvents['kuro-settings'] === 'function');
     const handoffs = await ui.evaluate(async () => {
       const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
       const handoffs = [];
@@ -833,14 +827,14 @@ try {
         handoffs.push([from.id, to.id, Boolean(this.pawHandoff)]);
       };
       try {
-        window.testEvents['kuro-preview-paw-handoff']({ payload: null });
         window.testEvents['kuro-settings']({ payload: { ...window.testSettings, catBreed: 'orange-white-longhair' } });
+        window.testEvents['kuro-settings']({ payload: { ...window.testSettings, catBreed: 'tudou' } });
         return handoffs;
       } finally {
         KuroCatEngine3D.prototype.playPawHandoff = original;
       }
     });
-    assert.deepEqual(handoffs, [['orange-white-longhair', 'tudou', true], ['tudou', 'orange-white-longhair', true]]);
+    assert.deepEqual(handoffs, [['tudou', 'orange-white-longhair', true], ['orange-white-longhair', 'tudou', true]]);
   }
   await ui.waitForFunction(
     () => typeof window.testEvents["kuro-open-tail-picker"] === "function",
