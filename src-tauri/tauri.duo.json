@@ -2,6 +2,7 @@
   "productName": "土豆和发财",
   "mainBinaryName": "TudouFacai",
   "identifier": "com.kurocat.duo",
+  "version": "../package.json",
   "build": {
     "beforeBuildCommand": "npm run build:duo",
     "frontendDist": "../dist-duo"

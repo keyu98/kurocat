@@ -185,6 +185,10 @@ class TypingCat3D extends SculptedCatActor3D {
     return hit.object !== this.model.body && this.root.worldToLocal(this.target.copy(hit.point)).y >= 1.12;
   }
 
+  projectHead(camera: THREE.Camera) {
+    return this.model.projectHead(camera);
+  }
+
   contactPoint(out: THREE.Vector3): THREE.Vector3 {
     return this.model.swatPaw.contactPoint(out);
   }
@@ -390,6 +394,10 @@ export class DuoCooperation3D {
   private transition: AppearanceTransition | null = null;
   private readonly impact = new THREE.Vector3();
   private impactSide: Side | null = null;
+
+  projectHeads(camera: THREE.Camera) {
+    return this.cats.map((cat) => cat.projectHead(camera));
+  }
 
   constructor(private readonly desk: KeyboardAndMouse3D, tudou: SculptedActorParts, facai: SculptedActorParts,
     headHeight: number, shadow: THREE.Mesh, hindPaws: readonly THREE.Mesh[], visuals: DuoVisuals, now: number) {

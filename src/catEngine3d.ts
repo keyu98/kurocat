@@ -566,6 +566,7 @@ function createHeadsetMaterial(
  * (NO KeyCat white sticker rim, NO bobblehead neck seam, NO tall KeyCat ears, NO wired mouse).
  */
 export class KuroCatEngine3D {
+  private edgePeek: ((heads: import('./screenEdgePeek').HeadBounds[]) => void) | null = null;
   private readonly headPatSwat = new HeadPatSwat();
   private readonly pickup = new PetPickup3D();
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -636,6 +637,18 @@ export class KuroCatEngine3D {
   public endPetDrag(): void {
     this.pickup.end();
     if (this.pickup.moving) this.wakeRendering();
+  }
+
+  public setEdgePeek(peek: KuroCatEngine3D['edgePeek']): void {
+    this.edgePeek = peek;
+    if (peek) {
+      this.finishPawHandoff();
+      this.settleDuoTransition();
+      this.cancelHeadPatSwat();
+      this.clearDragDizzy();
+      this.clearKeyPopups();
+    }
+    this.wakeRendering();
   }
 
   private clearDragDizzy(): void {
@@ -1752,6 +1765,12 @@ export class KuroCatEngine3D {
     this.lastFrameMs = nowMs;
     this.update(Math.min(0.05, frameSeconds), frameSeconds);
     this.renderer.render(this.scene, this.camera);
+    // Copy the current WebGL frame before the browser clears its drawing buffer.
+    if (this.edgePeek) {
+      const heads = this.cooperation?.projectHeads(this.camera)
+        ?? (this.longhairModel ? [this.longhairModel.projectHead(this.camera)] : []);
+      this.edgePeek(heads);
+    }
 
     if (this.rafId !== frameId) return;
 
@@ -2471,6 +2490,7 @@ export class KuroCatEngine3D {
   }
 
   private spawnKeyPopup(keyId: string, label: string, side: -1 | 1): void {
+    if (this.edgePeek) return;
     const clean = label.length > 6 ? label.slice(0, 6) : label;
     const { tex, aspect } = getPopupTexture(clean);
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });

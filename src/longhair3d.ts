@@ -3,6 +3,7 @@ import type { CatSkinConfig } from './catSkins';
 import { clamp, mergeStaticGeometries, smoothstep, TaperTube3D } from './keyboard3d';
 import { preserveCarriedHeadSize } from './petPickup3d';
 import { alignTudouMuzzle, attachTudouReference } from './tudouReference3d';
+import type { HeadBounds } from './screenEdgePeek';
 
 const HEAD_Y = 0.125;
 const HEAD_Z = 0.055;
@@ -836,6 +837,7 @@ function createCollarBuckle(): THREE.Group {
 }
 
 export class LonghairModel3D {
+  private readonly peekVertex = new THREE.Vector3();
   public readonly body: THREE.Mesh;
   public readonly head = new THREE.Group();
   public readonly ears: THREE.Group[] = [];
@@ -1091,6 +1093,28 @@ export class LonghairModel3D {
         buckle.quaternion.setFromRotationMatrix(buckleBasis.makeBasis(across, upward, outward));
       },
     };
+  }
+
+  public projectHead(camera: THREE.Camera): HeadBounds {
+    let left = Infinity;
+    let right = -Infinity;
+    let top = Infinity;
+    let bottom = -Infinity;
+    for (const [index, mesh] of this.hitMeshes.entries()) {
+      mesh.updateWorldMatrix(true, false);
+      const points = mesh.geometry.attributes.position;
+      for (let i = 0; i < points.count; i++) {
+        const p = this.peekVertex.fromBufferAttribute(points, i).applyMatrix4(mesh.matrixWorld).project(camera);
+        const x = (p.x + 1) / 2;
+        const y = (1 - p.y) / 2;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        // The face proxy defines the chin. Ear geometry only expands the upper silhouette.
+        if (index === 0) bottom = Math.max(bottom, y);
+      }
+    }
+    return [left, top, right, bottom];
   }
 
   public deform(

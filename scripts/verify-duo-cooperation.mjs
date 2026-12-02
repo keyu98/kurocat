@@ -36,10 +36,17 @@ try {
     window.sendNative = (event, payload) => {
       for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ payload });
     };
+    window.hasNativeListener = (event) => listeners.has(event);
     window.updateTestSettings = (patch) => {
       settings = { ...settings, ...patch };
       window.sendNative('kuro-settings', settings);
     };
+    window.testUpdate = {
+      currentVersion: '5.1.0', latestVersion: '5.1.2', hasUpdate: true,
+      releaseUrl: 'https://github.com/keyu98/kurocat/releases/tag/v5.1.2-duo',
+      downloadUrl: 'https://github.com/keyu98/kurocat/releases/download/v5.1.2-duo/TudouFacai-Windows-x64-v5.1.2.exe',
+    };
+    window.installCalls = [];
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
       transformCallback(fn) { callbacks.set(++next, fn); return next; },
@@ -48,8 +55,16 @@ try {
         if (cmd === 'get_settings') return settings;
         if (cmd === 'get_cats') return [];
         if (cmd === 'get_app_version') return '5.1.0';
+        if (cmd === 'check_for_update') return window.testUpdate;
+        if (cmd === 'install_update') {
+          window.installCalls.push(args);
+          window.sendNative('kuro-update-status', { stage: 'downloading', message: '正在下载', info: window.testUpdate });
+          return null;
+        }
         if (cmd === 'open_context_menu') throw new Error('Use the inline menu in Chromium');
+        if (cmd === 'set_edge_peek_bounds') window.peekBounds = args.bounds;
         if (cmd === 'start_pet_drag') {
+          window.lastDragArgs = args;
           if (args.onDrag && window.holdDrag) {
             let index = 0;
             window.reportDrag = (message) => callbacks.get(args.onDrag.id)?.({ index: index++, message });
@@ -78,6 +93,63 @@ try {
   const canvas = page.locator('#pet-canvas-3d');
   await page.goto(`http://127.0.0.1:${port}/?appearance=tudou-facai`);
   await canvas.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => hasNativeListener('kuro-edge-peek'));
+  for (const [edge, axis, boundary] of [
+    ['left', 0, 0], ['top', 1, 0], ['right', 2, 1], ['bottom', 3, 1],
+  ]) {
+    await page.evaluate((edge) => { window.peekBounds = []; sendNative('kuro-edge-peek', edge); }, edge);
+    await page.locator(`#pet-canvas-3d[data-edge-peek="${edge}"]`).waitFor();
+    await page.waitForFunction(() => peekBounds.length === 2);
+    const side = edge === 'left' || edge === 'right';
+    const frame = await page.evaluate(({ side, boundary }) => {
+      const canvas = document.querySelector('#edge-peek-canvas');
+      const { width, height } = canvas;
+      const ctx = canvas.getContext('2d');
+      const pixels = ctx.getImageData(0, 0, width, height).data;
+      const pawElements = document.querySelectorAll('#edge-peek-paws > div:not([hidden]) > span');
+      return {
+        bounds: peekBounds,
+        silhouettes: peekBounds.map(([left, top, right, bottom]) => {
+          let opaque = 0;
+          let atEdge = 0;
+          for (let y = Math.floor(top * height); y < Math.ceil(bottom * height); y++) {
+            for (let x = Math.floor(left * width); x < Math.ceil(right * width); x++) {
+              if (pixels[(y * width + x) * 4 + 3] < 220) continue;
+              opaque++;
+              const depth = side ? (boundary ? width - x : x) : (boundary ? height - y : y);
+              if (depth <= 3) atEdge++;
+            }
+          }
+          return { opaque, atEdge };
+        }),
+        paws: [...pawElements].map((paw) => {
+          const { left, top, right, bottom } = paw.getBoundingClientRect();
+          return [left, top, right - innerWidth, bottom - innerHeight];
+        }),
+      };
+    }, { side, boundary });
+    assert.ok(frame.bounds.every((bounds) => Math.abs(bounds[axis] - boundary) < 0.01), JSON.stringify(frame));
+    const along = side ? 1 : 0;
+    assert.ok(frame.bounds[0][along + 2] < frame.bounds[1][along], JSON.stringify(frame));
+    assert.ok(frame.silhouettes.every(({ opaque, atEdge }) => opaque > 1200 && atEdge > 80), JSON.stringify(frame));
+    assert.equal(frame.paws.length, 4);
+    assert.ok(frame.paws.every((paw) => Math.abs(paw[axis]) < 5), JSON.stringify(frame.paws));
+    if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), `kurocat-duo-edge-${edge}.png`) });
+  }
+  await page.evaluate(() => sendNative('kuro-edge-peek', null));
+  await page.locator('#pet-canvas-3d:not([data-edge-peek])').waitFor();
+  await page.locator('#edge-peek-paws').waitFor({ state: 'hidden' });
+  await page.evaluate(() => sendNative('kuro-edge-peek', 'bottom'));
+  await page.locator('#pet-canvas-3d[data-edge-peek="bottom"]').waitFor();
+  for (const x of [126, 294]) {
+    await canvas.click({ position: { x, y: 412 } });
+    await page.waitForFunction((x) => {
+      const point = lastDragArgs?.normalGrab;
+      return point && point[1] < 230 && (x < 210 ? point[0] < 195 : point[0] > 245);
+    }, x);
+  }
+  await page.evaluate(() => sendNative('kuro-edge-peek', null));
+  await page.locator('#pet-canvas-3d:not([data-edge-peek])').waitFor();
   const coldStart = await page.evaluate(async () => {
     const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
     let cat;
@@ -96,6 +168,12 @@ try {
   assert.deepEqual(coldStart, { duo: true, genericPartsVisible: 0 }, 'Restoring the pair appearance must hide the default model');
   await page.goto(`http://127.0.0.1:${port}`);
   await canvas.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => hasNativeListener('kuro-edge-peek'));
+  await page.evaluate(() => sendNative('kuro-edge-peek', 'right'));
+  await page.waitForFunction(() => window.peekBounds?.length === 1);
+  assert.equal(await page.locator('#edge-peek-paws > div:not([hidden]) > span').count(), 2);
+  await page.evaluate(() => sendNative('kuro-edge-peek', null));
+  await page.locator('#edge-peek-canvas').waitFor({ state: 'hidden' });
   await page.evaluate(async () => {
     const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
     const resize = KuroCatEngine3D.prototype.resize;
@@ -307,12 +385,24 @@ try {
     Math.abs(cat.root.rotation.z) < 0.001 && cat.model.eyes[0].uniforms.uDizzyPhase.value === 0)), true);
   await page.mouse.up();
   await page.evaluate(() => finishDrag());
+  await page.evaluate(() => sendNative('kuro-update-status', { stage: 'available', info: testUpdate }));
+  await page.locator('#btn-toast-install').click();
+  assert.deepEqual(await page.evaluate(() => installCalls), [{ version: '5.1.2' }]);
+  await page.evaluate(() => sendNative('kuro-update-status', { stage: 'install_error', message: 'SHA-256 校验失败', info: testUpdate }));
+  assert.match(await page.locator('#update-toast-text').textContent(), /SHA-256 校验失败/);
+  await page.locator('#btn-toast-install').click();
+  assert.equal(await page.evaluate(() => installCalls.length), 2);
+
   await page.goto(`http://127.0.0.1:${port}/menu.html`);
+  await page.locator('#btn-check-update').click();
+  assert.match(await page.locator('#update-hint').textContent(), /更新 v5\.1\.2/);
+  await page.locator('#btn-check-update').click();
+  assert.deepEqual(await page.evaluate(() => installCalls), [{ version: '5.1.2' }]);
   await page.locator('[data-breed="tudou-facai"]').click();
   assert.match(await page.locator('[data-breed="tudou-facai"]').getAttribute('class'), /\bactive\b/);
   assert.equal(await page.locator('[data-action="preview-paw-handoff"]').count(), 0);
   assert.deepEqual(errors, []);
-  console.log('Pair appearance, automatic handoffs, co-op keys, pickup and landing in all appearances, shake, dozing, personality, accessories and privacy passed');
+  console.log('Pair appearance, automatic handoffs, co-op keys, pickup and landing, screen-edge peeking, shake, dozing, personality, accessories, privacy and update actions passed');
 } finally {
   await browser?.close();
   server.kill();

@@ -176,6 +176,14 @@ npm run tauri:build    # 编译 Release 可执行文件与安装包
 
 图标从两只猫的实际 3D 画面生成，参考视角与原始提示词见[图标记录](docs/skins/duo-icon.md)。
 
+把桌宠拖到显示器任一边缘后松手，猫咪会搭着前爪探头。贴住左右边缘时，猫咪会斜向屏幕内上方看，并露出一小截肩胸。双猫同屏时两只猫会一起探头。抓住任一猫头拖回桌面就能恢复完整外观。
+
+### 土豆和发财双猫版自动更新
+
+双猫版启动后会自动检查更新，保持运行时每 6 小时再检查一次。发现双猫版正式发布时，桌宠上方会出现「更新」按钮，右键菜单和托盘也会显示可更新的版本。点击后自动下载、校验 SHA-256、替换应用并重启，角色和设置会保留。Windows x64 更新原 EXE，macOS 更新原 App。macOS 请先把 App 拷贝到可写目录再运行。旧版需从发布页手动安装一次带自动更新功能的版本。 [双猫版发布页](https://github.com/keyu98/kurocat/releases)
+
+发布时同步更新 `package.json`、`package-lock.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock` 的应用版本，再推送 `v<版本>-duo` 标签。**Publish Tudou and Facai** 会在 Windows 单文件、macOS DMG 和 macOS 更新压缩包均构建成功后，再一起发布到 GitHub Releases。
+
 ### macOS 发布签名（升级后保留系统权限）
 
 macOS 按代码签名记住 KuroCat 的「辅助功能」和「输入监控」授权。临时签名（ad hoc）每个版本都不同，用户升级后必须重新授权；每次发版都用同一张代码签名证书签名，授权就能保留。自签名证书即可，不需要 Apple 开发者账号。维护者只需配置一次：

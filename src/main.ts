@@ -10,7 +10,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, duoCooperationSkins, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, DUO_EDITION, PET_EDITION_NAME, SINGLE_CAT_SKIN, duoCooperationSkins, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -20,6 +20,7 @@ import {
 } from './keyboardLayout';
 import { isCollarColor, resolveCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import type { KuroCatEngine3D } from './catEngine3d';
+import { placeCatAtEdge, type ScreenEdge } from './screenEdgePeek';
 
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
@@ -161,6 +162,88 @@ let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
 
 const canvas = document.getElementById('pet-canvas') as HTMLCanvasElement;
 const canvas3d = document.getElementById('pet-canvas-3d') as HTMLCanvasElement;
+const peekCanvas = document.getElementById('edge-peek-canvas') as HTMLCanvasElement;
+const peekPaws = document.getElementById('edge-peek-paws') as HTMLDivElement;
+const peekPawGroups = [...peekPaws.querySelectorAll('div')].map((group) => ({
+  group, paws: [...group.querySelectorAll('span')],
+}));
+let peekEdge: ScreenEdge | null = null;
+let peekFrames: NonNullable<ReturnType<typeof placeCatAtEdge>>[] = [];
+
+function peekGrabPoint(x: number, y: number): [number, number] | undefined {
+  const rx = x / peekCanvas.clientWidth;
+  const ry = y / peekCanvas.clientHeight;
+  const frame = peekFrames.find(({ hitBounds: [left, top, right, bottom] }) =>
+    left <= rx && rx <= right && top <= ry && ry <= bottom);
+  return frame?.sourcePoint(x, y);
+}
+
+function applyEdgePeek(edge: ScreenEdge | null): void {
+  peekEdge = edge;
+  if (!edge) {
+    peekCanvas.hidden = true;
+    peekPaws.hidden = true;
+    peekFrames = [];
+    engine3d?.setEdgePeek(null);
+    delete canvas3d.dataset.edgePeek;
+    return;
+  }
+
+  const ctx = peekCanvas.getContext('2d');
+  if (!ctx) return;
+  let lastBounds = '';
+  let lastSent = -Infinity;
+  engine3d?.setEdgePeek((heads) => {
+    const { clientWidth: width, clientHeight: height } = canvas3d;
+    if (!width || !height) return;
+    if (peekCanvas.width !== canvas3d.width) peekCanvas.width = canvas3d.width;
+    if (peekCanvas.height !== canvas3d.height) peekCanvas.height = canvas3d.height;
+    ctx.setTransform(peekCanvas.width / width, 0, 0, peekCanvas.height / height, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const frames = heads.map((head, index) => placeCatAtEdge(
+      edge, head, width, height, heads.length === 1 ? 0.5 : index === 0 ? 0.30 : 0.70,
+    ));
+    peekFrames = frames.filter((frame) => frame !== null);
+    const skins = heads.length === 2 ? duoCooperationSkins(catList)
+      : [catList.find((cat) => cat.id === settings.catBreed)];
+    for (const [index, { group, paws }] of peekPawGroups.entries()) {
+      const frame = frames[index];
+      group.hidden = !frame;
+      if (!frame) continue;
+      ctx.save();
+      ctx.transform(...frame.transform);
+      ctx.beginPath();
+      ctx.moveTo(...frame.crop[0]);
+      for (const point of frame.crop.slice(1)) ctx.lineTo(...point);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(canvas3d, 0, 0, width, height);
+      ctx.restore();
+
+      const skin = skins?.[index];
+      group.style.setProperty('--peek-paw-width', `${frame.pawWidth}px`);
+      group.style.setProperty('--peek-paw-fill', skin?.pawColor ?? '#f3f0e9');
+      group.style.setProperty('--peek-paw-shadow', skin?.pawOutlineColor ?? '#b6a3a3');
+      for (const [side, paw] of frame.paws.entries()) {
+        const el = paws[side];
+        el.style.left = `${paw.x}px`;
+        el.style.top = `${paw.y}px`;
+        el.style.transform = `translate(-50%, -100%) rotate(${paw.angle}deg)`;
+      }
+    }
+    canvas3d.dataset.edgePeek = edge;
+    peekCanvas.hidden = false;
+    peekPaws.hidden = false;
+    const bounds = peekFrames.map((frame) => frame.hitBounds);
+    const now = performance.now();
+    const key = bounds.flat().map((value) => value.toFixed(2)).join(',');
+    if (key !== lastBounds && now - lastSent >= 60) {
+      lastBounds = key;
+      lastSent = now;
+      void invoke('set_edge_peek_bounds', { bounds }).catch(() => {});
+    }
+  });
+}
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
 const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;
 const scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement;
@@ -224,7 +307,7 @@ function syncEngine3DState(): void {
   const tailIds = Array.isArray(settings.tailKeyIds) ? settings.tailKeyIds : [...DEFAULT_TAIL_KEY_IDS];
   const collar = resolveCollarColor(activeCat?.id, settings.collarColor);
   const duoSkins = settings.catBreed === DUO_CAT_ID && !isWin7Ulw ? duoCooperationSkins(catList) : null;
-  const animateAppearance = active3d && !privacyActive && !tailPickerOpen;
+  const animateAppearance = active3d && !privacyActive && !tailPickerOpen && !peekEdge;
 
   engine3d.setHeadPatSwatChance(settings.headPatSwatChance);
   engine3d.showKeyBubbles = settings.showKeyBubbles;
@@ -505,6 +588,7 @@ async function openTailPicker(): Promise<void> {
   if (tailPickerOpen || tailPickerLoading) return;
   tailPickerLoading = true;
   try {
+    if (peekEdge) await invoke('clear_edge_peek');
     settings = await invoke<AppSettings>('get_settings');
     tailPickerSelection = new Set(settings.tailKeyIds ?? DEFAULT_TAIL_KEY_IDS);
     tailPickerStatusOverride = null;
@@ -658,6 +742,12 @@ async function createDesktopShortcut(): Promise<void> {
 }
 
 function setUpdateHint(text: string, mode: 'default' | 'ready' | 'error' = 'default'): void {
+  const label = document.getElementById('update-action-label');
+  if (label) {
+    label.textContent = latestUpdateInfo?.hasUpdate
+      ? (latestUpdateInfo.downloadUrl ? '更新' : '查看发布')
+      : '检查更新';
+  }
   const hint = document.getElementById('update-hint');
   if (!hint) return;
   hint.textContent = text;
@@ -750,6 +840,7 @@ function showUpdateToast(
 }
 
 function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false): void {
+  if (ev.stage === 'available' && updateBusy && !fromManual) return;
   if (ev.info) {
     latestUpdateInfo = ev.info;
     appVersion = ev.info.currentVersion || appVersion;
@@ -762,11 +853,12 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       showUpdateToast('🔍 正在检查新版本...', { busy: true, kind: 'transient' });
       break;
     case 'available':
+    case 'manual_available':
       updateBusy = false;
       if (latestUpdateInfo?.hasUpdate) {
         const ver = latestUpdateInfo.latestVersion;
         setUpdateHint(`⬆ v${ver}`, 'ready');
-        if (fromManual || dismissedVersion !== ver) {
+        if (fromManual || ev.stage === 'manual_available' || dismissedVersion !== ver) {
           showUpdateToast(formatAvailableUpdateText(ver), {
             showInstall: Boolean(latestUpdateInfo.downloadUrl),
             showOpen: !latestUpdateInfo.downloadUrl,
@@ -780,6 +872,11 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       setUpdateHint(`✓ v${appVersion}`);
       showUpdateToast(`✓ 已是最新版本 v${appVersion}`, { autoHideMs: 2600, kind: 'transient' });
       break;
+    case 'opened':
+      updateBusy = false;
+      setUpdateHint(`v${appVersion}`);
+      showUpdateToast(ev.message, { autoHideMs: 2600, kind: 'transient' });
+      break;
     case 'downloading':
     case 'verifying':
     case 'installing':
@@ -788,9 +885,11 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       showUpdateToast(`⏳ ${ev.message}`, { busy: true, kind: 'transient' });
       break;
     case 'error':
+    case 'install_error':
       updateBusy = false;
-      setUpdateHint('检查失败', 'error');
+      setUpdateHint(ev.stage === 'install_error' ? '更新失败' : '检查失败', 'error');
       showUpdateToast(`⚠ ${ev.message}`, {
+        showInstall: ev.stage === 'install_error' && Boolean(latestUpdateInfo?.downloadUrl),
         showOpen: true,
         autoHideMs: 5200,
         kind: 'transient',
@@ -800,26 +899,27 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
 }
 
 async function triggerInstallUpdate(): Promise<void> {
-  if (updateBusy || !latestUpdateInfo || !latestUpdateInfo.hasUpdate) return;
+  if (updateBusy || !latestUpdateInfo?.hasUpdate || !latestUpdateInfo.downloadUrl) return;
   updateBusy = true;
   closeContextMenu();
   showUpdateToast(`⏳ 正在下载 v${latestUpdateInfo.latestVersion}...`, { busy: true });
   setUpdateHint('下载中...', 'ready');
   try {
-    await invoke('install_update', { info: latestUpdateInfo });
+    await invoke('install_update', { version: latestUpdateInfo.latestVersion });
   } catch (err) {
-    updateBusy = false;
-    const msg = typeof err === 'string' ? err : String(err);
-    setUpdateHint('更新失败', 'error');
-    showUpdateToast(`⚠ ${msg}`, { showOpen: true, autoHideMs: 6500 });
+    if (updateBusy) handleUpdateProgressEvent({ stage: 'install_error', message: String(err), info: null });
   }
 }
 
 async function triggerManualUpdateCheck(): Promise<void> {
   if (updateBusy) return;
   // If we already know an update is ready, clicking the menu item immediately starts installing it!
-  if (latestUpdateInfo?.hasUpdate && latestUpdateInfo.downloadUrl) {
-    await triggerInstallUpdate();
+  if (latestUpdateInfo?.hasUpdate) {
+    if (latestUpdateInfo.downloadUrl) await triggerInstallUpdate();
+    else {
+      closeContextMenu();
+      await invoke('open_release_page');
+    }
     return;
   }
   updateBusy = true;
@@ -853,6 +953,7 @@ async function bootstrap(): Promise<void> {
     const pickerLabel = document.querySelector('.cat-picker-label');
     if (pickerLabel) pickerLabel.textContent = '角色外观';
   }
+  if (SINGLE_CAT_SKIN) document.querySelectorAll('[data-update-menu]').forEach((element) => element.remove());
   if (!requires3D(settings.catBreed)) engine.start();
   else canvas.classList.add('hidden');
 
@@ -899,8 +1000,7 @@ async function bootstrap(): Promise<void> {
 
   btnToastOpenEl.addEventListener('click', (e) => {
     e.stopPropagation();
-    const url = latestUpdateInfo?.releaseUrl || 'https://github.com/qianyiai/kurocat/releases/latest';
-    void invoke('open_release_page', { url });
+    void invoke('open_release_page');
   });
 
   btnToastCloseEl.addEventListener('click', (e) => {
@@ -1094,11 +1194,14 @@ async function bootstrap(): Promise<void> {
   let lastPetHover = false;
   let petDragInProgress = false;
   let dragChannel: Channel<PetDragFeedback> | undefined;
+  if (DUO_EDITION) {
+    await listen<ScreenEdge | null>('kuro-edge-peek', (event) => applyEdgePeek(event.payload));
+  }
   await listen<WindowCursorInfo>('kuro-cursor', (ev) => {
     const c = ev.payload;
     altOverride = Boolean(c.altOverride);
     if (active3d && engine3d) {
-      const petting = c.overCat && !(petDragInProgress && dragChannel);
+      const petting = c.overCat && !peekEdge && !(petDragInProgress && dragChannel);
       engine3d.onWindowCursor(c.relX, c.relY, petting);
     }
     else engine.onWindowCursor(c.relX, c.relY, c.overCat);
@@ -1140,6 +1243,8 @@ async function bootstrap(): Promise<void> {
       if (settings.clickThroughLocked && !altOverride && !e.altKey) return;
       const catId = settings.catBreed;
       const dragEngine = active3d && (catId === DUO_CAT_ID || usesSculptedModel(catId)) && !tailPickerOpen && !privacyActive ? engine3d : null;
+      const canPeek = DUO_EDITION && dragEngine !== null && !isWin7Ulw;
+      const normalGrab = peekEdge ? peekGrabPoint(e.clientX, e.clientY) : undefined;
       let onDrag: Channel<PetDragFeedback> | undefined;
       if (dragEngine) {
         dragEngine.beginPetDrag();
@@ -1155,7 +1260,7 @@ async function bootstrap(): Promise<void> {
       canvas3d.classList.add('pet-dragging');
       void invoke('set_dragging', { dragging: true });
       try {
-        const nativeHandled = await invoke<boolean>('start_pet_drag', { onDrag }).catch(() => false);
+        const nativeHandled = await invoke<boolean>('start_pet_drag', { onDrag, edgePeek: canPeek, normalGrab }).catch(() => false);
         if (!nativeHandled) {
           await getCurrentWindow().startDragging();
         }

@@ -8,6 +8,11 @@
   <body>
     <canvas id="pet-canvas"></canvas>
     <canvas id="pet-canvas-3d" class="hidden"></canvas>
+    <canvas id="edge-peek-canvas" aria-hidden="true" hidden></canvas>
+    <div id="edge-peek-paws" class="edge-peek-paws" aria-hidden="true" hidden>
+      <div><span></span><span></span></div>
+      <div><span></span><span></span></div>
+    </div>
     <div id="render-error" class="render-error hidden" role="status">当前设备无法显示桌宠的 3D 画面，请检查图形加速或更新显卡驱动后重启。</div>
 
     <div id="update-toast" class="update-toast hidden" role="status" aria-live="polite">
@@ -177,8 +182,8 @@
       <button class="menu-item" data-action="reset-pos">
         <span>重置位置到右下角</span>
       </button>
-      <button class="menu-item" data-action="check-update" id="btn-check-update" data-standard-only>
-        <span>检查更新</span>
+      <button class="menu-item" data-action="check-update" id="btn-check-update" data-update-menu>
+        <span id="update-action-label">检查更新</span>
         <span class="menu-hint" id="update-hint">v5.1.0</span>
       </button>
       <button class="menu-item danger" data-action="quit">

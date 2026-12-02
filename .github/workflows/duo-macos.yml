@@ -2,6 +2,7 @@ name: Build Tudou and Facai for macOS
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -32,7 +33,7 @@ jobs:
       - name: Build Universal app
         run: npm run tauri:build:duo:macos
 
-      - name: Sign, package and verify the DMG
+      - name: Sign, package and verify the DMG and update archive
         env:
           MACOS_SIGNING_CERT_P12_BASE64: ${{ secrets.MACOS_SIGNING_CERT_P12_BASE64 }}
           MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
@@ -42,6 +43,7 @@ jobs:
           plist="$app/Contents/Info.plist"
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = 'com.kurocat.duo'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$(node -p 'require("./package.json").version')"
           lipo "$app/Contents/MacOS/$executable" -verify_arch arm64 x86_64
           lipo -info "$app/Contents/MacOS/$executable"
           scripts/macos-codesign.sh sign "$app"
@@ -52,13 +54,18 @@ jobs:
           ln -s /Applications "$staging/Applications"
           mkdir -p artifacts
           dmg='artifacts/TudouFacai-macOS-universal.dmg'
+          archive='artifacts/TudouFacai-macOS-universal.app.tar.gz'
           hdiutil create -volname '土豆和发财' -srcfolder "$staging" -format UDZO "$dmg"
+          tar -czf "$archive" -C "$staging" '土豆和发财.app'
           scripts/macos-codesign.sh verify-artifact "$dmg" "$requirement"
-          shasum -a 256 "$dmg"
+          scripts/macos-codesign.sh verify-artifact "$archive" "$requirement"
+          shasum -a 256 "$dmg" "$archive"
 
       - uses: actions/upload-artifact@v4
         with:
           name: TudouFacai-macOS-universal
-          path: artifacts/TudouFacai-macOS-universal.dmg
+          path: |
+            artifacts/TudouFacai-macOS-universal.dmg
+            artifacts/TudouFacai-macOS-universal.app.tar.gz
           if-no-files-found: error
           retention-days: 7

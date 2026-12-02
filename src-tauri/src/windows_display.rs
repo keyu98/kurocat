@@ -298,6 +298,7 @@ fn watch_topology(app: AppHandle, mut previous: Vec<Display>) {
         previous.clone_from(&displays);
         let handle = app.clone();
         let queued = app.run_on_main_thread(move || {
+            crate::set_edge_peek(&handle, None);
             update_placement(&handle, &window, &displays);
         });
         if queued.is_err() {
@@ -350,6 +351,7 @@ pub fn handle_menu(app: &AppHandle, item_id: &str) {
     } else {
         window.outer_position().ok()
     };
+    crate::set_edge_peek(app, None);
     let updated = {
         let mut settings = state.settings.lock().unwrap();
         settings.windows_display_id = preferred;

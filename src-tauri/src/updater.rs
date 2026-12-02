@@ -1,4 +1,7 @@
 use serde::{Deserialize, Serialize};
+#[cfg(any(windows, target_os = "macos"))]
+use std::path::Path;
+#[cfg(target_os = "macos")]
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
@@ -6,10 +9,18 @@ use tauri::{AppHandle, Emitter};
 const QIANYI_API_LATEST: &str = "https://qianyi.one/kurocat/releases/latest.json";
 const REPO_API_LATEST: &str = "https://api.github.com/repos/qianyiai/kurocat/releases/latest";
 const REPO_RELEASES_PAGE: &str = "https://github.com/qianyiai/kurocat/releases/latest";
+const DUO_RELEASES_API: &str = "https://api.github.com/repos/keyu98/kurocat/releases?per_page=30";
+const DUO_UPDATE_MANIFEST: &str =
+    "https://github.com/keyu98/kurocat/releases/latest/download/TudouFacai-update.json";
+const DUO_RELEASE_TAG_URL: &str = "https://github.com/keyu98/kurocat/releases/tag/";
+const DUO_DOWNLOAD_URL: &str = "https://github.com/keyu98/kurocat/releases/download/";
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const ENABLED: bool = !crate::config::SINGLE_CAT;
 
 static LATEST_UPDATE_CACHE: OnceLock<Mutex<Option<UpdateInfo>>> = OnceLock::new();
+// Held during checks and installation. A successful replacement keeps updates locked until exit.
+static UPDATE_OPERATION: Mutex<bool> = Mutex::new(false);
 
 pub fn get_cached_update_info() -> Option<UpdateInfo> {
     LATEST_UPDATE_CACHE
@@ -40,7 +51,7 @@ pub struct UpdateInfo {
     pub notes_summary: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateProgressEvent {
     pub stage: String,
@@ -53,6 +64,10 @@ struct GhRelease {
     tag_name: String,
     html_url: Option<String>,
     body: Option<String>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
     #[serde(default)]
     assets: Vec<GhAsset>,
 }
@@ -90,6 +105,9 @@ fn extract_sha256(digest: &Option<String>) -> Option<String> {
 }
 
 fn detect_install_kind() -> &'static str {
+    if crate::config::DUO_EDITION && cfg!(windows) {
+        return "windows-portable";
+    }
     #[cfg(all(windows, feature = "win7"))]
     {
         return "windows-win7";
@@ -211,6 +229,58 @@ fn summarize_notes(body: Option<&str>) -> String {
         .chars()
         .take(180)
         .collect()
+}
+
+fn duo_version(tag: &str) -> Option<(&str, (u64, u64, u64))> {
+    let version = tag.strip_prefix('v')?.strip_suffix("-duo")?;
+    let (major, minor, patch) = parse_semver(version);
+    (version == format!("{major}.{minor}.{patch}")).then_some((version, (major, minor, patch)))
+}
+
+fn duo_update_info(
+    releases: &[GhRelease],
+    current: &str,
+    install_kind: &str,
+) -> Result<UpdateInfo, String> {
+    let (release, version, _) = releases
+        .iter()
+        .filter(|release| !release.draft && !release.prerelease)
+        .filter_map(|release| {
+            let (version, order) = duo_version(&release.tag_name)?;
+            Some((release, version, order))
+        })
+        .max_by_key(|(_, _, order)| *order)
+        .ok_or_else(|| "未找到土豆和发财的正式发布版本".to_string())?;
+
+    let asset_name = match install_kind {
+        "windows-portable" if cfg!(target_arch = "x86_64") => {
+            Some(format!("TudouFacai-Windows-x64-v{version}.exe"))
+        }
+        "macos-app" => Some(format!("TudouFacai-macOS-universal-v{version}.app.tar.gz")),
+        _ => None,
+    };
+    let verified_asset = asset_name.and_then(|name| {
+        let url = format!("{DUO_DOWNLOAD_URL}{}/{name}", release.tag_name);
+        let asset = release
+            .assets
+            .iter()
+            .find(|asset| asset.name == name && asset.browser_download_url == url)?;
+        Some((asset, extract_sha256(&asset.digest)?))
+    });
+    Ok(UpdateInfo {
+        current_version: current.to_string(),
+        latest_version: version.to_string(),
+        has_update: is_newer_version(version, current),
+        release_url: format!("{DUO_RELEASE_TAG_URL}{}", release.tag_name),
+        asset_name: verified_asset.as_ref().map(|(asset, _)| asset.name.clone()),
+        download_url: verified_asset
+            .as_ref()
+            .map(|(asset, _)| asset.browser_download_url.clone()),
+        asset_sha256: verified_asset.as_ref().map(|(_, digest)| digest.clone()),
+        asset_size: verified_asset.and_then(|(asset, _)| asset.size),
+        install_kind: install_kind.to_string(),
+        notes_summary: summarize_notes(release.body.as_deref()),
+    })
 }
 
 #[cfg(any(windows, test))]
@@ -620,6 +690,24 @@ fn fetch_latest_release_json() -> Result<String, String> {
     )
 }
 
+#[cfg(windows)]
+fn fetch_duo_releases_json() -> Result<String, String> {
+    fetch_json_from_url(
+        DUO_RELEASES_API,
+        Some("Accept: application/vnd.github+json\r\n"),
+        20_000,
+    )
+}
+
+#[cfg(windows)]
+fn fetch_duo_manifest_json() -> Result<String, String> {
+    fetch_json_from_url(
+        DUO_UPDATE_MANIFEST,
+        Some("Accept: application/json\r\n"),
+        20_000,
+    )
+}
+
 #[cfg(not(windows))]
 fn fetch_json_from_url(url: &str, accept: &str, connect_secs: &str, max_secs: &str) -> Result<String, String> {
     use std::process::Command;
@@ -673,7 +761,51 @@ fn fetch_latest_release_json() -> Result<String, String> {
     fetch_json_from_url(REPO_API_LATEST, "Accept: application/vnd.github+json", "10", "20")
 }
 
+#[cfg(not(windows))]
+fn fetch_duo_releases_json() -> Result<String, String> {
+    fetch_json_from_url(
+        DUO_RELEASES_API,
+        "Accept: application/vnd.github+json",
+        "10",
+        "20",
+    )
+}
+
+#[cfg(not(windows))]
+fn fetch_duo_manifest_json() -> Result<String, String> {
+    fetch_json_from_url(DUO_UPDATE_MANIFEST, "Accept: application/json", "10", "20")
+}
+
+fn fetch_duo_update(install_kind: &str) -> Result<UpdateInfo, String> {
+    let parse_error = |e| format!("解析双猫版发布信息失败: {e}");
+    let releases = fetch_duo_releases_json()
+        .and_then(|json| serde_json::from_str::<Vec<GhRelease>>(&json).map_err(parse_error))
+        .and_then(|releases| duo_update_info(&releases, CURRENT_VERSION, install_kind));
+    match releases {
+        Ok(info) => Ok(info),
+        Err(api_error) => {
+            // The release asset also works when the public GitHub API is rate-limited.
+            let manifest = fetch_duo_manifest_json().map_err(|_| api_error)?;
+            let release: GhRelease = serde_json::from_str(&manifest).map_err(parse_error)?;
+            duo_update_info(&[release], CURRENT_VERSION, install_kind)
+        }
+    }
+}
+
 pub fn check_latest_update() -> Result<UpdateInfo, String> {
+    let operation = UPDATE_OPERATION
+        .lock()
+        .map_err(|_| "更新任务异常".to_string())?;
+    if *operation {
+        return Err("正在安装更新".to_string());
+    }
+
+    if crate::config::DUO_EDITION {
+        let info = fetch_duo_update(detect_install_kind())?;
+        store_cached_update_info(&info);
+        return Ok(info);
+    }
+
     let raw_json = fetch_latest_release_json()?;
     let rel: GhRelease = serde_json::from_str(&raw_json)
         .map_err(|e| format!("解析最新版本信息失败: {}", e))?;
@@ -716,6 +848,16 @@ fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, info:
     );
 }
 
+pub fn open_release_page() {
+    let fallback = if crate::config::DUO_EDITION {
+        "https://github.com/keyu98/kurocat/releases"
+    } else {
+        REPO_RELEASES_PAGE
+    };
+    let info = get_cached_update_info();
+    open_url_in_browser(info.as_ref().map_or(fallback, |info| &info.release_url));
+}
+
 pub fn open_url_in_browser(url: &str) {
     #[cfg(windows)]
     {
@@ -747,7 +889,11 @@ pub fn open_url_in_browser(url: &str) {
 }
 
 #[cfg(windows)]
-fn download_and_verify_windows(url: &str, dest: &PathBuf, expected_sha256: Option<&str>) -> Result<(), String> {
+fn download_and_verify_windows(
+    url: &str,
+    dest: &Path,
+    expected_sha256: Option<&str>,
+) -> Result<(), String> {
     use std::io::Write;
 
     let part_path = dest.with_extension("part");
@@ -798,7 +944,7 @@ fn download_and_verify_windows(url: &str, dest: &PathBuf, expected_sha256: Optio
 }
 
 #[cfg(windows)]
-fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String> {
+fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<bool, String> {
     use std::process::Command;
 
     if info.install_kind == "windows-win7"
@@ -812,11 +958,14 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
         open_url_in_browser(target_url);
         emit_progress(
             app,
-            "up_to_date",
-            format!("已在浏览器打开 v{} Win7 兼容整合包下载页", info.latest_version),
+            "opened",
+            format!(
+                "已在浏览器打开 v{} Win7 兼容整合包下载页",
+                info.latest_version
+            ),
             Some(info.clone()),
         );
-        return Ok(());
+        return Ok(false);
     }
 
     let url = info
@@ -835,12 +984,21 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
         Some(info.clone()),
     );
 
-    let temp_dir = std::env::temp_dir().join("kurocat-updates");
-    let _ = std::fs::create_dir_all(&temp_dir);
+    let is_setup_installer = asset_name.to_ascii_lowercase().ends_with("-setup.exe");
+    let temp_dir = if is_setup_installer {
+        std::env::temp_dir().join("kurocat-updates")
+    } else {
+        std::env::temp_dir().join(format!("kurocat-updates-{}", std::process::id()))
+    };
+    std::fs::create_dir_all(&temp_dir).map_err(|e| format!("无法创建下载目录: {e}"))?;
     let safe_name = asset_name.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_");
     let target_file = temp_dir.join(safe_name);
 
-    download_and_verify_windows(url, &target_file, info.asset_sha256.as_deref())?;
+    if let Err(error) = download_and_verify_windows(url, &target_file, info.asset_sha256.as_deref())
+    {
+        let _ = std::fs::remove_dir(&temp_dir);
+        return Err(error);
+    }
 
     emit_progress(
         app,
@@ -849,8 +1007,6 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
         Some(info.clone()),
     );
 
-    let is_setup_installer = asset_name.to_ascii_lowercase().ends_with("-setup.exe");
-
     if is_setup_installer {
         // Launch Tauri NSIS installer in passive auto-relaunch update mode (/P /R /UPDATE)
         Command::new(&target_file)
@@ -858,36 +1014,10 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
             .spawn()
             .map_err(|e| format!("启动安装程序失败: {}", e))?;
     } else {
-        // Zero-PowerShell portable atomic swap: Windows allows renaming a running .exe in place,
-        // so we move the running binary aside, copy the verified new binary into place, and launch
-        // the new process with --wait-pid + --cleanup-old-exe to remove the old binary once we exit.
-        let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let pid = std::process::id();
-        let old_exe = current_exe.with_extension("exe.old");
-        let _ = std::fs::remove_file(&old_exe);
-
-        std::fs::rename(&current_exe, &old_exe)
-            .map_err(|e| format!("备份旧版本程序失败: {}", e))?;
-
-        if let Err(e) = std::fs::copy(&target_file, &current_exe) {
-            let _ = std::fs::rename(&old_exe, &current_exe);
-            return Err(format!("替换新版本程序失败: {}", e));
-        }
+        let result = replace_windows_portable(&target_file);
         let _ = std::fs::remove_file(&target_file);
-
-        if let Err(e) = Command::new(&current_exe)
-            .args([
-                "--wait-pid",
-                &pid.to_string(),
-                "--cleanup-old-exe",
-                &old_exe.to_string_lossy(),
-            ])
-            .spawn()
-        {
-            let _ = std::fs::remove_file(&current_exe);
-            let _ = std::fs::rename(&old_exe, &current_exe);
-            return Err(format!("启动新版本程序失败: {}", e));
-        }
+        let _ = std::fs::remove_dir(&temp_dir);
+        result?;
     }
 
     let app_clone = app.clone();
@@ -896,40 +1026,141 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), Stri
         app_clone.exit(0);
     });
 
-    Ok(())
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn replace_windows_portable(download: &Path) -> Result<(), String> {
+    use std::{fs, process::Command};
+
+    let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let pid = std::process::id();
+    let staged_exe = current_exe.with_extension(format!("exe.{pid}.new"));
+    let old_exe = current_exe.with_extension(format!("exe.{pid}.old"));
+    let result = (|| {
+        fs::copy(download, &staged_exe).map_err(|e| format!("暂存新版本程序失败: {e}"))?;
+        fs::rename(&current_exe, &old_exe).map_err(|e| format!("备份旧版本程序失败: {e}"))?;
+
+        let launch = (|| {
+            fs::rename(&staged_exe, &current_exe)
+                .map_err(|e| format!("替换新版本程序失败: {e}"))?;
+            Command::new(&current_exe)
+                .arg("--wait-pid")
+                .arg(pid.to_string())
+                .arg("--cleanup-old-exe")
+                .arg(&old_exe)
+                .spawn()
+                .map_err(|e| format!("启动新版本程序失败: {e}"))?;
+            Ok(())
+        })();
+        if let Err(error) = launch {
+            fs::rename(&old_exe, &current_exe)
+                .map_err(|e| format!("{error}，恢复旧版本失败: {e}"))?;
+            return Err(error);
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_file(&staged_exe);
+    result
 }
 
 #[cfg(target_os = "macos")]
 fn find_current_macos_app_bundle() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    for ancestor in exe.ancestors() {
-        if ancestor.extension().and_then(|s| s.to_str()) == Some("app") {
-            return Some(ancestor.to_path_buf());
-        }
-    }
-    None
+    exe.ancestors()
+        .find(|path| path.extension().and_then(|s| s.to_str()) == Some("app"))
+        .map(Path::to_path_buf)
 }
 
 #[cfg(target_os = "macos")]
-fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String> {
+fn verify_duo_macos_bundle(bundle: &Path, version: &str) -> Result<(), String> {
+    use std::process::Command;
+
+    let plist = bundle.join("Contents/Info.plist");
+    for (key, expected) in [
+        ("CFBundleIdentifier", "com.kurocat.duo"),
+        ("CFBundleShortVersionString", version),
+    ] {
+        let output = Command::new("/usr/libexec/PlistBuddy")
+            .args(["-c", &format!("Print :{key}")])
+            .arg(&plist)
+            .output()
+            .map_err(|e| format!("无法读取更新包信息: {e}"))?;
+        if !output.status.success() || String::from_utf8_lossy(&output.stdout).trim() != expected {
+            return Err(format!("macOS 更新包的 {key} 不匹配"));
+        }
+    }
+
+    let output = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(bundle)
+        .output()
+        .map_err(|e| format!("无法校验 macOS 应用签名: {e}"))?;
+    if !output.status.success() {
+        return Err("macOS 应用签名校验失败".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<bool, String> {
     use std::process::Command;
 
     let url = info
         .download_url
         .as_deref()
         .ok_or_else(|| "未找到匹配的 macOS 更新包".to_string())?;
-    let asset_name = info
+    if !info
         .asset_name
         .as_deref()
-        .unwrap_or("KuroCat-macos-universal.app.tar.gz");
-
-    if !asset_name.to_ascii_lowercase().ends_with(".tar.gz") {
+        .is_some_and(|name| name.ends_with(".tar.gz"))
+    {
         open_url_in_browser(url);
-        return Ok(());
+        emit_progress(
+            app,
+            "opened",
+            "已在浏览器打开 macOS 安装包",
+            Some(info.clone()),
+        );
+        return Ok(false);
     }
 
     let app_bundle = find_current_macos_app_bundle()
-        .unwrap_or_else(|| PathBuf::from("/Applications/KuroCat.app"));
+        .ok_or_else(|| "请从已安装的 macOS App 中启动更新".to_string())?;
+    let parent = app_bundle
+        .parent()
+        .ok_or_else(|| "无法定位应用安装目录".to_string())?;
+    // Stage on the same volume as the running app so both replacements are renames.
+    let work_dir = Command::new("/usr/bin/mktemp")
+        .arg("-d")
+        .arg(parent.join(".kurocat-update.XXXXXXXX"))
+        .output()
+        .map_err(|e| format!("无法创建更新目录: {e}"))?;
+    if !work_dir.status.success() {
+        return Err("应用安装目录不可写，请将 App 拷贝到可写目录后重试".to_string());
+    }
+    let temp_dir = PathBuf::from(
+        String::from_utf8_lossy(&work_dir.stdout)
+            .trim_end_matches('\n')
+            .as_ref(),
+    );
+    let result = stage_macos_update(app, info, url, &app_bundle, &temp_dir);
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+    result?;
+    Ok(true)
+}
+
+#[cfg(target_os = "macos")]
+fn stage_macos_update(
+    app: &AppHandle,
+    info: &UpdateInfo,
+    url: &str,
+    app_bundle: &Path,
+    temp_dir: &Path,
+) -> Result<(), String> {
+    use std::{fs, process::Command};
 
     emit_progress(
         app,
@@ -937,85 +1168,72 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
         format!("正在下载 macOS v{}...", info.latest_version),
         Some(info.clone()),
     );
-
-    let temp_dir = std::env::temp_dir().join(format!("kurocat-update-{}", info.latest_version));
-    let _ = std::fs::remove_dir_all(&temp_dir);
-    std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
-    let archive_path = temp_dir.join("KuroCat-update.app.tar.gz");
-
-    let dl = Command::new("/usr/bin/curl")
+    let archive = temp_dir.join("update.app.tar.gz");
+    let download = Command::new("/usr/bin/curl")
         .args([
             "-fsSL",
             "--connect-timeout",
             "15",
             "--max-time",
             "240",
-            "-H",
-            &format!("User-Agent: KuroCat/{}", CURRENT_VERSION),
             "-o",
-            archive_path.to_str().unwrap_or("/tmp/KuroCat-update.app.tar.gz"),
-            url,
         ])
+        .arg(&archive)
+        .arg(url)
         .output()
-        .map_err(|e| format!("下载失败: {}", e))?;
-
-    if !dl.status.success() {
+        .map_err(|e| format!("下载失败: {e}"))?;
+    if !download.status.success() {
         return Err("下载 macOS 更新包失败".to_string());
     }
 
-    // Verify SHA-256 if GitHub Release provided a digest
-    if let Some(expected_sha) = info.asset_sha256.as_deref() {
+    if let Some(expected) = info.asset_sha256.as_deref() {
         emit_progress(
             app,
             "verifying",
             "正在校验安装包完整性...",
             Some(info.clone()),
         );
-        let shasum = Command::new("/usr/bin/shasum")
-            .args(["-a", "256", archive_path.to_str().unwrap_or("")])
+        let checksum = Command::new("/usr/bin/shasum")
+            .args(["-a", "256"])
+            .arg(&archive)
             .output()
-            .map_err(|e| format!("校验失败: {}", e))?;
-        let out_str = String::from_utf8_lossy(&shasum.stdout);
-        let actual = out_str.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-        if actual != expected_sha.to_ascii_lowercase() {
+            .map_err(|e| format!("校验失败: {e}"))?;
+        let output = String::from_utf8_lossy(&checksum.stdout);
+        if !checksum.status.success() || output.split_whitespace().next() != Some(expected) {
             return Err("安装包 SHA-256 校验未通过".to_string());
         }
     }
 
-    let extract_dir = temp_dir.join("extracted");
-    std::fs::create_dir_all(&extract_dir).map_err(|e| e.to_string())?;
+    let extracted = temp_dir.join("extracted");
+    fs::create_dir(&extracted).map_err(|e| format!("无法创建解压目录: {e}"))?;
     let untar = Command::new("/usr/bin/tar")
-        .args([
-            "-xzf",
-            archive_path.to_str().unwrap_or(""),
-            "-C",
-            extract_dir.to_str().unwrap_or(""),
-        ])
+        .arg("-xzf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(&extracted)
         .output()
-        .map_err(|e| format!("解压失败: {}", e))?;
+        .map_err(|e| format!("解压失败: {e}"))?;
     if !untar.status.success() {
         return Err("解压更新包失败".to_string());
     }
 
-    // Find extracted .app (KuroCat.app or KuroCatPet.app)
-    let new_app = std::fs::read_dir(&extract_dir)
-        .ok()
-        .and_then(|mut it| {
-            it.find_map(|entry| {
-                let p = entry.ok()?.path();
-                if p.extension().and_then(|s| s.to_str()) == Some("app") {
-                    Some(p)
-                } else {
-                    None
-                }
-            })
-        })
-        .ok_or_else(|| "更新包内未找到 .app 程序".to_string())?;
-
-    // Clear quarantine flag so macOS Gatekeeper won't block the freshly updated open-source app
-    let _ = Command::new("/usr/bin/xattr")
-        .args(["-dr", "com.apple.quarantine", new_app.to_str().unwrap_or("")])
-        .status();
+    let new_app = if crate::config::DUO_EDITION {
+        let bundle = extracted.join("土豆和发财.app");
+        verify_duo_macos_bundle(&bundle, &info.latest_version)?;
+        bundle
+    } else {
+        let bundle = fs::read_dir(&extracted)
+            .map_err(|e| format!("无法读取更新包: {e}"))?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.is_dir() && path.extension().is_some_and(|ext| ext == "app"))
+            .ok_or_else(|| "更新包内未找到 .app 程序".to_string())?;
+        let _ = Command::new("/usr/bin/xattr")
+            .args(["-dr", "com.apple.quarantine"])
+            .arg(&bundle)
+            .status();
+        bundle
+    };
 
     emit_progress(
         app,
@@ -1023,77 +1241,126 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
         format!("正在安装 v{} 并重启...", info.latest_version),
         Some(info.clone()),
     );
+    // Pass paths as arguments so bundle names, including user renames, are preserved verbatim.
+    let swap = r#"
+        pid="$1"
+        current="$2"
+        incoming="$3"
+        work="$4"
+        release="$5"
+        backup="$work/backup.app"
 
-    let pid = std::process::id();
-    let dst_str = app_bundle.to_string_lossy().replace('\'', "'\\''");
-    let src_str = new_app.to_string_lossy().replace('\'', "'\\''");
-    let tmp_str = temp_dir.to_string_lossy().replace('\'', "'\\''");
-    let swap_sh = format!(
-        "for i in $(seq 1 40); do kill -0 {pid} 2>/dev/null || break; sleep 0.2; done; \
-         sleep 0.25; \
-         rm -rf '{dst}.bak'; \
-         if [ -d '{dst}' ]; then mv '{dst}' '{dst}.bak'; fi; \
-         if mv '{src}' '{dst}'; then \
-           rm -rf '{dst}.bak' '{tmp}'; \
-           /usr/bin/xattr -dr com.apple.quarantine '{dst}' 2>/dev/null || true; \
-           /usr/bin/open -n '{dst}'; \
-         else \
-           if [ -d '{dst}.bak' ]; then mv '{dst}.bak' '{dst}'; fi; \
-           /usr/bin/open '{url}'; \
-         fi",
-        pid = pid,
-        dst = dst_str,
-        src = src_str,
-        tmp = tmp_str,
-        url = info.release_url.replace('\'', "'\\''"),
-    );
+        for i in $(seq 1 50); do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.2
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            rm -rf "$work"
+            /usr/bin/open "$release"
+            exit 1
+        fi
 
+        if mv "$current" "$backup"; then
+            if mv "$incoming" "$current"; then
+                if /usr/bin/open -n "$current"; then
+                    rm -rf "$work"
+                    exit 0
+                fi
+                mv "$current" "$incoming" || exit 1
+            fi
+            mv "$backup" "$current" || exit 1
+        fi
+        /usr/bin/open -n "$current"
+        rm -rf "$work"
+        /usr/bin/open "$release"
+        exit 1
+    "#;
     Command::new("/bin/sh")
-        .args(["-c", &swap_sh])
+        .args(["-c", swap, "kurocat-updater"])
+        .arg(std::process::id().to_string())
+        .arg(app_bundle)
+        .arg(new_app)
+        .arg(temp_dir)
+        .arg(&info.release_url)
         .spawn()
-        .map_err(|e| format!("启动更新脚本失败: {}", e))?;
+        .map_err(|e| format!("启动更新脚本失败: {e}"))?;
 
-    let app_clone = app.clone();
+    let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(450));
-        app_clone.exit(0);
+        app.exit(0);
     });
-
     Ok(())
 }
 
-pub fn perform_update_install(app: &AppHandle, info: UpdateInfo) -> Result<(), String> {
-    if !info.has_update {
-        emit_progress(
-            app,
-            "up_to_date",
-            format!("已是最新版本 v{}", info.current_version),
-            Some(info),
-        );
-        return Ok(());
-    }
+pub fn perform_update_install(app: &AppHandle, version: &str) -> Result<(), String> {
+    let result = (|| {
+        let mut restarting = UPDATE_OPERATION
+            .lock()
+            .map_err(|_| "更新任务异常".to_string())?;
+        if *restarting {
+            return Ok(());
+        }
+        let info = get_cached_update_info()
+            .filter(|info| info.has_update && info.latest_version == version)
+            .ok_or_else(|| "更新版本已变更，请重新检查更新".to_string())?;
 
-    #[cfg(windows)]
-    {
-        return install_windows_update(app, &info);
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        return install_macos_update(app, &info);
-    }
-
-    #[cfg(all(not(windows), not(target_os = "macos")))]
-    {
-        let target_url = info.download_url.as_deref().unwrap_or(&info.release_url);
-        open_url_in_browser(target_url);
-        emit_progress(
-            app,
-            "up_to_date",
-            format!("已在浏览器打开 v{} 安装包下载页", info.latest_version),
-            Some(info),
-        );
+        #[cfg(windows)]
+        {
+            *restarting = install_windows_update(app, &info)?;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            *restarting = install_macos_update(app, &info)?;
+        }
+        #[cfg(all(not(windows), not(target_os = "macos")))]
+        {
+            let target_url = info.download_url.as_deref().unwrap_or(&info.release_url);
+            open_url_in_browser(target_url);
+            emit_progress(
+                app,
+                "opened",
+                format!("已在浏览器打开 v{} 安装包下载页", info.latest_version),
+                Some(info),
+            );
+            // Keep the lock scoped to this browser handoff.
+            *restarting = false;
+        }
         Ok(())
+    })();
+    if let Err(error) = &result {
+        emit_progress(app, "install_error", error, get_cached_update_info());
+    }
+    result
+}
+
+pub fn check_or_install_from_tray(app: &AppHandle) {
+    if crate::config::DUO_EDITION {
+        if let Some(info) =
+            get_cached_update_info().filter(|info| info.has_update && info.download_url.is_some())
+        {
+            let _ = perform_update_install(app, &info.latest_version);
+            return;
+        }
+    }
+
+    emit_progress(app, "checking", "正在检查新版本...", None);
+    match check_latest_update() {
+        Ok(info) => {
+            let (stage, message) = if info.has_update {
+                (
+                    "manual_available",
+                    format!("发现新版本 v{}", info.latest_version),
+                )
+            } else {
+                (
+                    "up_to_date",
+                    format!("已是最新版本 v{}", info.current_version),
+                )
+            };
+            emit_progress(app, stage, message, Some(info));
+        }
+        Err(error) => emit_progress(app, "error", error, None),
     }
 }
 
@@ -1172,6 +1439,81 @@ mod tests {
         );
         let mac_asset = select_asset(&rel.assets, "macos-app").expect("select mac tar.gz");
         assert!(mac_asset.name.ends_with(".app.tar.gz"));
+    }
+
+    #[test]
+    fn duo_update_uses_highest_stable_duo_tag_and_exact_platform_assets() {
+        let releases: Vec<GhRelease> = serde_json::from_value(serde_json::json!([
+            {"tag_name": "v10.0.0"},
+            {"tag_name": "v9.0.0-duo", "prerelease": true},
+            {"tag_name": "v8.0.0-duo", "draft": true},
+            {"tag_name": "v7.0.0-preview-duo"},
+            {"tag_name": "v6.0-duo"},
+            {"tag_name": "v5.9.0-duo"},
+            {"tag_name": "v5.10.0-duo", "assets": [
+                duo_asset_fixture("KuroCat-5.10.0-duo-x64-setup.exe"),
+                duo_asset_fixture("KuroCat-v5.10.0-duo-macos-universal.app.tar.gz"),
+                duo_asset_fixture("TudouFacai-Windows-x64-v5.10.0.exe"),
+                duo_asset_fixture("TudouFacai-macOS-universal-v5.10.0.app.tar.gz"),
+            ]},
+        ]))
+        .unwrap();
+
+        #[cfg(target_arch = "x86_64")]
+        {
+            let windows = duo_update_info(&releases, "5.9.0", "windows-portable").unwrap();
+            assert_eq!(
+                windows.asset_name.as_deref(),
+                Some("TudouFacai-Windows-x64-v5.10.0.exe")
+            );
+            assert_eq!(windows.asset_sha256.as_deref(), Some(DUO_TEST_SHA));
+            assert!(windows.has_update);
+        }
+        let macos = duo_update_info(&releases, "5.10.0", "macos-app").unwrap();
+        assert_eq!(
+            macos.asset_name.as_deref(),
+            Some("TudouFacai-macOS-universal-v5.10.0.app.tar.gz")
+        );
+        assert_eq!(
+            macos.release_url,
+            format!("{DUO_RELEASE_TAG_URL}v5.10.0-duo")
+        );
+        assert!(!macos.has_update);
+    }
+
+    const DUO_TEST_SHA: &str = "05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950";
+
+    fn duo_asset_fixture(name: &str) -> serde_json::Value {
+        serde_json::json!({
+            "name": name,
+            "browser_download_url": format!("{DUO_DOWNLOAD_URL}v5.10.0-duo/{name}"),
+            "digest": format!("sha256:{DUO_TEST_SHA}"),
+        })
+    }
+
+    #[test]
+    fn duo_update_requires_a_verified_archive_from_the_duo_release() {
+        let archive = "TudouFacai-macOS-universal-v5.10.0.app.tar.gz";
+        let mut no_digest = duo_asset_fixture(archive);
+        no_digest["digest"] = serde_json::Value::Null;
+        let mut wrong_url = duo_asset_fixture(archive);
+        wrong_url["browser_download_url"] =
+            "https://github.com/qianyiai/kurocat/releases/download/v5.10.0/other.app.tar.gz".into();
+
+        for candidate in [
+            no_digest,
+            wrong_url,
+            duo_asset_fixture("TudouFacai-macOS-universal-v5.10.0.dmg"),
+        ] {
+            let releases: Vec<GhRelease> = serde_json::from_value(serde_json::json!([
+                {"tag_name": "v5.10.0-duo", "assets": [candidate]},
+            ]))
+            .unwrap();
+            let info = duo_update_info(&releases, "5.9.0", "macos-app").unwrap();
+            assert!(info.has_update);
+            assert!(info.download_url.is_none());
+            assert!(info.asset_sha256.is_none());
+        }
     }
 
     #[test]

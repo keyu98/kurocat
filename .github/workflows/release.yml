@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - '!v*-duo'
   workflow_dispatch:
     inputs:
       linux_only:

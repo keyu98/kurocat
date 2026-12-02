@@ -47,7 +47,7 @@ interface UpdateInfo {
 }
 
 interface UpdateProgressEvent {
-  stage: 'checking' | 'available' | 'up_to_date' | 'downloading' | 'verifying' | 'installing' | 'error';
+  stage: 'checking' | 'available' | 'manual_available' | 'up_to_date' | 'downloading' | 'verifying' | 'installing' | 'opened' | 'error' | 'install_error';
   message: string;
   info?: UpdateInfo | null;
 }
@@ -131,7 +131,9 @@ function renderFooterUpdateState(customLabel?: string, ready = false): void {
   if (customLabel) {
     hint.textContent = customLabel;
   } else if (cachedUpdateInfo?.hasUpdate) {
-    hint.textContent = `⬆ 更新 v${cachedUpdateInfo.latestVersion}`;
+    hint.textContent = cachedUpdateInfo.downloadUrl
+      ? `⬆ 更新 v${cachedUpdateInfo.latestVersion}`
+      : `查看发布 v${cachedUpdateInfo.latestVersion}`;
   } else {
     hint.textContent = `检查更新 v${currentAppVersion}`;
   }
@@ -359,7 +361,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
       renderFooterUpdateState(`下载 v${cachedUpdateInfo.latestVersion}...`, true);
       closeMenu();
       try {
-        await invoke('install_update', { info: cachedUpdateInfo });
+        await invoke('install_update', { version: cachedUpdateInfo.latestVersion });
       } catch {
         updateBusy = false;
         renderFooterUpdateState();
@@ -367,7 +369,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
       return;
     }
     if (cachedUpdateInfo.releaseUrl) {
-      void invoke('open_release_page', { url: cachedUpdateInfo.releaseUrl });
+      void invoke('open_release_page');
       closeMenu();
       return;
     }
@@ -380,7 +382,7 @@ async function triggerManualUpdateCheck(): Promise<void> {
     updateBusy = false;
     if (info.hasUpdate) {
       cachedUpdateInfo = info;
-      renderFooterUpdateState(`⬆ 点击更新 v${info.latestVersion}`, true);
+      renderFooterUpdateState();
     } else {
       cachedUpdateInfo = info;
       renderFooterUpdateState(`✓ 最新 v${info.currentVersion}`, false);
@@ -406,6 +408,7 @@ async function bootstrap(): Promise<void> {
     const pickerLabel = document.querySelector('.cat-picker-label');
     if (pickerLabel) pickerLabel.textContent = '角色外观';
   }
+  if (SINGLE_CAT_SKIN) document.querySelectorAll('[data-update-menu]').forEach((element) => element.remove());
   if (isMacPlatform()) {
     const shortcutBtn = document.getElementById('btn-desktop-shortcut');
     if (shortcutBtn) shortcutBtn.classList.add('hidden');
@@ -625,13 +628,13 @@ async function bootstrap(): Promise<void> {
     if (ev.payload.info) {
       cachedUpdateInfo = ev.payload.info;
     }
-    if (ev.payload.stage === 'available' && cachedUpdateInfo?.hasUpdate) {
+    if ((ev.payload.stage === 'available' || ev.payload.stage === 'manual_available') && cachedUpdateInfo?.hasUpdate) {
       updateBusy = false;
       renderFooterUpdateState();
     } else if (ev.payload.stage === 'downloading' || ev.payload.stage === 'verifying' || ev.payload.stage === 'installing') {
       updateBusy = true;
       renderFooterUpdateState('更新中...', true);
-    } else if (ev.payload.stage === 'up_to_date' || ev.payload.stage === 'error') {
+    } else if (['up_to_date', 'opened', 'error', 'install_error'].includes(ev.payload.stage)) {
       updateBusy = false;
       renderFooterUpdateState();
     }

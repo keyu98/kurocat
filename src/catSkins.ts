@@ -211,7 +211,7 @@ export function usesSculptedModel(catId: string | undefined): boolean {
 export const SINGLE_CAT_SKIN = import.meta.env.MODE === 'tudou' ? TUDOU
   : import.meta.env.MODE === 'facai' ? ORANGE_WHITE_LONGHAIR
   : null;
-const DUO_EDITION = import.meta.env.MODE === 'duo';
+export const DUO_EDITION = import.meta.env.MODE === 'duo';
 export const DUO_CAT_ID = tudouFacai.id;
 
 export function duoCooperationSkins(cats: readonly CatSkinConfig[]): [CatSkinConfig, CatSkinConfig] | null {

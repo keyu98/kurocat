@@ -1,0 +1,103 @@
+name: Publish Tudou and Facai
+
+on:
+  push:
+    tags:
+      - 'v*-duo'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: duo-release-${{ github.ref }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Match the tag to the app version
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          cargo_version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' src-tauri/Cargo.toml)"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$version" = "$cargo_version"
+          test "$GITHUB_REF_NAME" = "v${version}-duo"
+
+  windows:
+    needs: validate
+    uses: ./.github/workflows/duo-windows.yml
+
+  macos:
+    needs: validate
+    uses: ./.github/workflows/duo-macos.yml
+    secrets: inherit
+
+  publish:
+    if: github.repository == 'keyu98/kurocat'
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: TudouFacai-Windows-x64
+          path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: TudouFacai-macOS-universal
+          path: artifacts
+      - name: Publish release and update packages together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME%-duo}"
+          windows="artifacts/TudouFacai-Windows-x64-${version}.exe"
+          dmg="artifacts/TudouFacai-macOS-universal-${version}.dmg"
+          archive="artifacts/TudouFacai-macOS-universal-${version}.app.tar.gz"
+          mv artifacts/TudouFacai.exe "$windows"
+          mv artifacts/TudouFacai-macOS-universal.dmg "$dmg"
+          mv artifacts/TudouFacai-macOS-universal.app.tar.gz "$archive"
+          manifest='artifacts/TudouFacai-update.json'
+          python3 - "$windows" "$archive" > "$manifest" <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import sys
+
+          tag = os.environ['GITHUB_REF_NAME']
+          root = f"https://github.com/{os.environ['GH_REPO']}/releases/download/{tag}"
+          assets = []
+          for filename in sys.argv[1:]:
+              path = pathlib.Path(filename)
+              with path.open('rb') as package:
+                  digest = hashlib.file_digest(package, 'sha256').hexdigest()
+              assets.append({
+                  'name': path.name,
+                  'browser_download_url': f'{root}/{path.name}',
+                  'digest': f'sha256:{digest}',
+                  'size': path.stat().st_size,
+              })
+          print(json.dumps({'tag_name': tag, 'assets': assets}))
+          PY
+
+          # Keep the release private until every asset has been uploaded.
+          if ! gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft' >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "土豆和发财 ${version}" --generate-notes
+          fi
+          if [[ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft')" == 'true' ]]; then
+            gh release upload "$GITHUB_REF_NAME" "$windows" "$dmg" "$archive" "$manifest" --clobber
+            gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          fi
+
+          published_assets="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
+          for file in "$windows" "$dmg" "$archive" "$manifest"; do
+            grep -Fx "${file##*/}" <<< "$published_assets"
+          done

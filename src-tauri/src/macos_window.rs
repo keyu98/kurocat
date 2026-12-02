@@ -3,7 +3,7 @@ use std::ptr::NonNull;
 use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
-    NSApplicationDidChangeScreenParametersNotification, NSNormalWindowLevel, NSScreen,
+    NSApplicationDidChangeScreenParametersNotification, NSEvent, NSNormalWindowLevel, NSScreen,
     NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior as Behavior,
 };
 use objc2_core_foundation::{CFRetained, CFUUID};
@@ -15,6 +15,7 @@ use tauri::menu::{CheckMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::config::save_settings;
+use crate::edge_peek::{dock_position, find_edge, ScreenEdge};
 use crate::AppState;
 
 const DISPLAY_ITEM_PREFIX: &str = "mac_display:";
@@ -101,6 +102,33 @@ pub fn place(window: &WebviewWindow, preferred: Option<&str>) -> bool {
     .unwrap_or(false)
 }
 
+pub fn finish_edge_drag(window: &WebviewWindow, normal_grab: Option<[f64; 2]>) -> Option<ScreenEdge> {
+    with_native_window(window, |mtm, native| {
+        let pointer = NSEvent::mouseLocation();
+        let screens = NSScreen::screens(mtm);
+        let screen = screens.iter().find(|screen| {
+            let frame = screen.frame();
+            (frame.origin.x..frame.origin.x + frame.size.width).contains(&pointer.x)
+                && (frame.origin.y..frame.origin.y + frame.size.height).contains(&pointer.y)
+        })?;
+        let work = screen.visibleFrame();
+        let frame = native.frame();
+        let area = [work.origin.x, -work.origin.y - work.size.height,
+            work.origin.x + work.size.width, -work.origin.y];
+        let edge = find_edge((pointer.x, -pointer.y), area, 22.0);
+        if let Some(edge) = edge {
+            let (x, y) = dock_position(edge, area, (frame.size.width, frame.size.height),
+                (frame.origin.x, -frame.origin.y - frame.size.height));
+            native.setFrameOrigin(NSPoint::new(x, -y - frame.size.height));
+        } else if let Some([grab_x, grab_y]) = normal_grab {
+            let x = (pointer.x - grab_x).clamp(area[0], (area[2] - frame.size.width).max(area[0]));
+            let y = (-pointer.y - grab_y).clamp(area[1], (area[3] - frame.size.height).max(area[1]));
+            native.setFrameOrigin(NSPoint::new(x, -y - frame.size.height));
+        }
+        edge
+    })?
+}
+
 pub fn resize_pinned(window: &WebviewWindow, width: f64, height: f64) {
     let window = window.clone();
     let _ = window.clone().run_on_main_thread(move || {
@@ -179,6 +207,7 @@ pub fn create_display_menu(app: &AppHandle) -> tauri::Result<Submenu<tauri::Wry>
 
     let handle = app.clone();
     let observer = RcBlock::new(move |_: NonNull<NSNotification>| {
+        crate::set_edge_peek(&handle, None);
         restore_pinned_position(&handle);
         let _ = refresh_menu(&handle);
     });
@@ -272,6 +301,7 @@ pub fn handle_display_menu(app: &AppHandle, item_id: &str) {
             return;
         }
     }
+    crate::set_edge_peek(app, None);
     let position = window.outer_position().ok();
     let state = app.state::<AppState>();
     let updated = {

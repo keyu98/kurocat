@@ -281,7 +281,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             ],
         )?
     };
-    #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
+    #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
     let check_update = MenuItem::with_id(
         app,
         "check_update",
@@ -319,7 +319,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &obs_menu,
             #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
             &mcp_toggle,
-            #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
             &check_update,
             &sep2,
             &quit,
@@ -350,7 +350,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &obs_menu,
             #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
             &mcp_toggle,
-            #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
             &check_update,
             &sep2,
             &quit,
@@ -379,7 +379,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &obs_menu,
             #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
             &mcp_toggle,
-            #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
             &check_update,
             &sep2,
             &quit,
@@ -421,6 +421,20 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             }
         });
     }
+
+    #[cfg(all(feature = "duo", not(any(feature = "facai-only", feature = "tudou-only"))))]
+    app.listen("kuro-update-status", move |event| {
+        let Ok(status) = serde_json::from_str::<crate::updater::UpdateProgressEvent>(event.payload()) else {
+            return;
+        };
+        let Some(info) = status.info else { return };
+        let label = if info.has_update && info.download_url.is_some() {
+            format!("更新至 v{}", info.latest_version)
+        } else {
+            format!("检查更新 (v{})", info.current_version)
+        };
+        let _ = check_update.set_text(label);
+    });
 
     TrayIconBuilder::with_id("kuro-tray")
         .icon(icon)
@@ -677,44 +691,10 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                 "mac_open_accessibility" => {
                     crate::input_hook::macos_hook::open_macos_privacy_pane("accessibility");
                 }
-                "check_update" => {
-                    let app_clone = app.clone();
-                    set_pet_visible(app, true);
-                    let _ = app_clone.emit(
-                        "kuro-update-status",
-                        crate::updater::UpdateProgressEvent {
-                            stage: "checking".to_string(),
-                            message: "正在检查新版本...".to_string(),
-                            info: None,
-                        },
-                    );
-                    std::thread::spawn(move || match crate::updater::check_latest_update() {
-                        Ok(info) => {
-                            let (stage, msg) = if info.has_update {
-                                ("available", format!("发现新版本 v{}", info.latest_version))
-                            } else {
-                                ("up_to_date", format!("已是最新版本 v{}", info.current_version))
-                            };
-                            let _ = app_clone.emit(
-                                "kuro-update-status",
-                                crate::updater::UpdateProgressEvent {
-                                    stage: stage.to_string(),
-                                    message: msg,
-                                    info: Some(info),
-                                },
-                            );
-                        }
-                        Err(err) => {
-                            let _ = app_clone.emit(
-                                "kuro-update-status",
-                                crate::updater::UpdateProgressEvent {
-                                    stage: "error".to_string(),
-                                    message: err,
-                                    info: None,
-                                },
-                            );
-                        }
-                    });
+                "check_update" if crate::updater::ENABLED => {
+                    let app = app.clone();
+                    set_pet_visible(&app, true);
+                    std::thread::spawn(move || crate::updater::check_or_install_from_tray(&app));
                 }
                 "reset_pos" => reset_window_position(app),
                 "quit" => {

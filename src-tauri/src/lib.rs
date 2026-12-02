@@ -4,6 +4,7 @@ mod cats;
 mod config;
 #[cfg(any(windows, target_os = "macos"))]
 mod drag_shake;
+mod edge_peek;
 mod game_detect;
 mod input_hook;
 #[cfg(target_os = "macos")]
@@ -27,6 +28,7 @@ use config::{
     normalize_tail_key_ids, normalize_tail_key_mode, save_settings, set_windows_autostart,
     try_save_settings, AppSettings,
 };
+use edge_peek::{EdgePeek, ScreenEdge};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -106,6 +108,7 @@ fn resize_window_anchored_bottom_right(
     layout: &str,
     scale: f64,
 ) -> Option<(i32, i32)> {
+    set_edge_peek(win.app_handle(), None);
     let (new_w, new_h) = window_dimensions(layout, scale);
     #[cfg(target_os = "macos")]
     if win
@@ -262,6 +265,7 @@ pub struct AppState {
     pub menu_creating: Arc<AtomicBool>,
     pub menu_opened_at: Arc<Mutex<Instant>>,
     pub dragging: Arc<AtomicBool>,
+    edge_peek: Arc<Mutex<EdgePeek>>,
     pub mcp_enabled: Arc<AtomicBool>,
     pub update_banner_open: Arc<AtomicBool>,
     pub paused_guard: Arc<AtomicBool>,
@@ -713,6 +717,59 @@ fn set_dragging(state: State<'_, AppState>, dragging: bool) {
     state.dragging.store(dragging, Ordering::Relaxed);
 }
 
+fn set_edge_peek(app: &AppHandle, edge: Option<ScreenEdge>) {
+    if !config::DUO_EDITION {
+        return;
+    }
+    let state = app.state::<AppState>();
+    let mut peek = state.edge_peek.lock().unwrap();
+    if peek.edge == edge {
+        return;
+    }
+    *peek = EdgePeek { edge, hit_bounds: Vec::new() };
+    drop(peek);
+    let _ = app.emit("kuro-edge-peek", edge);
+}
+
+#[tauri::command]
+fn clear_edge_peek(app: AppHandle) {
+    set_edge_peek(&app, None);
+}
+
+#[tauri::command]
+fn set_edge_peek_bounds(state: State<'_, AppState>, bounds: Vec<[f64; 4]>) {
+    let mut peek = state.edge_peek.lock().unwrap();
+    if peek.edge.is_some()
+        && bounds.len() <= 2
+        && bounds.iter().flatten().all(|value| (0.0..=1.0).contains(value))
+    {
+        peek.hit_bounds = bounds;
+    }
+}
+
+#[cfg(windows)]
+fn dock_windows_pet_at_pointer(win: &tauri::WebviewWindow) -> Option<ScreenEdge> {
+    let pointer = win.cursor_position().ok()?;
+    let monitor = win.monitor_from_point(pointer.x, pointer.y).ok()??;
+    let work = monitor.work_area();
+    let (origin, size) = if work.size.width > 0 && work.size.height > 0 {
+        (work.position, work.size)
+    } else {
+        (*monitor.position(), *monitor.size())
+    };
+    let (left, top) = (f64::from(origin.x), f64::from(origin.y));
+    let area = [left, top, left + f64::from(size.width), top + f64::from(size.height)];
+    let edge = edge_peek::find_edge((pointer.x, pointer.y), area, 22.0 * monitor.scale_factor())?;
+    let position = win.outer_position().ok()?;
+    let size = win.outer_size().ok()?;
+    let (x, y) = edge_peek::dock_position(
+        edge, area, (f64::from(size.width), f64::from(size.height)),
+        (f64::from(position.x), f64::from(position.y)),
+    );
+    win.set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32)).ok()?;
+    Some(edge)
+}
+
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum PetDragFeedback {
@@ -753,6 +810,8 @@ async fn start_pet_drag(
     app: AppHandle,
     webview: tauri::Webview,
     on_drag: Option<JavaScriptChannelId>,
+    edge_peek: Option<bool>,
+    normal_grab: Option<[f64; 2]>,
 ) -> bool {
     let on_drag: Option<Channel<PetDragFeedback>> = on_drag.map(|id| id.channel_on(webview));
 
@@ -792,8 +851,8 @@ async fn start_pet_drag(
         if unsafe { GetCursorPos(&mut start_pt) } == 0 {
             return false;
         }
-        let offset_x = start_pt.x - start_wx;
-        let offset_y = start_pt.y - start_wy;
+        let mut offset_x = start_pt.x - start_wx;
+        let mut offset_y = start_pt.y - start_wy;
         // Keep the starting monitor's scale for the whole gesture, including a screen crossing.
         let scale = if on_drag.is_some() {
             win.scale_factor().unwrap_or(1.0)
@@ -810,9 +869,12 @@ async fn start_pet_drag(
         state.dragging.store(true, Ordering::Relaxed);
         let dragging_flag = state.dragging.clone();
 
-        let _ = tauri::async_runtime::spawn_blocking(move || {
+        let can_peek = config::DUO_EDITION && !is_win7 && edge_peek.unwrap_or(false);
+        let drag_app = app.clone();
+        let moved = tauri::async_runtime::spawn_blocking(move || {
             let mut last_x = start_wx;
             let mut last_y = start_wy;
+            let mut moved = false;
             let hwnd = hwnd_raw as windows_sys::Win32::Foundation::HWND;
 
             loop {
@@ -822,6 +884,14 @@ async fn start_pet_drag(
                 }
                 let mut pt = POINT { x: 0, y: 0 };
                 if unsafe { GetCursorPos(&mut pt) } != 0 {
+                    if can_peek && !moved && f64::from(pt.x - start_pt.x).hypot(f64::from(pt.y - start_pt.y)) >= 10.0 * scale {
+                        moved = true;
+                        if let Some([x, y]) = normal_grab {
+                            offset_x = (x * scale).round() as i32;
+                            offset_y = (y * scale).round() as i32;
+                        }
+                        set_edge_peek(&drag_app, None);
+                    }
                     sample_drag(f64::from(pt.x) / scale, f64::from(pt.y) / scale);
                     let (v_left, v_top, v_w, v_h) = unsafe {
                         (
@@ -831,16 +901,20 @@ async fn start_pet_drag(
                             GetSystemMetrics(SM_CYVIRTUALSCREEN),
                         )
                     };
-                    let (nx, ny) = clamp_pet_drag_position(
-                        pt.x - offset_x,
-                        pt.y - offset_y,
-                        win_w,
-                        win_h,
-                        v_left,
-                        v_top,
-                        v_w,
-                        v_h,
-                    );
+                    let (nx, ny) = if can_peek && normal_grab.is_some() && !moved {
+                        (start_wx, start_wy)
+                    } else {
+                        clamp_pet_drag_position(
+                            pt.x - offset_x,
+                            pt.y - offset_y,
+                            win_w,
+                            win_h,
+                            v_left,
+                            v_top,
+                            v_w,
+                            v_h,
+                        )
+                    };
                     if nx != last_x || ny != last_y {
                         last_x = nx;
                         last_y = ny;
@@ -877,9 +951,14 @@ async fn start_pet_drag(
                 std::thread::sleep(Duration::from_millis(8));
             }
             dragging_flag.store(false, Ordering::Relaxed);
+            moved
         })
-        .await;
+        .await
+        .unwrap_or(false);
 
+        if moved {
+            set_edge_peek(&app, dock_windows_pet_at_pointer(&win));
+        }
         save_window_pos(app);
         true
     }
@@ -901,20 +980,33 @@ async fn start_pet_drag(
             return false;
         }
 
-        let _ = tauri::async_runtime::spawn_blocking(move || {
+        let can_peek = config::DUO_EDITION && edge_peek.unwrap_or(false);
+        let moved = tauri::async_runtime::spawn_blocking(move || {
+            let mut moved = false;
             while left_mouse_pressed() {
-                if let Some((x, y)) = cursor_pos_points() {
-                    sample_drag(x, y);
+                if let Some((cx, cy)) = cursor_pos_points() {
+                    if can_peek && !moved && (cx - x).hypot(cy - y) >= 10.0 {
+                        moved = true;
+                    }
+                    sample_drag(cx, cy);
                 }
                 std::thread::sleep(Duration::from_millis(8));
             }
+            moved
         })
-        .await;
+        .await
+        .unwrap_or(false);
+        if moved {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                set_edge_peek(&handle, macos_window::finish_edge_drag(&win, normal_grab));
+            });
+        }
         true
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
-        let _ = (app, on_drag);
+        let _ = (app, on_drag, edge_peek, normal_grab);
         false
     }
 }
@@ -931,7 +1023,7 @@ fn get_app_version() -> String {
 
 #[tauri::command]
 fn get_cached_update_info() -> Option<updater::UpdateInfo> {
-    if config::PET_EDITION {
+    if !updater::ENABLED {
         None
     } else {
         updater::get_cached_update_info()
@@ -940,7 +1032,7 @@ fn get_cached_update_info() -> Option<updater::UpdateInfo> {
 
 #[tauri::command]
 async fn check_for_update() -> Result<updater::UpdateInfo, String> {
-    if config::PET_EDITION {
+    if !updater::ENABLED {
         return Err(format!("{}专版独立更新", config::APP_NAME));
     }
     tauri::async_runtime::spawn_blocking(updater::check_latest_update)
@@ -949,18 +1041,20 @@ async fn check_for_update() -> Result<updater::UpdateInfo, String> {
 }
 
 #[tauri::command]
-async fn install_update(app: AppHandle, info: updater::UpdateInfo) -> Result<(), String> {
-    if config::PET_EDITION {
+async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+    if !updater::ENABLED {
         return Err(format!("{}专版独立更新", config::APP_NAME));
     }
-    tauri::async_runtime::spawn_blocking(move || updater::perform_update_install(&app, info))
+    tauri::async_runtime::spawn_blocking(move || updater::perform_update_install(&app, &version))
         .await
         .map_err(|e| format!("安装更新任务异常: {}", e))?
 }
 
 #[tauri::command]
-fn open_release_page(url: String) {
-    updater::open_url_in_browser(&url);
+fn open_release_page() {
+    if updater::ENABLED {
+        updater::open_release_page();
+    }
 }
 
 #[tauri::command]
@@ -1201,6 +1295,7 @@ pub fn apply_tail_key_mode_and_save(app: &AppHandle, mode: &str) {
 
 #[cfg(target_os = "macos")]
 pub fn reset_window_position(app: &AppHandle) {
+    set_edge_peek(app, None);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some(win) = handle.get_webview_window("main") else {
@@ -1220,6 +1315,7 @@ pub fn reset_window_position(app: &AppHandle) {
 
 #[cfg(not(target_os = "macos"))]
 pub fn reset_window_position(app: &AppHandle) {
+    set_edge_peek(app, None);
     if let Some(win) = app.get_webview_window("main") {
         #[cfg(windows)]
         if windows_display::reset_position(app, &win) {
@@ -1751,6 +1847,7 @@ fn start_hit_test_loop(
     paused_guard: Arc<AtomicBool>,
 ) {
     let tail_picker_bounds = app.state::<AppState>().tail_picker_bounds.clone();
+    let edge_peek = app.state::<AppState>().edge_peek.clone();
     std::thread::spawn(move || {
         let mut last_ignore: Option<bool> = None;
         let mut last_cursor: (i32, i32) = (i32::MIN, i32::MIN);
@@ -1955,7 +2052,15 @@ fn start_hit_test_loop(
             let pet_ry = (ry - pet_y0) / pet_h_frac;
             let inside_pet = pet_rx >= 0.0 && pet_rx <= 1.0 && pet_ry >= 0.0 && pet_ry <= 1.0;
 
-            let (over_interactive, raw_over_cat) = if inside_pet {
+            let peek_hit = if config::DUO_EDITION {
+                let peek = edge_peek.lock().unwrap();
+                peek.edge.map(|_| peek.contains(rx, ry))
+            } else {
+                None
+            };
+            let (over_interactive, raw_over_cat) = if let Some(over_head) = peek_hit {
+                (over_head, over_head)
+            } else if inside_pet {
                 is_over_interactive_silhouette(pet_rx, pet_ry, is_108, duo_cooperation)
             } else {
                 (false, false)
@@ -2377,6 +2482,7 @@ pub fn run() {
             menu_creating,
             menu_opened_at,
             dragging,
+            edge_peek: Arc::new(Mutex::new(EdgePeek::default())),
             mcp_enabled,
             update_banner_open,
             paused_guard,
@@ -2492,8 +2598,10 @@ pub fn run() {
                 paused_for_setup,
             );
             start_storage_watcher(handle.clone());
-            if !config::PET_EDITION {
+            if updater::ENABLED {
                 updater::start_background_update_checker(handle.clone());
+            }
+            if !config::PET_EDITION {
                 let http_handle = handle.clone();
                 let mcp_port = if s.mcp_port == 0 { 27420 } else { s.mcp_port };
                 mcp::start_http_mcp_server(mcp_port, mcp_for_setup, move || {
@@ -2575,6 +2683,8 @@ pub fn run() {
             save_tail_picker_selection,
             set_dragging,
             start_pet_drag,
+            clear_edge_peek,
+            set_edge_peek_bounds,
             set_update_banner_open,
             is_win7_ulw_mode,
             win7_present_frame,
