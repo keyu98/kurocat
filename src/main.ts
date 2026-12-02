@@ -20,7 +20,7 @@ import {
 } from './keyboardLayout';
 import { isCollarColor, resolveCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import type { KuroCatEngine3D } from './catEngine3d';
-import { placeCatAtEdge, type ScreenEdge } from './screenEdgePeek';
+import { placeCatAtEdge, type HeadBounds, type ScreenEdge } from './screenEdgePeek';
 
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
@@ -168,13 +168,16 @@ const peekPawGroups = [...peekPaws.querySelectorAll('div')].map((group) => ({
   group, paws: [...group.querySelectorAll('span')],
 }));
 let peekEdge: ScreenEdge | null = null;
-let peekFrames: NonNullable<ReturnType<typeof placeCatAtEdge>>[] = [];
+let peekFrames: ReturnType<typeof placeCatAtEdge>[] = [];
 
 function peekGrabPoint(x: number, y: number): [number, number] | undefined {
   const rx = x / peekCanvas.clientWidth;
   const ry = y / peekCanvas.clientHeight;
-  const frame = peekFrames.find(({ hitBounds: [left, top, right, bottom] }) =>
-    left <= rx && rx <= right && top <= ry && ry <= bottom);
+  const frame = peekFrames.find((frame) => {
+    if (!frame) return false;
+    const [left, top, right, bottom] = frame.hitBounds;
+    return left <= rx && rx <= right && top <= ry && ry <= bottom;
+  });
   return frame?.sourcePoint(x, y);
 }
 
@@ -193,7 +196,7 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
   if (!ctx) return;
   let lastBounds = '';
   let lastSent = -Infinity;
-  engine3d?.setEdgePeek((heads) => {
+  const render = (heads: HeadBounds[]) => {
     const { clientWidth: width, clientHeight: height } = canvas3d;
     if (!width || !height) return;
     if (peekCanvas.width !== canvas3d.width) peekCanvas.width = canvas3d.width;
@@ -203,7 +206,7 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
     const frames = heads.map((head, index) => placeCatAtEdge(
       edge, head, width, height, heads.length === 1 ? 0.5 : index === 0 ? 0.30 : 0.70,
     ));
-    peekFrames = frames.filter((frame) => frame !== null);
+    peekFrames = frames;
     const skins = heads.length === 2 ? duoCooperationSkins(catList)
       : [catList.find((cat) => cat.id === settings.catBreed)];
     for (const [index, { group, paws }] of peekPawGroups.entries()) {
@@ -234,7 +237,7 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
     canvas3d.dataset.edgePeek = edge;
     peekCanvas.hidden = false;
     peekPaws.hidden = false;
-    const bounds = peekFrames.map((frame) => frame.hitBounds);
+    const bounds = frames.flatMap((frame) => frame ? [frame.hitBounds] : []);
     const now = performance.now();
     const key = bounds.flat().map((value) => value.toFixed(2)).join(',');
     if (key !== lastBounds && now - lastSent >= 60) {
@@ -242,7 +245,9 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
       lastSent = now;
       void invoke('set_edge_peek_bounds', { bounds }).catch(() => {});
     }
-  });
+  };
+  peekFrames = [];
+  engine3d?.setEdgePeek({ render, cursorAt: (index, x, y) => peekFrames[index]?.sourceNdc(x, y) });
 }
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
 const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;

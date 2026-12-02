@@ -1853,6 +1853,7 @@ fn start_hit_test_loop(
         let mut last_cursor: (i32, i32) = (i32::MIN, i32::MIN);
         let mut last_over_cat = false;
         let mut last_inside_pet = false;
+        let mut last_peek_edge = None;
         let mut last_alt_override = false;
         let mut last_effective_locked = false;
         let mut last_cursor_emit = Instant::now() - Duration::from_secs(1);
@@ -2052,11 +2053,11 @@ fn start_hit_test_loop(
             let pet_ry = (ry - pet_y0) / pet_h_frac;
             let inside_pet = pet_rx >= 0.0 && pet_rx <= 1.0 && pet_ry >= 0.0 && pet_ry <= 1.0;
 
-            let peek_hit = if config::DUO_EDITION {
+            let (peek_edge, peek_hit) = if config::DUO_EDITION {
                 let peek = edge_peek.lock().unwrap();
-                peek.edge.map(|_| peek.contains(rx, ry))
+                (peek.edge, peek.edge.map(|_| peek.contains(rx, ry)))
             } else {
-                None
+                (None, None)
             };
             let (over_interactive, raw_over_cat) = if let Some(over_head) = peek_hit {
                 (over_head, over_head)
@@ -2134,8 +2135,15 @@ fn start_hit_test_loop(
                 }
             }
 
+            // The peek canvas covers the whole window, including at small pet scales.
+            let (rel_x, rel_y, inside_window) = if peek_edge.is_some() {
+                (rx, ry, inside)
+            } else {
+                (pet_rx, pet_ry, inside_pet)
+            };
             let state_changed = over_cat != last_over_cat
                 || inside_pet != last_inside_pet
+                || peek_edge != last_peek_edge
                 || alt_override != last_alt_override
                 || effective_locked != last_effective_locked;
             let cursor_moved = last_cursor.0 == i32::MIN
@@ -2154,15 +2162,16 @@ fn start_hit_test_loop(
                 last_cursor = (cx, cy);
                 last_over_cat = over_cat;
                 last_inside_pet = inside_pet;
+                last_peek_edge = peek_edge;
                 last_alt_override = alt_override;
                 last_effective_locked = effective_locked;
                 last_cursor_emit = Instant::now();
                 let _ = app.emit(
                     "kuro-cursor",
                     WindowCursorInfo {
-                        rel_x: pet_rx,
-                        rel_y: pet_ry,
-                        inside_window: inside_pet,
+                        rel_x,
+                        rel_y,
+                        inside_window,
                         over_cat,
                         alt_override,
                     },

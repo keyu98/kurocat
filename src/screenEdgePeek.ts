@@ -40,14 +40,18 @@ export function placeCatAtEdge(
   const paws = side
     ? [[edgeX, edgeY + headWidth * 0.09], [edgeX, edgeY + headWidth * 0.33]]
     : [[edgeX - headWidth * 0.39, edgeY], [edgeX + headWidth * 0.39, edgeY]];
+  const sourcePoint = (px: number, py: number): [number, number] =>
+    [a * (px - tx) + b * (py - ty), -b * (px - tx) + a * (py - ty)];
   return {
     transform: [a, b, -b, a, tx, ty] as const,
     crop,
     hitBounds,
     pawWidth: headWidth * 0.23,
     paws: paws.map(([x, y], index) => ({ x, y, angle: gripAngle + (index === 0 ? -7 : 7) })),
-    sourcePoint(px: number, py: number): [number, number] {
-      return [a * (px - tx) + b * (py - ty), -b * (px - tx) + a * (py - ty)];
+    sourcePoint,
+    sourceNdc(relX: number, relY: number): [number, number] {
+      const [x, y] = sourcePoint(relX * width, relY * height);
+      return [x / width * 2 - 1, 1 - y / height * 2];
     },
   };
 }

@@ -43,7 +43,7 @@ interface DuoFrame {
   dizzy: number;
   dizzyAge: number;
   mouseActive: boolean;
-  cursor: THREE.Vector2 | null;
+  cursors: readonly (THREE.Vector2 | null)[] | null;
   collarsOn: boolean;
   pickup: PickupPose;
 }
@@ -198,8 +198,9 @@ class TypingCat3D extends SculptedCatActor3D {
     this.model.setSkin(skin);
   }
 
-  update(desk: KeyboardAndMouse3D, frame: DuoFrame, stage: ActorStage, glance: number, swat: SwatPose): void {
-    const { now, dt, eyesClosed, camera, reducedMotion, dizzy, dizzyAge, cursor, pickup } = frame;
+  update(desk: KeyboardAndMouse3D, frame: DuoFrame, stage: ActorStage, glance: number, swat: SwatPose,
+    cursor: THREE.Vector2 | null): void {
+    const { now, dt, eyesClosed, camera, reducedMotion, dizzy, dizzyAge, pickup } = frame;
     const { model } = this;
     const offset = desk.getLayoutId() === '108' ? 0.79 : 0.69;
     this.root.position.set(stage.x, stage.stride * 0.045, mix(0.12, -0.02, smoothstep(0.77, 0.90, stage.scale)));
@@ -606,12 +607,13 @@ export class DuoCooperation3D {
     this.flash.material.opacity = flash;
     this.flash.scale.setScalar(0.16 + flash * 0.095);
     if (frame.mouseActive) this.cats[0].wake(now);
-    if (frame.cursor) {
-      frame.camera.updateWorldMatrix(true, false);
-      for (const cat of this.cats) cat.wake(now);
-    }
+    if (frame.cursors) frame.camera.updateWorldMatrix(true, false);
     const swat = !eyesClosed && !frame.dizzy && !this.transition ? this.swat.pose(now * 1000) : null;
-    for (const [i, cat] of this.cats.entries()) cat.update(this.desk, frame, this.stage(cat, i, now), glance, cat.side > 0 ? swat : null);
+    for (const [i, cat] of this.cats.entries()) {
+      const cursor = frame.cursors?.[i] ?? null;
+      if (cursor) cat.wake(now);
+      cat.update(this.desk, frame, this.stage(cat, i, now), glance, cat.side > 0 ? swat : null, cursor);
+    }
     if (swat && this.swat.takeImpact(now * 1000)) {
       this.cats[1].contactPoint(this.impact);
       this.impactSide = swat.side;

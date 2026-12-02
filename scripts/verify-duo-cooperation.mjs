@@ -185,9 +185,14 @@ try {
     window.advance = (seconds) => {
       for (let i = 0; i < Math.round(seconds * 60); i++) g.update(1 / 60);
       g.renderer.render(g.scene, g.camera);
+      g.edgePeek?.render(g.cooperation?.projectHeads(g.camera) ?? [g.longhairModel.projectHead(g.camera)]);
     };
     window.press = (vk, repeat = false) => sendNative('kuro-input', { kind: 'keyDown', vk, repeat });
     window.release = (vk) => sendNative('kuro-input', { kind: 'keyUp', vk });
+    window.moveCursor = (relX, relY) => {
+      sendNative('kuro-cursor', { relX, relY, insideWindow: true, overCat: false });
+      advance(0.4);
+    };
     window.keyState = (id) => {
       const key = g.desk.getKeyById(id);
       const match = g.cooperation.cats.find((cat) => cat.paws.some((paw) => paw.stroke?.id === id));
@@ -250,6 +255,30 @@ try {
     'Each cat tracks the same pointer relative to its own position');
   assert.ok(cursorPoses.resting.every(({ x, y }) => Math.abs(x) < 0.02 && Math.abs(y) < 0.025),
     'Both cats relax their gaze when the pointer stops moving');
+
+  for (const [edge, angle] of [['left', 56], ['right', -56], ['top', 180], ['bottom', 0]]) {
+    const gaze = await page.evaluate(({ edge, angle }) => {
+      const rotation = angle * Math.PI / 180;
+      const read = () => g.cooperation.cats.map((cat) => {
+        const { x, y } = cat.model.eyes[0].uniforms.uGaze.value;
+        const u = x * innerWidth / 0.14;
+        const v = -y * innerHeight / 0.12;
+        return [u * Math.cos(rotation) - v * Math.sin(rotation), u * Math.sin(rotation) + v * Math.cos(rotation)];
+      });
+      sendNative('kuro-edge-peek', edge);
+      advance(0.3);
+      moveCursor(0.28, 0.28);
+      const before = read();
+      moveCursor(0.72, 0.28);
+      const right = read();
+      moveCursor(0.28, 0.72);
+      const down = read();
+      sendNative('kuro-edge-peek', null);
+      return before.map(([x, y], index) => [right[index][0] - x, down[index][1] - y]);
+    }, { edge, angle });
+    assert.ok(gaze.every(([right, down]) => right > 12 && down > 12),
+      `Both cats track right and down on the ${edge} edge: ${JSON.stringify(gaze)}`);
+  }
 
   for (const [layout, keyboardOrientation, modifierSide, vk, partnerKey] of [
     ['65', 'viewer', -1, 0x50, 'p'],
@@ -366,6 +395,18 @@ try {
   assert.equal(await page.evaluate(() => !g.isDuoCooperationActive && g.currentSkin.id === 'orange-white-longhair' && g.catRoot.visible), true);
   for (const id of ['orange-white-longhair', 'tudou']) {
     await page.evaluate((id) => { if (g.currentSkin.id !== id) updateTestSettings({ catBreed: id }); advance(1.7); }, id);
+    const gazeDelta = await page.evaluate(() => {
+      sendNative('kuro-edge-peek', 'top');
+      advance(0.3);
+      moveCursor(0.28, 0.2);
+      const start = g.longhairModel.eyes[0].uniforms.uGaze.value.x;
+      moveCursor(0.72, 0.2);
+      const end = g.longhairModel.eyes[0].uniforms.uGaze.value.x;
+      sendNative('kuro-edge-peek', null);
+      advance(0.4);
+      return start - end;
+    });
+    assert.ok(gazeDelta > 0.05, `The ${id} top-edge pose tracks the screen pointer: ${gazeDelta}`);
     const restingHeadScale = await page.evaluate(() => g.headMount.getWorldScale(g.tmpV1.clone()).y);
     await canvas.hover({ position: { x: 215, y: 205 } });
     await page.mouse.down();

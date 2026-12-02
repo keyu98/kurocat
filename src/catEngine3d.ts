@@ -11,6 +11,7 @@ import { DEFAULT_TAIL_KEY_IDS } from './catEngine';
 import { catAudio } from './audio';
 import { HeadPatSwat, normalizeSwatChance } from './headPatSwat';
 import { ScreenClawScratches3D } from './screenClawScratches3d';
+import type { HeadBounds } from './screenEdgePeek';
 import {
   FurShaderSystem,
   resolveFurPalette3D,
@@ -567,7 +568,10 @@ function createHeadsetMaterial(
  * (NO KeyCat white sticker rim, NO bobblehead neck seam, NO tall KeyCat ears, NO wired mouse).
  */
 export class KuroCatEngine3D {
-  private edgePeek: ((heads: import('./screenEdgePeek').HeadBounds[]) => void) | null = null;
+  private edgePeek: {
+    render(heads: HeadBounds[]): void;
+    cursorAt(index: number, relX: number, relY: number): [number, number] | undefined;
+  } | null = null;
   private readonly headPatSwat = new HeadPatSwat();
   private readonly pickup = new PetPickup3D();
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -642,6 +646,7 @@ export class KuroCatEngine3D {
 
   public setEdgePeek(peek: KuroCatEngine3D['edgePeek']): void {
     this.edgePeek = peek;
+    this.cursorActiveAt = -Infinity;
     if (peek) {
       this.finishPawHandoff();
       this.settleDuoTransition();
@@ -961,6 +966,7 @@ export class KuroCatEngine3D {
   private leftMouseDown = false;
   private rightMouseDown = false;
   private cursorNdc = new THREE.Vector2(0, 0);
+  private readonly edgeCursorNdc = [new THREE.Vector2(), new THREE.Vector2()];
   private cursorActiveAt = -100;
   private pointerSamples: Array<{ t: number; dist: number }> = [];
   private lastSampleX: number | null = null;
@@ -1770,7 +1776,7 @@ export class KuroCatEngine3D {
     if (this.edgePeek) {
       const heads = this.cooperation?.projectHeads(this.camera)
         ?? (this.longhairModel ? [this.longhairModel.projectHead(this.camera)] : []);
-      this.edgePeek(heads);
+      this.edgePeek.render(heads);
     }
 
     if (this.rafId !== frameId) return;
@@ -2323,8 +2329,10 @@ export class KuroCatEngine3D {
     if (delta > 0.0015) {
       this.cursorNdc.set(clamp(relX * 2 - 1, -1.6, 1.6), clamp(1 - relY * 2, -1.4, 1.4));
       this.cursorActiveAt = this.elapsed;
-      this.wakeRendering();
+      if (this.edgePeek && !this.privacyMode) this.wake();
+      else this.wakeRendering();
     }
+    if (this.edgePeek) return;
     if (this.cooperation) {
       this.raycaster.setFromCamera(this.cursorNdc, this.camera);
       const enabled = overCat && !this.pickup.moving && !this.privacyMode && !this.tailPickerActive && !this.leftMouseDown && !this.rightMouseDown &&
@@ -2440,6 +2448,12 @@ export class KuroCatEngine3D {
   }
 
   // ---- Internal helpers ----
+
+  private gazeCursor(index: number): THREE.Vector2 | null {
+    if (!this.edgePeek) return this.cursorNdc;
+    const point = this.edgePeek.cursorAt(index, this.lastCursorRelX, this.lastCursorRelY);
+    return point ? this.edgeCursorNdc[index].set(...point) : null;
+  }
 
   private wakeRendering(): void {
     // Only interrupt idle/sleep timers so active 60 FPS / 30 FPS pacing is never defeated by high-Hz mouse storms!
@@ -2629,11 +2643,11 @@ export class KuroCatEngine3D {
     if (this.cooperation) {
       this.privacyClose += ((this.privacyMode ? 1 : 0) - this.privacyClose) * approach(14, dt);
       this.updateHeadset(dt, t, true);
-      const canTrackCursor = !this.privacyMode && !this.tailPickerActive && !this.edgePeek && !this.cooperation.isTransitioning &&
-        !dizzy && !this.pickup.moving && pickup.amount < 0.03;
-      const cursor = canTrackCursor && t - this.cursorActiveAt < CURSOR_LOOK_SECONDS ? this.cursorNdc : null;
+      const canTrackCursor = !this.privacyMode && !this.tailPickerActive && !this.cooperation.isTransitioning &&
+        !dizzy && !this.pickup.moving && pickup.amount < 0.03 && t - this.cursorActiveAt < CURSOR_LOOK_SECONDS;
+      const cursors = canTrackCursor ? [this.gazeCursor(0), this.gazeCursor(1)] : null;
       catAudio.setPurrIntensity(this.cooperation.update({ now: t, dt, camera: this.camera, eyesClosed: this.privacyMode,
-        reducedMotion: this.cooperationReducedMotion, dizzy, dizzyAge, mouseActive: this.isMousing(), cursor,
+        reducedMotion: this.cooperationReducedMotion, dizzy, dizzyAge, mouseActive: this.isMousing(), cursors,
         collarsOn: this.collarId !== 'none', pickup }));
       const strike = this.cooperation.takeImpact(this.tmpFxPos);
       if (strike) this.clawScratches.strike(this.tmpFxPos, this.camera, t, strike);
@@ -2790,9 +2804,18 @@ export class KuroCatEngine3D {
     this.bend.bellySwell = this.sleepAmt * 0.095 + (typingActive ? 0.035 : 0);
 
     // 5) Head pose & silky eye tracking
-    const gx = Math.tanh(this.cursorNdc.x * 1.45);
-    const gy = Math.tanh(this.cursorNdc.y * 1.35);
     const lookCursor = t - this.cursorActiveAt < CURSOR_LOOK_SECONDS;
+    const edgeCursor = this.edgePeek && lookCursor ? this.gazeCursor(0) : null;
+    let cursorX = this.cursorNdc.x;
+    let cursorY = this.cursorNdc.y;
+    if (edgeCursor) {
+      this.camera.updateWorldMatrix(true, false);
+      const head = this.catRoot.localToWorld(this.tmpV1.set(0, HEAD_CY, 0)).project(this.camera);
+      cursorX = edgeCursor.x - head.x;
+      cursorY = edgeCursor.y - head.y;
+    }
+    const gx = Math.tanh(cursorX * 1.45);
+    const gy = Math.tanh(cursorY * 1.35);
 
     let targetYaw = 0;
     let targetPitch = -0.03;
@@ -2815,7 +2838,7 @@ export class KuroCatEngine3D {
       targetYaw = this.petX * 0.16;
       targetPitch = -0.10;
       targetRoll = Math.sin(this.rub) * 0.14;
-    } else if (lookCursor && (curiousNow || t - this.lastKey > 0.65)) {
+    } else if (lookCursor && (!this.edgePeek || edgeCursor) && (curiousNow || t - this.lastKey > 0.65)) {
       targetYaw = gx * (0.20 + curious * 0.14);
       targetPitch = -0.04 - gy * 0.14;
       targetRoll = gx * (0.05 + curious * 0.13);
