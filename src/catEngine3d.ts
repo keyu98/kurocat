@@ -45,6 +45,7 @@ const Z_SCALE = 0.82;
 const BODY_H = 1.98;
 const HEAD_CY = 1.56;
 const SOLO_CAT_SCALE = 0.90;
+const CURSOR_LOOK_SECONDS = 2.5;
 const collarRadius = (t: number) => 0.032 * (0.28 + 0.72 * smoothstep(0, 0.22, Math.min(t, 1 - t)));
 
 const LONGHAIR_TAIL_REST = [
@@ -2628,8 +2629,11 @@ export class KuroCatEngine3D {
     if (this.cooperation) {
       this.privacyClose += ((this.privacyMode ? 1 : 0) - this.privacyClose) * approach(14, dt);
       this.updateHeadset(dt, t, true);
+      const canTrackCursor = !this.privacyMode && !this.tailPickerActive && !this.edgePeek && !this.cooperation.isTransitioning &&
+        !dizzy && !this.pickup.moving && pickup.amount < 0.03;
+      const cursor = canTrackCursor && t - this.cursorActiveAt < CURSOR_LOOK_SECONDS ? this.cursorNdc : null;
       catAudio.setPurrIntensity(this.cooperation.update({ now: t, dt, camera: this.camera, eyesClosed: this.privacyMode,
-        reducedMotion: this.cooperationReducedMotion, dizzy, dizzyAge, mouseActive: this.isMousing(),
+        reducedMotion: this.cooperationReducedMotion, dizzy, dizzyAge, mouseActive: this.isMousing(), cursor,
         collarsOn: this.collarId !== 'none', pickup }));
       const strike = this.cooperation.takeImpact(this.tmpFxPos);
       if (strike) this.clawScratches.strike(this.tmpFxPos, this.camera, t, strike);
@@ -2788,7 +2792,7 @@ export class KuroCatEngine3D {
     // 5) Head pose & silky eye tracking
     const gx = Math.tanh(this.cursorNdc.x * 1.45);
     const gy = Math.tanh(this.cursorNdc.y * 1.35);
-    const lookCursor = t - this.cursorActiveAt < 2.5;
+    const lookCursor = t - this.cursorActiveAt < CURSOR_LOOK_SECONDS;
 
     let targetYaw = 0;
     let targetPitch = -0.03;

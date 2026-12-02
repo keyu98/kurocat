@@ -43,6 +43,7 @@ interface DuoFrame {
   dizzy: number;
   dizzyAge: number;
   mouseActive: boolean;
+  cursor: THREE.Vector2 | null;
   collarsOn: boolean;
   pickup: PickupPose;
 }
@@ -87,7 +88,7 @@ class TypingCat3D extends SculptedCatActor3D {
   private readonly home = new THREE.Vector3();
   private readonly target = new THREE.Vector3();
   private readonly arm = new THREE.QuadraticBezierCurve3();
-  private gaze = 0;
+  private readonly gaze = new THREE.Vector2();
   private lastActive = 0;
   private petUntil = -Infinity;
   private petX = 0;
@@ -145,7 +146,7 @@ class TypingCat3D extends SculptedCatActor3D {
   }
 
   clear(): void {
-    this.gaze = 0;
+    this.gaze.set(0, 0);
     this.tailStroke = null;
     for (const paw of this.paws) paw.stroke = null;
   }
@@ -198,7 +199,7 @@ class TypingCat3D extends SculptedCatActor3D {
   }
 
   update(desk: KeyboardAndMouse3D, frame: DuoFrame, stage: ActorStage, glance: number, swat: SwatPose): void {
-    const { now, dt, eyesClosed, camera, reducedMotion, dizzy, dizzyAge, pickup } = frame;
+    const { now, dt, eyesClosed, camera, reducedMotion, dizzy, dizzyAge, cursor, pickup } = frame;
     const { model } = this;
     const offset = desk.getLayoutId() === '108' ? 0.79 : 0.69;
     this.root.position.set(stage.x, stage.stride * 0.045, mix(0.12, -0.02, smoothstep(0.77, 0.90, stage.scale)));
@@ -217,23 +218,37 @@ class TypingCat3D extends SculptedCatActor3D {
     else if (this.sleepAt === -Infinity) this.sleepAt = now;
     this.sleepAmt = mix(this.sleepAmt, wantsSleep ? 1 : 0, approach(wantsSleep ? 1.7 : 7.8, dt));
     const sleep = this.sleepAmt;
-    const look = active?.stroke ? clamp((active.stroke.x - this.side * offset) * 2.0, -0.68, 0.68) : -this.side * 0.08;
-    this.gaze += (look - this.gaze) * approach(11, dt);
-    const gaze = (mix(this.gaze, -this.side * 0.86, Math.max(glance, stage.touch)) + (petting || swat ? this.petX * 0.6 : 0)) * (1 - dizzy);
+    let lookX = active?.stroke ? clamp((active.stroke.x - this.side * offset) * 2.0, -0.68, 0.68) : -this.side * 0.08;
+    const restGazeY = active ? -0.52 : -0.09;
+    let lookYOffset = 0;
+    const tracking = cursor && (swat || (!active && !this.tailStroke && !petting));
+    if (tracking) {
+      const head = this.root.localToWorld(this.target.set(0, this.headHeight, 0)).project(camera);
+      lookX = Math.tanh((cursor.x - head.x) * 1.45);
+      lookYOffset = Math.tanh((cursor.y - head.y) * 1.35) - restGazeY;
+    }
+    const follow = approach(11, dt);
+    this.gaze.x = mix(this.gaze.x, lookX, follow);
+    this.gaze.y = mix(this.gaze.y, lookYOffset, follow);
+    const partner = swat ? 0 : Math.max(glance, stage.touch);
+    const petGaze = petting || (swat && !tracking) ? this.petX * 0.6 : 0;
+    const gazeX = (mix(this.gaze.x, -this.side * 0.86, partner) + petGaze) * (1 - dizzy);
+    const gazeYOffset = this.gaze.y * (1 - partner) * (1 - dizzy);
     const breath = Math.sin(now * mix(2.1, 1.25, sleep) + this.side) * (0.011 + sleep * 0.012);
     const sway = dizzy > 0 && !reducedMotion ? Math.sin(dizzyAge * (model.shorthair ? 11 : 15) + this.side) * dizzy : 0;
     const nuzzle = petting ? (reducedMotion ? this.petX * 0.12 : Math.sin(now * 7.0) * 0.14 + this.petX * 0.10) : 0;
     const crouch = swat?.crouch ?? 0;
-    const wakePitch = (active ? 0.095 : -0.04) + sleep * (model.shorthair ? 0.38 : 0.23) + dizzy * 0.10 - (petting ? 0.08 : 0);
+    const wakePitch = (active ? 0.095 : -0.04) - gazeYOffset * 0.14 +
+      sleep * (model.shorthair ? 0.38 : 0.23) + dizzy * 0.10 - (petting ? 0.08 : 0);
     const pitch = eyesClosed ? 0.08 : mix(wakePitch, 0.11, pickup.relax * 0.75);
     this.head.position.set(nuzzle * 0.55 + sway * 0.11, this.headHeight + breath - sleep * (model.shorthair ? 0.28 : 0.20) - crouch * 0.11,
       sleep * (model.shorthair ? 0.26 : 0.16) + (petting ? 0.05 : 0));
-    this.head.rotation.set(pitch, gaze * 0.37,
+    this.head.rotation.set(pitch, gazeX * 0.37,
       -this.side * (glance + stage.touch) * 0.084 + nuzzle + sway * 0.23 + this.side * sleep * 0.12, 'YXZ');
     model.deform(this.head, { x: sway * 0.10, z: sleep * 0.11 + crouch * 0.1, squash: sleep * 0.18 + crouch * 0.07 - breath, bellySwell: breath }, sleep, pickup.relax);
     const blink = (now + (this.side < 0 ? 0.4 : 2.15)) % 4.8;
     const eyeOpen = petting ? 0.12 : swat || blink >= 0.14 ? 1 : 1 - Math.sin(blink / 0.14 * Math.PI);
-    model.pose(eyesClosed ? 0 : mix(eyeOpen * (1 - clamp(sleep * 1.9, 0, 1)), 0.92, dizzy), gaze, active ? -0.52 : -0.09,
+    model.pose(eyesClosed ? 0 : mix(eyeOpen * (1 - clamp(sleep * 1.9, 0, 1)), 0.92, dizzy), gazeX, restGazeY + gazeYOffset,
       swat?.anger ?? 0, dizzy > 0 ? { weight: dizzy, phase: reducedMotion ? 0 : dizzyAge * 4 + this.side * 0.6 } : undefined);
     this.headset.visible = this.visuals.headset.visible;
     this.headset.position.copy(this.visuals.headset.position);
@@ -591,6 +606,10 @@ export class DuoCooperation3D {
     this.flash.material.opacity = flash;
     this.flash.scale.setScalar(0.16 + flash * 0.095);
     if (frame.mouseActive) this.cats[0].wake(now);
+    if (frame.cursor) {
+      frame.camera.updateWorldMatrix(true, false);
+      for (const cat of this.cats) cat.wake(now);
+    }
     const swat = !eyesClosed && !frame.dizzy && !this.transition ? this.swat.pose(now * 1000) : null;
     for (const [i, cat] of this.cats.entries()) cat.update(this.desk, frame, this.stage(cat, i, now), glance, cat.side > 0 ? swat : null);
     if (swat && this.swat.takeImpact(now * 1000)) {

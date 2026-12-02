@@ -223,6 +223,34 @@ try {
   await page.evaluate(() => advance(0.8));
   assert.equal(await page.evaluate(() => g.cooperation.isTransitioning), false);
 
+  const cursorPoses = await page.evaluate(() => {
+    const readPoses = () => g.cooperation.cats.map((cat) => {
+      const { x, y } = cat.model.eyes[0].uniforms.uGaze.value;
+      return { x, y, yaw: cat.head.rotation.y, pitch: cat.head.rotation.x };
+    });
+    const move = (relX, relY) => {
+      sendNative('kuro-cursor', { relX, relY, insideWindow: false, overCat: false });
+      advance(0.35);
+      return readPoses();
+    };
+    const upperLeft = move(-0.2, -0.15);
+    const lowerRight = move(1.2, 1.15);
+    const between = move(0.5, -0.1);
+    advance(2.8);
+    return { upperLeft, lowerRight, between, resting: readPoses() };
+  });
+  for (const [index, left] of cursorPoses.upperLeft.entries()) {
+    const right = cursorPoses.lowerRight[index];
+    assert.ok(left.x < -0.07 && right.x > 0.07 && left.y > 0.04 && right.y < -0.04,
+      'Both cats track the pointer with their pupils, including outside the pet window');
+    assert.ok(left.yaw < -0.18 && right.yaw > 0.18 && right.pitch - left.pitch > 0.12,
+      'Both heads turn and tilt toward the pointer');
+  }
+  assert.ok(cursorPoses.between[0].x > 0.02 && cursorPoses.between[1].x < -0.02,
+    'Each cat tracks the same pointer relative to its own position');
+  assert.ok(cursorPoses.resting.every(({ x, y }) => Math.abs(x) < 0.02 && Math.abs(y) < 0.025),
+    'Both cats relax their gaze when the pointer stops moving');
+
   for (const [layout, keyboardOrientation, modifierSide, vk, partnerKey] of [
     ['65', 'viewer', -1, 0x50, 'p'],
     ['108', 'cat', 1, 0x69, 'np_9'],
@@ -318,6 +346,12 @@ try {
   await page.evaluate(() => { press(0x41); advance(0.28); });
   assert.deepEqual(await page.evaluate(() => g.cooperation.cats.map((cat) => cat.isAsleep)), [false, true]);
   await page.evaluate(() => {
+    sendNative('kuro-cursor', { relX: 1.15, relY: 0.35, insideWindow: false, overCat: false });
+    advance(0.32);
+  });
+  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => !cat.isAsleep)), true,
+    'Pointer movement also wakes the cat that was not typing');
+  await page.evaluate(() => {
     release(0x41);
     updateTestSettings({ tailKeyMode: 'custom', tailKeyIds: ['enter'] });
     press(0x0d);
@@ -402,7 +436,7 @@ try {
   assert.match(await page.locator('[data-breed="tudou-facai"]').getAttribute('class'), /\bactive\b/);
   assert.equal(await page.locator('[data-action="preview-paw-handoff"]').count(), 0);
   assert.deepEqual(errors, []);
-  console.log('Pair appearance, automatic handoffs, co-op keys, pickup and landing, screen-edge peeking, shake, dozing, personality, accessories, privacy and update actions passed');
+  console.log('Pair appearance, cursor tracking, automatic handoffs, co-op keys, pickup and landing, screen-edge peeking, shake, dozing, personality, accessories, privacy and update actions passed');
 } finally {
   await browser?.close();
   server.kill();
