@@ -47,6 +47,7 @@ try {
       downloadUrl: 'https://github.com/keyu98/kurocat/releases/download/v5.1.2-duo/TudouFacai-Windows-x64-v5.1.2.exe',
     };
     window.installCalls = [];
+    window.wandCalls = [];
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
       transformCallback(fn) { callbacks.set(++next, fn); return next; },
@@ -55,6 +56,14 @@ try {
         if (cmd === 'get_settings') return settings;
         if (cmd === 'get_cats') return [];
         if (cmd === 'get_app_version') return '5.1.0';
+        if (cmd === 'toggle_feather_wand' || cmd === 'stop_feather_wand') {
+          window.wandCalls.push(cmd);
+          return null;
+        }
+        if (cmd === 'attach_feather_wand') return { ...settings, spawnX: .20, spawnY: .78, headHeight: 86 };
+        if (cmd === 'feather_wand_cursor') {
+          return { x: .64, y: .42, inside: !new URLSearchParams(location.search).has('size-check') };
+        }
         if (cmd === 'check_for_update') return window.testUpdate;
         if (cmd === 'install_update') {
           window.installCalls.push(args);
@@ -476,8 +485,64 @@ try {
   await page.locator('[data-breed="tudou-facai"]').click();
   assert.match(await page.locator('[data-breed="tudou-facai"]').getAttribute('class'), /\bactive\b/);
   assert.equal(await page.locator('[data-action="preview-paw-handoff"]').count(), 0);
+  await page.locator('[data-tab="system"]').click();
+  const wandButton = page.getByRole('button', { name: '逗猫棒模式' });
+  assert.ok((await wandButton.boundingBox()).y < (await page.locator('.menu-tabs').boundingBox()).y);
+  await wandButton.click();
+  assert.deepEqual(await page.evaluate(() => wandCalls), ['toggle_feather_wand']);
+  await page.setViewportSize({ width: 960, height: 540 });
+  for (const [appearance, names] of [
+    ['tudou', '土豆'], ['orange-white-longhair', '发财'], ['tudou-facai', '土豆和发财'],
+  ]) {
+    await page.goto(`http://127.0.0.1:${port}/wand.html?appearance=${appearance}`);
+    await page.locator('#wand-status').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#wand-names').textContent(), `${names} · Esc 退出`);
+    const rendered = await page.evaluate(() => new Promise((resolve) => {
+      const gl = document.querySelector('#wand-canvas').getContext('webgl2');
+      if (!gl) return resolve(false);
+      requestAnimationFrame(() => {
+        const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+        const pixels = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        let opaque = 0;
+        let clear = 0;
+        for (let i = 3; i < pixels.length; i += 4) {
+          if (pixels[i] > 220) opaque += 1;
+          if (pixels[i] === 0) clear += 1;
+        }
+        resolve(opaque > 2500 && clear > opaque * 8);
+      });
+    }));
+    assert.ok(rendered, `${appearance} renders 3D cats into a transparent canvas`);
+    await page.evaluate(() => sendNative('kuro-input', { kind: 'keyDown', vk: 27, repeat: false }));
+    await page.waitForFunction(() => wandCalls.includes('stop_feather_wand'));
+  }
+  const heights = [];
+  for (const [width, height] of [[960, 540], [1440, 810]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`http://127.0.0.1:${port}/wand.html?appearance=tudou&size-check`);
+    await page.locator('#wand-status').waitFor({ state: 'visible' });
+    heights.push(await page.evaluate(() => new Promise((resolve) => {
+      const gl = document.querySelector('#wand-canvas').getContext('webgl2');
+      requestAnimationFrame(() => {
+        const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+        const pixels = new Uint8Array(w * h * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        let bottom = h;
+        let top = -1;
+        for (let i = 3; i < pixels.length; i += 4) {
+          if (pixels[i] < 220) continue;
+          const y = Math.floor(i / (w * 4));
+          bottom = Math.min(bottom, y);
+          top = y;
+        }
+        resolve(top - bottom + 1);
+      });
+    })));
+  }
+  assert.ok(heights[0] > 100 && Math.abs(heights[0] - heights[1]) <= 2, JSON.stringify(heights));
   assert.deepEqual(errors, []);
-  console.log('Pair appearance, cursor tracking, automatic handoffs, co-op keys, pickup and landing, screen-edge peeking, shake, dozing, personality, accessories, privacy and update actions passed');
+  console.log('Pair appearance, cursor tracking, co-op, pickup, screen-edge peeking, personality, privacy, updates, and 3D feather wand passed');
 } finally {
   await browser?.close();
   server.kill();

@@ -237,14 +237,15 @@ function makeCoatGeometry(
   return geometry;
 }
 
-function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = false): THREE.ShaderMaterial {
+function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = false, wandRig = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    defines: { [part]: 1, ...(shorthair ? { TUDOU: 1 } : {}) },
+    defines: { [part]: 1, ...(shorthair ? { TUDOU: 1 } : {}), ...(wandRig ? { WAND_RIG: 1 } : {}) },
     uniforms: {
       uCream: { value: new THREE.Color() },
       uGinger: { value: new THREE.Color() },
       uMark: { value: new THREE.Color() },
       uRuff: { value: new THREE.Color() },
+      ...(wandRig ? { uWandSpine: { value: new THREE.Vector3() } } : {}),
       ...(part === 'COAT' ? {
         uFlank: { value: new THREE.Color() },
         uOrange: { value: new THREE.Color() },
@@ -263,6 +264,9 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
         attribute float neckDepth;
         uniform mat4 uTorsoPose, uHeadPose;
         uniform float uSquash, uNeckBase, uNeckFill;
+        #ifdef WAND_RIG
+          uniform vec3 uWandSpine;
+        #endif
         varying vec3 vFace;
         varying float vHeadMix;
         #ifdef TUDOU
@@ -295,9 +299,25 @@ function sculptMaterial(part: 'COAT' | 'EAR' | 'LIMB' | 'SOLID', shorthair = fal
           float bend = smoothstep(uNeckBase, ${shorthair ? TUDOU_FACE_BASE : FACE_BASE}, position.y);
           vec4 torso = uTorsoPose * posed;
           torso.y *= 1.0 - uSquash * smoothstep(0.18, 1.98, position.y);
+          #ifdef WAND_RIG
+            // Reorient the cross-sections of the seated coat along the quadruped spine.
+            // Leave the face on its own rig so its shape does not follow the trunk.
+            float along = clamp(position.y / 1.25, 0.0, 1.0);
+            float width = mix(0.96, 0.83, smoothstep(0.15, 0.66, along));
+            float depth = 1.11 + uWandSpine.z;
+            vec3 standing = vec3(position.x * width,
+              0.54 + 0.11 * along - position.z * 0.69 + uWandSpine.y * sin(3.14159 * along),
+              (position.y - 0.64) * depth);
+            torso.xyz = mix(torso.xyz, standing, uWandSpine.x);
+            vec3 standingNormal = vec3(normal.x / width, -normal.z / 0.69,
+              (normal.y + 0.13 * normal.z) / depth);
+            posedNormal = mix(posedNormal, standingNormal, uWandSpine.x);
+            bend = mix(bend, smoothstep(${shorthair ? '0.96' : '1.02'},
+              ${shorthair ? '1.33' : '1.37'}, position.y), uWandSpine.x);
+          #endif
           posed = mix(torso, uHeadPose * posed, bend);
           posed.z += neckDepth * uNeckFill;
-          posedNormal = mix(mat3(uTorsoPose) * normal, mat3(uHeadPose) * normal, bend);
+          posedNormal = mix(mat3(uTorsoPose) * posedNormal, mat3(uHeadPose) * normal, bend);
         #else
           vLocation = position;
         #endif
@@ -865,8 +885,9 @@ export class LonghairModel3D {
     headPivot: number,
     earGeometry: THREE.BufferGeometry,
     public readonly shorthair = false,
+    wandRig = false,
   ) {
-    this.coat = sculptMaterial('COAT', shorthair);
+    this.coat = sculptMaterial('COAT', shorthair, wandRig);
     if (shorthair) attachTudouReference(this.coat);
     const surfaceZ = (x: number, y: number) => faceZ(x, y, shorthair);
     const noseY = shorthair ? TUDOU_NOSE_Y : NOSE_Y;
@@ -1150,5 +1171,9 @@ export class LonghairModel3D {
       eye.uniforms.uDizzy.value = dizziness?.weight ?? 0;
       eye.uniforms.uDizzyPhase.value = dizziness?.phase ?? 0;
     }
+  }
+
+  public setWandSpine(stance: number, arch: number, extension: number): void {
+    this.coat.uniforms.uWandSpine.value.set(stance, arch, extension);
   }
 }

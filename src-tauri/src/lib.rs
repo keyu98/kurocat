@@ -5,6 +5,7 @@ mod config;
 #[cfg(any(windows, target_os = "macos"))]
 mod drag_shake;
 mod edge_peek;
+mod feather_wand;
 mod game_detect;
 mod input_hook;
 #[cfg(target_os = "macos")]
@@ -184,6 +185,9 @@ fn resize_window_anchored_bottom_right(
 }
 
 pub fn is_pet_visible(app: &AppHandle) -> bool {
+    if feather_wand::is_visible(app) {
+        return true;
+    }
     #[cfg(windows)]
     if win_needs_win7_ulw() {
         return win7_layered::is_visible();
@@ -194,6 +198,11 @@ pub fn is_pet_visible(app: &AppHandle) -> bool {
 }
 
 pub fn set_pet_visible(app: &AppHandle, visible: bool) {
+    feather_wand::stop(app, false);
+    set_pet_window_visible(app, visible);
+}
+
+fn set_pet_window_visible(app: &AppHandle, visible: bool) {
     let on_top = app
         .state::<AppState>()
         .settings
@@ -269,6 +278,7 @@ pub struct AppState {
     pub mcp_enabled: Arc<AtomicBool>,
     pub update_banner_open: Arc<AtomicBool>,
     pub paused_guard: Arc<AtomicBool>,
+    wand: feather_wand::WandState,
 }
 
 #[derive(Clone, Serialize)]
@@ -2495,6 +2505,7 @@ pub fn run() {
             mcp_enabled,
             update_banner_open,
             paused_guard,
+            wand: feather_wand::WandState::default(),
         })
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -2685,6 +2696,11 @@ pub fn run() {
             update_settings,
             open_context_menu,
             close_context_menu,
+            feather_wand::toggle_feather_wand,
+            feather_wand::attach_feather_wand,
+            feather_wand::set_feather_wand_reference,
+            feather_wand::feather_wand_cursor,
+            feather_wand::stop_feather_wand,
             open_tail_picker_from_menu,
             preview_scale,
             set_menu_open,

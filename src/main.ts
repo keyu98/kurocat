@@ -21,6 +21,7 @@ import {
 import { isCollarColor, resolveCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import type { KuroCatEngine3D } from './catEngine3d';
 import { placeCatAtEdge, type HeadBounds, type ScreenEdge } from './screenEdgePeek';
+import { toggleFeatherWand } from './wandMenu';
 
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
@@ -1201,6 +1202,10 @@ async function bootstrap(): Promise<void> {
   let dragChannel: Channel<PetDragFeedback> | undefined;
   if (DUO_EDITION) {
     await listen<ScreenEdge | null>('kuro-edge-peek', (event) => applyEdgePeek(event.payload));
+    await listen('kuro-feather-wand-reference', () => {
+      const fraction = active3d ? engine3d?.featherWandHeadFraction() : null;
+      if (fraction) void invoke('set_feather_wand_reference', { catBreed: settings.catBreed, fraction });
+    });
   }
   await listen<WindowCursorInfo>('kuro-cursor', (ev) => {
     const c = ev.payload;
@@ -1376,6 +1381,9 @@ async function bootstrap(): Promise<void> {
     }
 
     switch (target.dataset.action) {
+      case 'feather-wand':
+        if (target instanceof HTMLButtonElement && DUO_EDITION && !isWin7Ulw) void toggleFeatherWand(target);
+        break;
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
         break;
@@ -1426,6 +1434,9 @@ async function bootstrap(): Promise<void> {
   // transparency (zero white box, zero jagged edges) on both Aero and Win7 Basic desktops.
   try {
     const useWin7Ulw = await invoke<boolean>('is_win7_ulw_mode');
+    if (DUO_EDITION && !useWin7Ulw) {
+      document.querySelector('[data-action="feather-wand"]')?.classList.remove('hidden');
+    }
     if (useWin7Ulw) {
       isWin7Ulw = true;
       activateRenderEngine();

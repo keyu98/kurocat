@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "feather-wand",
+  "description": "Read desktop inputs while the feather wand overlay is open",
+  "windows": ["feather-wand"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

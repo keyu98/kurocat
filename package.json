@@ -1,6 +1,6 @@
 {
   "name": "kuro-cat-pet",
-  "version": "5.1.3",
+  "version": "5.1.4",
   "private": true,
   "description": "Adorable transparent black cat desktop typing & mouse companion for Windows and macOS",
   "type": "module",
@@ -9,6 +9,7 @@
     "test:swat:browser": "node scripts/verify-head-pat-swat.mjs",
     "test:tudou:browser": "node scripts/verify-head-pat-swat.mjs --tudou",
     "test:duo:browser": "node scripts/verify-duo-cooperation.mjs",
+    "test:wand": "node --test tests/featherWand.test.mjs",
     "preview:tudou:reference": "node scripts/compare-tudou-reference.mjs",
     "preview:tudou:muzzle": "node scripts/compare-tudou-muzzle.mjs",
     "preview:tudou:chin": "node scripts/compare-tudou-chin.mjs",

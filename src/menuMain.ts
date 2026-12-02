@@ -4,7 +4,8 @@ import { normalizeSwatChance } from './headPatSwat';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_EDITION, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
+import { toggleFeatherWand } from './wandMenu';
 import type { KeyboardLayoutId } from './keyboardLayout';
 
 interface AppSettings {
@@ -446,6 +447,9 @@ async function bootstrap(): Promise<void> {
   if (isWin7) {
     document.documentElement.classList.add('win7-ulw-mode');
   }
+  if (DUO_EDITION && !isWin7) {
+    document.querySelector('[data-action="feather-wand"]')?.classList.remove('hidden');
+  }
 
   document.getElementById('btn-close-menu')?.addEventListener('click', () => closeMenu());
 
@@ -551,6 +555,9 @@ async function bootstrap(): Promise<void> {
     }
 
     switch (target.dataset.action) {
+      case 'feather-wand':
+        if (target instanceof HTMLButtonElement && DUO_EDITION && !isWin7) void toggleFeatherWand(target);
+        break;
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
         break;

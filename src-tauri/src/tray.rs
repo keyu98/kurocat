@@ -42,6 +42,14 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         false,
         None::<&str>,
     )?;
+    #[cfg(feature = "duo")]
+    let feather_wand = MenuItem::with_id(
+        app,
+        "feather_wand",
+        "逗猫棒模式（开始 / 退出）",
+        crate::feather_wand::supported(),
+        None::<&str>,
+    )?;
     #[cfg(windows)]
     let restart_as_admin = {
         let elevated = crate::win_is_elevated();
@@ -299,6 +307,8 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         app,
         &[
             &toggle_show,
+            #[cfg(feature = "duo")]
+            &feather_wand,
             &pause_guard,
             &restart_as_admin,
             &sep1,
@@ -331,6 +341,8 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         app,
         &[
             &toggle_show,
+            #[cfg(feature = "duo")]
+            &feather_wand,
             &pause_guard,
             &sep1,
             &click_through,
@@ -362,6 +374,8 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         app,
         &[
             &toggle_show,
+            #[cfg(feature = "duo")]
+            &feather_wand,
             &pause_guard,
             &sep1,
             &click_through,
@@ -467,6 +481,15 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         .on_menu_event(move |app, event| {
             let state = app.state::<AppState>();
             match event.id().as_ref() {
+                #[cfg(feature = "duo")]
+                "feather_wand" => {
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(error) = crate::feather_wand::toggle_feather_wand(handle).await {
+                            eprintln!("[kurocat] {error}");
+                        }
+                    });
+                }
                 "toggle_show" => {
                     if state.paused_guard.load(std::sync::atomic::Ordering::SeqCst) {
                         state
