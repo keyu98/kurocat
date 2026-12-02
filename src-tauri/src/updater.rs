@@ -1139,11 +1139,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<bool, Stri
     if !work_dir.status.success() {
         return Err("应用安装目录不可写，请将 App 拷贝到可写目录后重试".to_string());
     }
-    let temp_dir = PathBuf::from(
-        String::from_utf8_lossy(&work_dir.stdout)
-            .trim_end_matches('\n')
-            .as_ref(),
-    );
+    let temp_dir = PathBuf::from(String::from_utf8_lossy(&work_dir.stdout).trim_end_matches('\n'));
     let result = stage_macos_update(app, info, url, &app_bundle, &temp_dir);
     if result.is_err() {
         let _ = std::fs::remove_dir_all(&temp_dir);
