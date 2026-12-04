@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DUO_CAT_ID, ORANGE_WHITE_LONGHAIR, TUDOU } from './catSkins';
-import { DesktopFish, EdgeRoute, ease, FISH_KINDS, lerp, unit, type CaughtFish, type FishKind, type FishingLoop, type Insets } from './fishing';
+import { DesktopFish, EdgeRoute, ease, lerp, unit, type CaughtFish, type FishKind, type FishingLoop, type Insets } from './fishing';
 import { FishingBoat3D } from './fishingBoat3d';
 import { FishingCat3D } from './fishingCat3d';
 import { disposeFishingMeshes, FishModel3D, FishSchool3D } from './fishingFish3d';
@@ -24,7 +24,7 @@ export class FishingScene3D {
   private readonly school = new FishSchool3D();
   private readonly swimmers: DesktopFish[] = [];
   private readonly released = new Set<number>();
-  private readonly counts = { crucian: 0, topmouth: 0, blueLoach: 0 };
+  private readonly counts = new Map<FishKind, number>();
   private width = 1;
   private height = 1;
   private boatLimits: Hitbox = [0, 0, 1, 1];
@@ -46,12 +46,6 @@ export class FishingScene3D {
     this.boat.root.rotation.x = .64;
     this.scene.add(this.boat.root, this.school.root);
     fishingLights(this.scene);
-    for (const kind of FISH_KINDS) {
-      const model = new FishModel3D(kind);
-      model.root.visible = false;
-      this.catchModels.set(kind, model);
-      this.boat.root.add(model.root);
-    }
   }
 
   setAppearance(appearance: FishingAppearance): void {
@@ -157,7 +151,8 @@ export class FishingScene3D {
     for (let i = this.swimmers.length - 1; i >= 0; i -= 1) {
       const swimmer = this.swimmers[i];
       if (next.has(swimmer.record.id)) continue;
-      this.counts[swimmer.record.kind] -= 1;
+      const { kind } = swimmer.record;
+      this.counts.set(kind, this.counts.get(kind)! - 1);
       this.released.delete(swimmer.record.id);
       this.swimmers.splice(i, 1);
       if (this.watched === swimmer) this.watched = undefined;
@@ -166,7 +161,7 @@ export class FishingScene3D {
       if (this.released.has(record.id)) continue;
       this.released.add(record.id);
       this.swimmers.push(new DesktopFish(record, this.swimmers.length, time));
-      this.counts[record.kind] += 1;
+      this.counts.set(record.kind, (this.counts.get(record.kind) ?? 0) + 1);
     }
   }
 
@@ -230,7 +225,12 @@ export class FishingScene3D {
   private animateCatch(loop: FishingLoop): void {
     for (const model of this.catchModels.values()) model.root.visible = false;
     if (loop.phase !== 'reel' || !loop.target || loop.age < .15) return;
-    const model = this.catchModels.get(loop.target)!;
+    let model = this.catchModels.get(loop.target);
+    if (!model) {
+      model = new FishModel3D(loop.target);
+      this.catchModels.set(loop.target, model);
+      this.boat.root.add(model.root);
+    }
     const flight = unit((loop.age - .15) / 1.83);
     const bob = this.boat.floatAt;
     const land = this.boat.landing;

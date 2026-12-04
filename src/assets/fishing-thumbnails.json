@@ -1,0 +1,21 @@
+{
+  "columns": 5,
+  "rows": 3,
+  "indices": {
+    "crucian": 0,
+    "topmouth": 1,
+    "blueLoach": 2,
+    "goldenWhiteCloud": 3,
+    "rosyBitterling": 4,
+    "silverHalfbeak": 5,
+    "tigerBarb": 6,
+    "calicoKoi": 7,
+    "jadeGoby": 8,
+    "pearlGourami": 9,
+    "cloudedCatfish": 10,
+    "telescopeGoldfish": 11,
+    "emeraldBetta": 12,
+    "checkerPuffer": 13,
+    "flowerEel": 14
+  }
+}

@@ -1,20 +1,30 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import * as THREE from 'three';
+import thumbnailAtlas from './assets/fishing-thumbnails.json';
 import { FISH_KINDS, FISH_SPECIES, type CaughtFish, type FishingJournal, type FishKind } from './fishing';
 import { disposeFishingMeshes, FishModel3D } from './fishingFish3d';
 import { fishingLights, fishingRenderer } from './fishingRender3d';
 
 type View = 'today' | 'history' | 'guide';
+interface FishCounts { caught: number; available: number }
 
 const canvas = document.querySelector<HTMLCanvasElement>('#specimen')!;
 const specimen = document.querySelector<HTMLElement>('.specimen')!;
+const guideOverview = document.querySelector<HTMLElement>('#guide-overview')!;
+const guideDetail = document.querySelector<HTMLElement>('#guide-detail')!;
+const guideBack = document.querySelector<HTMLButtonElement>('#guide-back')!;
 const guide = document.querySelector<HTMLElement>('#guide-species')!;
+const progress = document.querySelector<HTMLElement>('#guide-progress')!;
+const catchLedger = document.querySelector<HTMLElement>('#catch-ledger')!;
 const list = document.querySelector<HTMLElement>('#fish-list')!;
 const totals = document.querySelector<HTMLElement>('#totals')!;
 const name = document.querySelector<HTMLElement>('#fish-name')!;
 const rarity = document.querySelector<HTMLElement>('#fish-rarity')!;
 const note = document.querySelector<HTMLElement>('#fish-note')!;
+const caughtCount = document.querySelector<HTMLElement>('#fish-caught')!;
+const availableCount = document.querySelector<HTMLElement>('#fish-available')!;
+const release = document.querySelector<HTMLButtonElement>('#guide-release')!;
 const recall = document.querySelector<HTMLButtonElement>('#recall')!;
 const status = document.querySelector<HTMLElement>('#journal-status')!;
 const pages = document.querySelector<HTMLElement>('#pages')!;
@@ -26,12 +36,12 @@ const perPage = 24;
 let journal: FishingJournal = { fish: [], history: [] };
 let view: View = 'guide';
 let guideSpecies: FishKind | undefined;
+let guideScroll = 0;
 let page = 0;
 let saving = false;
 let ready = false;
 let revision = 0;
 let lastDate = '';
-let previewKind: FishKind | undefined;
 let preview: Specimen3D | undefined;
 
 class Specimen3D {
@@ -91,12 +101,12 @@ class Specimen3D {
   };
 
   private animate = (now: number): void => {
-    if (!specimen.hidden && now - this.last > 1000 / 28) {
+    if (!guideDetail.hidden && now - this.last > 1000 / 28) {
       this.last = now;
-      let model = previewKind ? this.models.get(previewKind) : undefined;
-      if (previewKind && !model) {
-        model = new FishModel3D(previewKind);
-        this.models.set(previewKind, model);
+      let model = guideSpecies ? this.models.get(guideSpecies) : undefined;
+      if (guideSpecies && !model) {
+        model = new FishModel3D(guideSpecies);
+        this.models.set(guideSpecies, model);
         this.scene.add(model.root);
       }
       for (const item of this.models.values()) item.root.visible = model === item;
@@ -140,57 +150,85 @@ function catchRow(fish: CaughtFish): HTMLElement {
   return row;
 }
 
-function selectSpecies(kind?: FishKind): void {
-  guideSpecies = kind;
-  previewKind = kind;
-  specimen.dataset.kind = previewKind ?? '';
-  const species = previewKind ? FISH_SPECIES[previewKind] : undefined;
-  name.textContent = species?.name ?? '鱼类图鉴';
-  rarity.hidden = !species;
-  rarity.textContent = species?.rarity ?? '';
-  note.textContent = species?.note ?? '钓到新鱼后解锁图鉴。';
-  for (const card of guide.querySelectorAll<HTMLElement>('.guide-card')) {
-    const active = card.dataset.kind === kind;
-    card.dataset.selected = String(active);
-    card.querySelector('.guide-preview')?.setAttribute('aria-pressed', String(active));
+const { columns, rows, indices } = thumbnailAtlas;
+guide.style.setProperty('--atlas-size', `${columns * 100}% ${rows * 100}%`);
+const tiles = new Map(FISH_KINDS.map((kind) => {
+  const item = document.createElement('li');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'guide-tile';
+  button.dataset.kind = kind;
+  button.addEventListener('click', () => {
+    guideSpecies = kind;
+    render();
+    guideBack.focus();
+  });
+  const fish = document.createElement('span');
+  fish.className = 'guide-fish';
+  fish.setAttribute('aria-hidden', 'true');
+  const index = indices[kind];
+  const x = (index % columns) / Math.max(1, columns - 1) * 100;
+  const y = Math.floor(index / columns) / Math.max(1, rows - 1) * 100;
+  fish.style.setProperty('--atlas-position', `${x}% ${y}%`);
+  const marker = document.createElement('span');
+  marker.className = 'guide-marker';
+  button.append(fish, marker);
+  item.append(button);
+  guide.append(item);
+  return [kind, { button, marker }] as const;
+}));
+
+function backToGuide(): void {
+  const previous = guideSpecies;
+  guideSpecies = undefined;
+  render();
+  if (previous) tiles.get(previous)?.button.focus({ preventScroll: true });
+}
+
+function countSpecies(): Map<FishKind, FishCounts> {
+  const countsByKind = new Map<FishKind, FishCounts>();
+  for (const fish of journal.fish) {
+    const counts = countsByKind.get(fish.kind) ?? { caught: 0, available: 0 };
+    counts.caught += 1;
+    counts.available += Number(!fish.released);
+    countsByKind.set(fish.kind, counts);
+  }
+  return countsByKind;
+}
+
+function renderGuide(counts: Map<FishKind, FishCounts>): void {
+  const discovery = `已发现 ${counts.size}/${FISH_KINDS.length}`;
+  if (progress.textContent !== discovery) progress.textContent = discovery;
+  for (const [kind, { button, marker }] of tiles) {
+    const species = FISH_SPECIES[kind];
+    const found = counts.has(kind);
+    button.disabled = !found;
+    button.dataset.rarity = found ? species.rarity : '';
+    button.title = found ? species.name : '尚未发现';
+    button.setAttribute('aria-label', found ? `${species.name}，${species.rarity}` : '尚未发现');
+    marker.textContent = found ? species.rarity : '?';
   }
 }
 
-function renderGuide(): void {
-  guide.textContent = '';
-  for (const kind of FISH_KINDS) {
-    const fish = journal.fish.filter((item) => item.kind === kind);
-    const available = fish.filter((item) => !item.released).length;
-    const card = document.createElement('div');
-    card.className = 'guide-card';
-    card.dataset.kind = kind;
-    card.dataset.locked = String(fish.length === 0);
-
-    const previewButton = document.createElement('button');
-    previewButton.type = 'button';
-    previewButton.className = 'guide-preview';
-    previewButton.disabled = fish.length === 0;
-    const label = document.createElement('span');
-    label.textContent = fish.length ? FISH_SPECIES[kind].name : '尚未发现';
-    const counts = document.createElement('small');
-    counts.textContent = fish.length ? `捕获 ${fish.length} · 余量 ${available}` : '钓到后解锁';
-    previewButton.append(label, counts);
-    previewButton.addEventListener('click', () => selectSpecies(kind));
-    card.append(previewButton);
-
-    if (fish.length) {
-      const release = document.createElement('button');
-      release.type = 'button';
-      release.className = 'wood-button';
-      release.textContent = '放归';
-      release.setAttribute('aria-label', `放归一条${FISH_SPECIES[kind].name}`);
-      release.disabled = saving || available === 0;
-      release.addEventListener('click', () => { void releaseFish(kind); });
-      card.append(release);
+function renderDetail(kind: FishKind, counts: FishCounts, opening: boolean): void {
+  const species = FISH_SPECIES[kind];
+  specimen.dataset.rarity = species.rarity;
+  name.textContent = species.name;
+  rarity.textContent = species.rarity;
+  note.textContent = species.note;
+  caughtCount.textContent = String(counts.caught);
+  availableCount.textContent = String(counts.available);
+  release.disabled = saving || counts.available === 0;
+  release.setAttribute('aria-label', `放归一条${species.name}`);
+  if (opening) {
+    try {
+      if (preview) preview.resize();
+      else preview = new Specimen3D();
+    } catch (error) {
+      console.error(error);
+      status.textContent = '3D 鱼模型暂时无法显示。';
     }
-    guide.append(card);
   }
-  selectSpecies(guideSpecies ?? journal.fish[journal.fish.length - 1]?.kind);
 }
 
 function recentFish(): CaughtFish[] {
@@ -211,14 +249,21 @@ function render(resetScroll = false): void {
   const swimming = journal.fish.filter((fish) => fish.released).length;
   recall.disabled = saving || swimming === 0;
   totals.textContent = `今日 ${today.length} 条 · 近 7 天 ${records.length} 条 · 桌面 ${swimming} 条`;
-  const showingGuide = view === 'guide';
-  const wasHidden = specimen.hidden;
-  specimen.hidden = guide.hidden = !showingGuide;
-  list.hidden = showingGuide;
-  if (showingGuide) {
-    pages.hidden = true;
-    if (wasHidden) preview?.resize();
-    renderGuide();
+  const wasOverview = !guideOverview.hidden;
+  const wasDetail = !guideDetail.hidden;
+  const counts = view === 'guide' ? countSpecies() : undefined;
+  const selectedCounts = guideSpecies && counts?.get(guideSpecies);
+  if (!selectedCounts) guideSpecies = undefined;
+  if (wasOverview) guideScroll = guide.scrollTop;
+  guideOverview.hidden = !counts || !!selectedCounts;
+  guideDetail.hidden = !selectedCounts;
+  catchLedger.hidden = !!counts;
+  if (counts) {
+    if (guideSpecies && selectedCounts) renderDetail(guideSpecies, selectedCounts, !wasDetail);
+    else {
+      renderGuide(counts);
+      if (!wasOverview) guide.scrollTop = guideScroll;
+    }
     return;
   }
   const entries = view === 'today' ? today : records;
@@ -244,6 +289,10 @@ function render(resetScroll = false): void {
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-view]')) {
   button.addEventListener('click', () => {
     if (!ready) return;
+    if (button.dataset.view === 'guide' && guideSpecies) {
+      backToGuide();
+      return;
+    }
     view = button.dataset.view as View;
     page = 0;
     for (const tab of document.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed', String(button === tab));
@@ -252,11 +301,12 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-view]')
 }
 prev.addEventListener('click', () => { page -= 1; render(true); });
 next.addEventListener('click', () => { page += 1; render(true); });
+guideBack.addEventListener('click', backToGuide);
+release.addEventListener('click', () => { if (guideSpecies) void releaseFish(guideSpecies); });
 async function releaseFish(kind: FishKind): Promise<void> {
   if (saving || view !== 'guide') return;
   saving = true;
   status.textContent = '';
-  selectSpecies(kind);
   render();
   try {
     const fish = await invoke<CaughtFish>('release_fishing_fish', { kind });
@@ -290,17 +340,13 @@ document.querySelector('#stop')!.addEventListener('click', () => { void invoke('
 const close = () => { void invoke('close_fishing_journal').catch(console.error); };
 document.querySelector('#close')!.addEventListener('click', close);
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') close();
+  if (event.key !== 'Escape') return;
+  if (guideSpecies) backToGuide();
+  else close();
 });
 window.addEventListener('resize', () => preview?.resize());
 
 async function start(): Promise<void> {
-  try {
-    preview = new Specimen3D();
-  } catch (error) {
-    console.error(error);
-    status.textContent = '3D 鱼模型暂时无法显示。';
-  }
   await listen<FishingJournal>('kuro-fishing-journal', ({ payload }) => {
     revision += 1;
     journal = payload;

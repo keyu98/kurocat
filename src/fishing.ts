@@ -1,11 +1,34 @@
-export const FISH_KINDS = ['crucian', 'topmouth', 'blueLoach'] as const;
-export type FishKind = typeof FISH_KINDS[number];
+type FishRarity = '常见' | '少见' | '稀有';
+interface FishSpecies { name: string; rarity: FishRarity; note: string; weight: number; focusBonus?: number }
 
 export const FISH_SPECIES = {
-  crucian: { name: '小鲫鱼', rarity: '常见', note: '圆身银鳞，游起来慢悠悠。' },
-  topmouth: { name: '麦穗鱼', rarity: '少见', note: '细长的身子，侧线泛着金光。' },
-  blueLoach: { name: '蓝纹鳅', rarity: '稀有', note: '蓝色横纹和小须。持续打字时更容易遇到。' },
-} satisfies Record<FishKind, { name: string; rarity: string; note: string }>;
+  crucian: { name: '小鲫鱼', rarity: '常见', note: '圆身银鳞，游起来慢悠悠。', weight: 36 },
+  topmouth: { name: '麦穗鱼', rarity: '少见', note: '细长的身子，侧线泛着金光。', weight: 18 },
+  blueLoach: { name: '蓝纹鳅', rarity: '稀有', note: '蓝色横纹和小须。持续打字时更容易遇到。', weight: 1.2, focusBonus: 10.5 },
+  goldenWhiteCloud: { name: '金丝鱼', rarity: '常见', note: '细金线从鳃盖延伸到尾柄，红尾前有一枚黑点。', weight: 10 },
+  rosyBitterling: { name: '胭脂鳑鲏', rarity: '常见', note: '菱形的银紫鱼身带着胭脂红，尾侧有一道蓝痕。', weight: 8 },
+  silverHalfbeak: { name: '银针鱵', rarity: '常见', note: '贴着水面游，下颌像一根细长的银针。', weight: 7 },
+  tigerBarb: { name: '虎皮鱼', rarity: '常见', note: '橘金鱼身横披四道黑纹，鳍尖像沾了朱砂。', weight: 7 },
+  calicoKoi: { name: '三色锦鲤', rarity: '少见', note: '象牙白底，披着朱红和墨黑的色块，嘴边有短须。', weight: 4 },
+  jadeGoby: { name: '翡翠虾虎', rarity: '少见', note: '扁头和圆胸鳍贴近水底，背上竖着两片小旗。', weight: 3 },
+  pearlGourami: { name: '珍珠丝足鲈', rarity: '少见', note: '珍珠斑点间穿过一条深线，两根丝足轻扫水底。', weight: 3 },
+  cloudedCatfish: { name: '白须鲶', rarity: '少见', note: '青灰宽头下垂着白须，尾部托着一片长臀鳍。', weight: 3 },
+  telescopeGoldfish: { name: '墨蝶金鱼', rarity: '稀有', note: '乌黑圆腹映着铜光，一对凸眼和蝶翼般的双尾。', weight: 1.15, focusBonus: 1.6 },
+  emeraldBetta: { name: '翠羽斗鱼', rarity: '稀有', note: '尾鳍像翡翠折扇，腹下拖着一幅长鳍。', weight: 1.05, focusBonus: 1.6 },
+  checkerPuffer: { name: '棋格河豚', rarity: '稀有', note: '圆肚皮上方布着深绿棋斑，短桨似的尾鳍小幅摆动。', weight: 1, focusBonus: 1.6 },
+  flowerEel: { name: '花鳗', rarity: '稀有', note: '琥珀斑散在细长的鱼身上，背鳍沿着尾部连成波带。', weight: .8, focusBonus: 1.6 },
+} satisfies Record<string, FishSpecies>;
+
+export type FishKind = keyof typeof FISH_SPECIES;
+export const FISH_KINDS = Object.keys(FISH_SPECIES) as FishKind[];
+
+const rarityOrder: Record<FishRarity, number> = { 稀有: 0, 少见: 1, 常见: 2 };
+const catchWeights = FISH_KINDS.map((kind) => {
+  const species: FishSpecies = FISH_SPECIES[kind];
+  return { kind, weight: species.weight, bonus: species.focusBonus ?? 0, order: rarityOrder[species.rarity] };
+}).sort((a, b) => a.order - b.order);
+const totalWeight = catchWeights.reduce((sum, fish) => sum + fish.weight, 0);
+const totalBonus = catchWeights.reduce((sum, fish) => sum + fish.bonus, 0);
 
 export interface CaughtFish { id: number; kind: FishKind; caughtAt: number; released: boolean; releasedAt?: number }
 export interface FishingJournal { fish: CaughtFish[]; history: number[] }
@@ -16,6 +39,16 @@ export interface SwimPose { x: number; y: number; heading: number; burst: number
 export const unit = (n: number): number => Math.min(1, Math.max(0, n));
 export const lerp = (from: number, to: number, t: number): number => from + (to - from) * t;
 export const ease = (t: number): number => unit(t) ** 2 * (3 - 2 * unit(t));
+
+function rollFish(chance: number, focus: number): FishKind {
+  const bonus = ease((focus - .36) / .64);
+  let ticket = chance * (totalWeight + bonus * totalBonus);
+  for (const fish of catchWeights) {
+    ticket -= fish.weight + bonus * fish.bonus;
+    if (ticket < 0) return fish.kind;
+  }
+  return catchWeights[catchWeights.length - 1].kind;
+}
 
 export class FishingLoop {
   time = 0;
@@ -59,8 +92,7 @@ export class FishingLoop {
         if (this.work >= this.biteAt || this.keystrokes >= 200) {
           this.keystrokes = this.keystrokes >= 200 ? this.keystrokes - 200 : 0;
           const chance = this.random();
-          const blueChance = .012 + .105 * ease((this.focus - .36) / .64);
-          this.target = chance < blueChance ? 'blueLoach' : chance < blueChance + .23 ? 'topmouth' : 'crucian';
+          this.target = rollFish(chance, this.focus);
           this.enter('bite');
         }
         break;
