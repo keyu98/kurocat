@@ -27,6 +27,7 @@ export class FishingLoop {
   target: FishKind | null = null;
   castNumber = 0;
   private work = 0;
+  private keystrokes = 0;
   private biteAt = 27;
   private lastTyping = -10;
   private restLength = 7;
@@ -37,6 +38,7 @@ export class FishingLoop {
     if (count <= 0) return;
     if (this.time - this.lastTyping > 1.4) this.scare = 1;
     this.lastTyping = this.time;
+    this.keystrokes += count;
     this.pressure = Math.min(1, this.pressure + .105 * Math.min(12, count));
   }
 
@@ -53,8 +55,9 @@ export class FishingLoop {
         if (this.age >= 1.35) this.enter('wait');
         break;
       case 'wait':
-        this.work += dt * (1 + this.pressure * 2.85);
-        if (this.work >= this.biteAt) {
+        this.work += dt;
+        if (this.work >= this.biteAt || this.keystrokes >= 200) {
+          this.keystrokes = this.keystrokes >= 200 ? this.keystrokes - 200 : 0;
           const chance = this.random();
           const blueChance = .012 + .105 * ease((this.focus - .36) / .64);
           this.target = chance < blueChance ? 'blueLoach' : chance < blueChance + .23 ? 'topmouth' : 'crucian';
@@ -75,7 +78,7 @@ export class FishingLoop {
         if (this.age >= this.restLength) {
           this.target = null;
           this.castNumber += 1;
-          this.biteAt = 230 + this.random() * 110;
+          this.biteAt = 590 + this.random() * 590;
           this.work = 0;
           this.enter('cast');
         }

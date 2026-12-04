@@ -21,32 +21,42 @@ function simulate(seconds, interval, roll) {
   return { phases: [...phases], catches };
 }
 
-test('idle catches have a guaranteed pace and typing advances the same five-phase loop', () => {
+test('the first idle catch keeps its pace and the same five-phase loop', () => {
   const idle = simulate(42, 0, .6);
-  const working = simulate(42, 4, .6);
   assert.deepEqual(idle.phases, ['cast', 'wait', 'bite', 'reel', 'rest']);
   assert.equal(idle.catches[0].caught, 'crucian');
   assert.ok(idle.catches[0].at < 33);
-  assert.ok(working.catches[0].at < idle.catches[0].at * .7);
   assert.equal(simulate(40, 0, .19).catches[0].caught, 'topmouth');
 });
 
-test('later idle catches take four to six minutes while typing stays faster', () => {
+test('200 keystrokes trigger a bite and sustained typing stays faster than idle fishing', () => {
+  const game = new FishingLoop(() => .6);
+  while (game.phase === 'cast') game.step(.05);
+  game.type(199);
+  game.step(.05);
+  assert.equal(game.phase, 'wait');
+  game.type(1);
+  game.step(.05);
+  assert.equal(game.phase, 'bite');
+
+  const working = simulate(1000, 1, .6);
+  const idle = simulate(1000, 0, .6);
+  assert.ok(working.catches[0].at < 15);
+  assert.ok(working.catches[1].at < idle.catches[1].at);
+  assert.ok(working.catches.length > idle.catches.length);
+});
+
+test('later idle catches take ten to twenty minutes including the full animation loop', () => {
   for (const roll of [0, .6, .999999]) {
-    const { catches } = simulate(1100, 0, roll);
+    const { catches } = simulate(2500, 0, roll);
     assert.ok(catches.length >= 3);
     assert.ok(catches[0].at < 33);
     for (let index = 1; index < catches.length; index += 1) {
       const interval = catches[index].at - catches[index - 1].at;
-      assert.ok(interval >= 4 * 60, `idle interval ${interval} is shorter than four minutes`);
-      assert.ok(interval <= 6 * 60, `idle interval ${interval} is longer than six minutes`);
+      assert.ok(interval >= 10 * 60, `idle interval ${interval} is shorter than ten minutes`);
+      assert.ok(interval <= 20 * 60, `idle interval ${interval} is longer than twenty minutes`);
     }
   }
-
-  const idle = simulate(400, 0, .6);
-  const working = simulate(400, 4, .6);
-  assert.ok(working.catches[1].at < idle.catches[1].at);
-  assert.ok(working.catches.length > idle.catches.length);
 });
 
 test('sustained typing improves the blue loach odds and a pause calms the school', () => {
