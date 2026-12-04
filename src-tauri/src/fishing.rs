@@ -20,6 +20,18 @@ pub(crate) enum FishKind {
     Crucian,
     Topmouth,
     BlueLoach,
+    GoldenWhiteCloud,
+    RosyBitterling,
+    SilverHalfbeak,
+    TigerBarb,
+    CalicoKoi,
+    JadeGoby,
+    PearlGourami,
+    CloudedCatfish,
+    TelescopeGoldfish,
+    EmeraldBetta,
+    CheckerPuffer,
+    FlowerEel,
 }
 
 const JOURNAL_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
@@ -669,6 +681,39 @@ mod tests {
         assert!(!contains(basket, 161.0, 258.0, 0.0));
         assert!(contains(basket, 161.0, 258.0, 15.0));
         assert!(!contains(basket, 172.0, 258.0, 15.0));
+    }
+
+    #[test]
+    fn fishing_species_round_trip_with_frontend_ids() {
+        let ids = serde_json::json!([
+            "crucian",
+            "topmouth",
+            "blueLoach",
+            "goldenWhiteCloud",
+            "rosyBitterling",
+            "silverHalfbeak",
+            "tigerBarb",
+            "calicoKoi",
+            "jadeGoby",
+            "pearlGourami",
+            "cloudedCatfish",
+            "telescopeGoldfish",
+            "emeraldBetta",
+            "checkerPuffer",
+            "flowerEel"
+        ]);
+        let fish = ids
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(index, kind)| {
+                serde_json::json!({ "id": index + 1, "kind": kind, "caughtAt": 1234, "released": false })
+            })
+            .collect::<Vec<_>>();
+        let save = serde_json::json!({ "fish": fish });
+        let journal: Journal = serde_json::from_value(save.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&journal).unwrap(), save);
     }
 
     #[test]

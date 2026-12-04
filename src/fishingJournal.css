@@ -112,7 +112,7 @@ main {
   border-radius: 5px; color: #f5f4cc; background: #2d7368bc;
   font-size: 10px; line-height: 15px; font-weight: 650;
 }
-.specimen[data-kind='blueLoach'] #fish-rarity { background: #336781; color: #e7f7e9; }
+.specimen[data-rarity='稀有'] #fish-rarity { background: #336781; color: #e7f7e9; }
 .specimen p { margin-top: 2px; color: #f1f2d4; line-height: 1.27; font-size: 11px; text-shadow: 0 1px #3d7972; }
 .wood-button {
   flex: none;

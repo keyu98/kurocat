@@ -1,17 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FISH_KINDS, type FishKind } from './fishing';
+import type { FishKind } from './fishing';
+import { finShapes, fishProfiles, type FinProfile, type FishProfile, type Point2 } from './fishingFishProfiles';
 
 type FishDetail = 'detailed' | 'school';
-
-const profiles = {
-  crucian: { body: [.24, .42, .91, .95, .65, .35], width: .24, height: .48, length: 1,
-    belly: '#f2e6ca', flank: '#c9caa3', back: '#56776b', fin: '#ab8267', ray: '#f5c694', eye: '#ceb57a' },
-  topmouth: { body: [.15, .32, .64, .77, .69, .29], width: .17, height: .34, length: 1.04,
-    belly: '#fff3d0', flank: '#e9bb66', back: '#88603a', fin: '#c48156', ray: '#ffe1a4', eye: '#ffd797' },
-  blueLoach: { body: [.31, .48, .57, .63, .64, .44], width: .19, height: .34, length: 1.13,
-    belly: '#c8eee0', flank: '#70d3df', back: '#286888', fin: '#4d9eb5', ray: '#a2f4e7', eye: '#bae7bf' },
-} satisfies Record<FishKind, { body: number[]; width: number; height: number; length: number; belly: string; flank: string; back: string; fin: string; ray: string; eye: string }>;
+const defaultDorsal: FinProfile = { shape: 'dorsal', at: [.25, .66] };
+const defaultAnal: FinProfile = { shape: 'anal', at: [-.08, -.63] };
 
 const sphere = new THREE.SphereGeometry(1, 12, 8);
 const schoolSphere = new THREE.SphereGeometry(1, 8, 6);
@@ -24,9 +18,8 @@ function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged;
 }
 
-function bodyGeometry(kind: FishKind, detail: FishDetail): THREE.BufferGeometry {
-  const p = profiles[kind];
-  const shape = new THREE.SplineCurve(p.body.map((height, i) => new THREE.Vector2(i / 5, height)));
+function bodyGeometry(p: FishProfile, detail: FishDetail): THREE.BufferGeometry {
+  const shape = new THREE.SplineCurve(p.body.map((height, i) => new THREE.Vector2(i / (p.body.length - 1), height)));
   const rows = detail === 'school' ? 28 : 56;
   const sides = detail === 'school' ? 16 : 32;
   const points: number[] = [];
@@ -35,7 +28,7 @@ function bodyGeometry(kind: FishKind, detail: FishDetail): THREE.BufferGeometry 
   const belly = new THREE.Color(p.belly);
   const flank = new THREE.Color(p.flank);
   const back = new THREE.Color(p.back);
-  const stripe = new THREE.Color(kind === 'blueLoach' ? '#285581' : '#815c41');
+  const markings = p.markings?.map(({ color, opacity }) => ({ color: new THREE.Color(color), opacity })) ?? [];
   const color = new THREE.Color();
   for (let i = 0; i <= rows; i += 1) {
     const t = i / rows;
@@ -47,9 +40,7 @@ function bodyGeometry(kind: FishKind, detail: FishDetail): THREE.BufferGeometry 
       points.push((t * 1.74 - .91) * p.length, p.height * up * surface - .046 * t,
         p.width * breadth * surface * (1 + .10 * t));
       color.copy(flank).lerp(up < 0 ? belly : back, Math.abs(up) ** 1.5);
-      const pattern = Math.cos(t * 50 + 6 * up ** 2);
-      if (kind === 'blueLoach' && t > .12 && t < .86) color.lerp(stripe, Math.max(0, pattern) ** 2 * .84 * (up + 1) / 2);
-      if (kind === 'topmouth') color.lerp(stripe, Math.max(0, 1 - Math.abs(up - .12) * 8) * Math.sin(t * Math.PI) * .63);
+      for (const marking of markings) color.lerp(marking.color, Math.min(1, marking.opacity(t, up, breadth)));
       color.multiplyScalar(1 + .07 * Math.sin(i * 2.11 + j * 1.76));
       colors.push(color.r, color.g, color.b);
       if (i < rows) {
@@ -67,7 +58,7 @@ function bodyGeometry(kind: FishKind, detail: FishDetail): THREE.BufferGeometry 
   return geometry;
 }
 
-function fin(coords: [number, number][], material: THREE.Material, ray: THREE.Material, detail: FishDetail): THREE.Group {
+function fin(coords: readonly Point2[], material: THREE.Material, ray: THREE.Material, detail: FishDetail): THREE.Group {
   const shape = new THREE.Shape(coords.map(([x, y]) => new THREE.Vector2(x, y)));
   const group = new THREE.Group();
   const school = detail === 'school';
@@ -89,49 +80,70 @@ export class FishModel3D {
   private readonly pectorals: THREE.Group[] = [];
 
   constructor(kind: FishKind, detail: FishDetail = 'detailed') {
-    const p = profiles[kind];
+    const p = fishProfiles[kind];
     const school = detail === 'school';
     const bodyLength = p.length;
     const finMaterial = new THREE.MeshStandardMaterial({ color: p.fin, roughness: .66 });
     const ray = new THREE.MeshStandardMaterial({ color: p.ray, roughness: .44 });
-    this.root.add(new THREE.Mesh(bodyGeometry(kind, detail), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .48, metalness: .14 })));
-    this.tail = fin([[0, 0], [-.52, .29], [-.47, .11], [-.32, .008], [-.49, -.19], [-.55, -.28], [-.08, -.05]], finMaterial, ray, detail);
-    if (kind === 'blueLoach') this.tail.scale.set(.81, .8, 1);
+    const makeFin = (shape: keyof typeof finShapes, scale: Point2 = [1, 1]) => {
+      const part = fin(finShapes[shape], finMaterial, ray, detail);
+      part.scale.set(...scale, 1);
+      return part;
+    };
+    this.root.add(new THREE.Mesh(bodyGeometry(p, detail), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .48, metalness: .14 })));
+    this.tail = new THREE.Group();
     this.tail.position.set(-.81 * bodyLength, -.025, 0);
-    const dorsal = fin([[0, 0], [-.12, .27], [-.28, .23], [-.49, .04], [-.52, 0]], finMaterial, ray, detail);
-    dorsal.position.set(.25 * bodyLength, p.height * .66, 0);
-    const anal = fin([[0, 0], [-.16, -.12], [-.33, -.03], [-.37, .012]], finMaterial, ray, detail);
-    anal.position.set(-.08 * bodyLength, -p.height * .63, 0);
-    this.root.add(this.tail, dorsal, anal);
+    const spread = p.tail?.spread ?? 0;
+    for (const angle of spread ? [-spread, spread] : [0]) {
+      const lobe = makeFin(p.tail?.shape ?? 'fork', p.tail?.scale);
+      lobe.rotation.y = angle;
+      lobe.rotation.x = angle * .42;
+      this.tail.add(lobe);
+    }
+    this.root.add(this.tail);
+    for (const { shape, at: [x, y], scale } of [...(p.dorsals ?? [defaultDorsal]), p.anal ?? defaultAnal]) {
+      const part = makeFin(shape, scale);
+      part.position.set(x * bodyLength, y * p.height, 0);
+      this.root.add(part);
+    }
     const iris = new THREE.MeshStandardMaterial({ color: p.eye, roughness: .36 });
     const eyeSphere = school ? schoolSphere : sphere;
     const irises: THREE.BufferGeometry[] = [];
     const pupils: THREE.BufferGeometry[] = [];
     const glints: THREE.BufferGeometry[] = [];
-    const barbels: THREE.BufferGeometry[] = [];
+    const { at: [eyeX, eyeY, eyeZ], scale: eyeScale } = p.eyes ?? { at: [.59, .25, .60], scale: 1 };
     for (const side of [-1, 1]) {
-      const eyePosition = new THREE.Vector3(.59 * bodyLength, p.height * .25, side * p.width * .60);
-      const blackPosition = eyePosition.clone().add(new THREE.Vector3(.017, 0, side * .038));
-      const lightPosition = blackPosition.clone().add(new THREE.Vector3(.013, .018, side * .012));
-      irises.push(eyeSphere.clone().scale(.087, .088, .046).translate(eyePosition.x, eyePosition.y, eyePosition.z));
-      pupils.push(eyeSphere.clone().scale(.047, .051, .015).translate(blackPosition.x, blackPosition.y, blackPosition.z));
-      glints.push(eyeSphere.clone().scale(.014, .014, .006).translate(lightPosition.x, lightPosition.y, lightPosition.z));
-      const pectoral = fin([[0, 0], [-.14, -.17], [-.32, -.14], [-.35, -.071], [-.16, .015]], finMaterial, ray, detail);
+      const eyePosition = new THREE.Vector3(eyeX * bodyLength, p.height * eyeY, side * p.width * eyeZ);
+      const blackPosition = eyePosition.clone().add(new THREE.Vector3(.017, 0, side * .038).multiplyScalar(eyeScale));
+      const lightPosition = blackPosition.clone().add(new THREE.Vector3(.013, .018, side * .012).multiplyScalar(eyeScale));
+      irises.push(eyeSphere.clone().scale(.087 * eyeScale, .088 * eyeScale, .046 * eyeScale)
+        .translate(eyePosition.x, eyePosition.y, eyePosition.z));
+      pupils.push(eyeSphere.clone().scale(.047 * eyeScale, .051 * eyeScale, .015 * eyeScale)
+        .translate(blackPosition.x, blackPosition.y, blackPosition.z));
+      glints.push(eyeSphere.clone().scale(.014 * eyeScale, .014 * eyeScale, .006 * eyeScale)
+        .translate(lightPosition.x, lightPosition.y, lightPosition.z));
+      const pectoral = makeFin(p.pectoral?.shape ?? 'pectoral', p.pectoral?.scale);
       pectoral.position.set(.21 * bodyLength, -p.height * .32, side * p.width * .58);
       this.pectorals.push(pectoral);
       this.root.add(pectoral);
-      if (kind === 'blueLoach') {
-        const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(.68, -.12, side * .055),
-          new THREE.Vector3(.87, -.26, side * .22), new THREE.Vector3(1.03, -.20, side * .28));
-        barbels.push(new THREE.TubeGeometry(curve, school ? 4 : 8, .014, school ? 4 : 5));
-      }
     }
     this.root.add(
       new THREE.Mesh(mergeParts(irises), iris),
       new THREE.Mesh(mergeParts(pupils), pupil),
       new THREE.Mesh(mergeParts(glints), glint),
     );
-    if (barbels.length) this.root.add(new THREE.Mesh(mergeParts(barbels), ray));
+    if (p.filaments) {
+      const tubes: THREE.BufferGeometry[] = [];
+      for (const { start, control, end, radius } of p.filaments) {
+        const sides = start[2] || control[2] || end[2] ? [-1, 1] : [1];
+        for (const side of sides) {
+          const [a, b, c] = [start, control, end].map(([x, y, z]) => new THREE.Vector3(x, y, z * side));
+          const curve = new THREE.QuadraticBezierCurve3(a, b, c);
+          tubes.push(new THREE.TubeGeometry(curve, school ? 4 : 8, radius, school ? 4 : 5));
+        }
+      }
+      this.root.add(new THREE.Mesh(mergeParts(tubes), ray));
+    }
   }
 
   pose(beat: number, energy = 0): void {
@@ -150,22 +162,22 @@ export class FishSchool3D {
   readonly root = new THREE.Group();
   private readonly models = new Map<FishKind, { model: FishModel3D; parts: FishPart[]; count: number; capacity: number }>();
 
-  prepare(counts: Record<FishKind, number>): void {
-    for (const kind of FISH_KINDS) {
+  prepare(counts: ReadonlyMap<FishKind, number>): void {
+    for (const [kind, count] of counts) {
       let batch = this.models.get(kind);
-      if (!batch && counts[kind] === 0) continue;
+      if (!batch && count === 0) continue;
       if (!batch) {
         batch = { model: new FishModel3D(kind, 'school'), parts: [], count: 0, capacity: 0 };
         this.models.set(kind, batch);
       }
       batch.count = 0;
-      if (counts[kind] <= batch.capacity) continue;
+      if (count <= batch.capacity) continue;
       for (const { instances } of batch.parts) {
         this.root.remove(instances);
         instances.dispose();
       }
       batch.parts.length = 0;
-      const capacity = Math.max(8, counts[kind], batch.capacity * 2);
+      const capacity = Math.max(8, count, batch.capacity * 2);
       batch.capacity = capacity;
       const parts = batch.parts;
       batch.model.root.traverse((object) => {

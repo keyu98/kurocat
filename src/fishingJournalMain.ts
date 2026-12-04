@@ -143,8 +143,8 @@ function catchRow(fish: CaughtFish): HTMLElement {
 function selectSpecies(kind?: FishKind): void {
   guideSpecies = kind;
   previewKind = kind;
-  specimen.dataset.kind = previewKind ?? '';
   const species = previewKind ? FISH_SPECIES[previewKind] : undefined;
+  specimen.dataset.rarity = species?.rarity ?? '';
   name.textContent = species?.name ?? '鱼类图鉴';
   rarity.hidden = !species;
   rarity.textContent = species?.rarity ?? '';
@@ -157,28 +157,34 @@ function selectSpecies(kind?: FishKind): void {
 }
 
 function renderGuide(): void {
+  const countsByKind = new Map<FishKind, { caught: number; available: number }>();
+  for (const fish of journal.fish) {
+    const counts = countsByKind.get(fish.kind) ?? { caught: 0, available: 0 };
+    counts.caught += 1;
+    counts.available += Number(!fish.released);
+    countsByKind.set(fish.kind, counts);
+  }
   guide.textContent = '';
   for (const kind of FISH_KINDS) {
-    const fish = journal.fish.filter((item) => item.kind === kind);
-    const available = fish.filter((item) => !item.released).length;
+    const { caught, available } = countsByKind.get(kind) ?? { caught: 0, available: 0 };
     const card = document.createElement('div');
     card.className = 'guide-card';
     card.dataset.kind = kind;
-    card.dataset.locked = String(fish.length === 0);
+    card.dataset.locked = String(caught === 0);
 
     const previewButton = document.createElement('button');
     previewButton.type = 'button';
     previewButton.className = 'guide-preview';
-    previewButton.disabled = fish.length === 0;
+    previewButton.disabled = caught === 0;
     const label = document.createElement('span');
-    label.textContent = fish.length ? FISH_SPECIES[kind].name : '尚未发现';
+    label.textContent = caught ? FISH_SPECIES[kind].name : '尚未发现';
     const counts = document.createElement('small');
-    counts.textContent = fish.length ? `捕获 ${fish.length} · 余量 ${available}` : '钓到后解锁';
+    counts.textContent = caught ? `捕获 ${caught} · 余量 ${available}` : '钓到后解锁';
     previewButton.append(label, counts);
     previewButton.addEventListener('click', () => selectSpecies(kind));
     card.append(previewButton);
 
-    if (fish.length) {
+    if (caught) {
       const release = document.createElement('button');
       release.type = 'button';
       release.className = 'wood-button';

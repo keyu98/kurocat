@@ -53,12 +53,13 @@ function resize(scale = session?.settings.scale): void {
 }
 
 function announce(message: string, seconds: number, kind?: FishKind): void {
-  note.dataset.kind = kind ?? '';
-  if (kind) {
+  const species = kind ? FISH_SPECIES[kind] : undefined;
+  note.dataset.rarity = species?.rarity ?? '';
+  if (species) {
     const title = document.createElement('strong');
     const rarity = document.createElement('small');
     title.textContent = message;
-    rarity.textContent = FISH_SPECIES[kind].rarity;
+    rarity.textContent = species.rarity;
     note.textContent = '';
     note.append(title, rarity);
   } else {

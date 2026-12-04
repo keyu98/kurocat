@@ -4,7 +4,7 @@ import test from 'node:test';
 import ts from 'typescript';
 
 const source = await readFile(new URL('../src/fishing.ts', import.meta.url), 'utf8');
-const { FishingLoop, DesktopFish, EdgeRoute } = await import(`data:text/javascript;base64,${Buffer.from(
+const { FishingLoop, DesktopFish, EdgeRoute, FISH_KINDS, FISH_SPECIES } = await import(`data:text/javascript;base64,${Buffer.from(
   ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
 ).toString('base64')}`);
 
@@ -58,5 +58,29 @@ test('swimmers stay along the full perimeter, spread on typing, and regroup', ()
       assert.ok(x > 8 && x < 1192 && y > 8 && y < 742);
       assert.ok(x < 137 || x > 1063 || y < 137 || y > 613);
     }
+  }
+});
+
+test('every species can bite at idle and focus raises every rare species share', () => {
+  function distribution(focus) {
+    const counts = new Map();
+    for (let i = 0; i < 4096; i += 1) {
+      const game = new FishingLoop(() => (i + .5) / 4096);
+      while (game.phase === 'cast') game.step(.05);
+      for (let tick = 0; game.phase === 'wait' && tick < 600; tick += 1) {
+        game.focus = focus;
+        game.step(.05);
+      }
+      assert.equal(game.phase, 'bite');
+      counts.set(game.target, (counts.get(game.target) ?? 0) + 1);
+    }
+    assert.deepEqual(new Set(counts.keys()), new Set(FISH_KINDS));
+    return counts;
+  }
+
+  const idle = distribution(0);
+  const focused = distribution(1);
+  for (const kind of FISH_KINDS) {
+    if (FISH_SPECIES[kind].rarity === '稀有') assert.ok(focused.get(kind) > idle.get(kind), kind);
   }
 });
