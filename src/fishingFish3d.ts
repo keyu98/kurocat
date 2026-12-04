@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { FishKind } from './fishing';
 import { finShapes, fishProfiles, type FinProfile, type FishProfile, type Point2 } from './fishingFishProfiles';
+import { marineModels } from './fishingMarine3d';
+import { mergeFishingGeometry } from './fishingRender3d';
 
 type FishDetail = 'detailed' | 'school';
 const defaultDorsal: FinProfile = { shape: 'dorsal', at: [.25, .66] };
@@ -11,12 +12,6 @@ const sphere = new THREE.SphereGeometry(1, 12, 8);
 const schoolSphere = new THREE.SphereGeometry(1, 8, 6);
 const pupil = new THREE.MeshBasicMaterial({ color: '#182a2b' });
 const glint = new THREE.MeshBasicMaterial({ color: '#fffbe8' });
-
-function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const merged = mergeGeometries(parts);
-  for (const part of parts) part.dispose();
-  return merged;
-}
 
 function bodyGeometry(p: FishProfile, detail: FishDetail): THREE.BufferGeometry {
   const shape = new THREE.SplineCurve(p.body.map((height, i) => new THREE.Vector2(i / (p.body.length - 1), height)));
@@ -33,11 +28,12 @@ function bodyGeometry(p: FishProfile, detail: FishDetail): THREE.BufferGeometry 
   for (let i = 0; i <= rows; i += 1) {
     const t = i / rows;
     const surface = shape.getPoint(t).y * Math.min(1, t * 56 * .28 + .04, (1 - t) * 56 * .24 + .035);
+    const center = p.centerline?.(t) ?? -.046 * t;
     for (let j = 0; j < sides; j += 1) {
       const angle = j / sides * Math.PI * 2;
       const up = Math.cos(angle);
       const breadth = Math.sin(angle);
-      points.push((t * 1.74 - .91) * p.length, p.height * up * surface - .046 * t,
+      points.push((t * 1.74 - .91) * p.length, p.height * up * surface + center,
         p.width * breadth * surface * (1 + .10 * t));
       color.copy(flank).lerp(up < 0 ? belly : back, Math.abs(up) ** 1.5);
       for (const marking of markings) color.lerp(marking.color, Math.min(1, marking.opacity(t, up, breadth)));
@@ -70,18 +66,21 @@ function fin(coords: readonly Point2[], material: THREE.Material, ray: THREE.Mat
     const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, .022), end.clone().multiplyScalar(.46), end);
     rays.push(new THREE.TubeGeometry(curve, school ? 2 : 4, .009, school ? 3 : 4));
   }
-  group.add(new THREE.Mesh(geometry, material), new THREE.Mesh(mergeParts(rays), ray));
+  group.add(new THREE.Mesh(geometry, material), new THREE.Mesh(mergeFishingGeometry(rays), ray));
   return group;
 }
 
 export class FishModel3D {
   readonly root = new THREE.Group();
-  private readonly tail: THREE.Group;
-  private readonly pectorals: THREE.Group[] = [];
+  private readonly animate: (beat: number, energy: number) => void;
 
   constructor(kind: FishKind, detail: FishDetail = 'detailed') {
-    const p = fishProfiles[kind];
     const school = detail === 'school';
+    if (kind === 'reefOctopus' || kind === 'redKingCrab') {
+      this.animate = marineModels[kind](this.root, school);
+      return;
+    }
+    const p = fishProfiles[kind];
     const bodyLength = p.length;
     const finMaterial = new THREE.MeshStandardMaterial({ color: p.fin, roughness: .66 });
     const ray = new THREE.MeshStandardMaterial({ color: p.ray, roughness: .44 });
@@ -91,16 +90,16 @@ export class FishModel3D {
       return part;
     };
     this.root.add(new THREE.Mesh(bodyGeometry(p, detail), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .48, metalness: .14 })));
-    this.tail = new THREE.Group();
-    this.tail.position.set(-.81 * bodyLength, -.025, 0);
+    const tail = new THREE.Group();
+    tail.position.set(-.81 * bodyLength, -.025, 0);
     const spread = p.tail?.spread ?? 0;
     for (const angle of spread ? [-spread, spread] : [0]) {
       const lobe = makeFin(p.tail?.shape ?? 'fork', p.tail?.scale);
       lobe.rotation.y = angle;
       lobe.rotation.x = angle * .42;
-      this.tail.add(lobe);
+      tail.add(lobe);
     }
-    this.root.add(this.tail);
+    this.root.add(tail);
     for (const { shape, at: [x, y], scale } of [...(p.dorsals ?? [defaultDorsal]), p.anal ?? defaultAnal]) {
       const part = makeFin(shape, scale);
       part.position.set(x * bodyLength, y * p.height, 0);
@@ -111,6 +110,7 @@ export class FishModel3D {
     const irises: THREE.BufferGeometry[] = [];
     const pupils: THREE.BufferGeometry[] = [];
     const glints: THREE.BufferGeometry[] = [];
+    const pectorals: THREE.Group[] = [];
     const { at: [eyeX, eyeY, eyeZ], scale: eyeScale } = p.eyes ?? { at: [.59, .25, .60], scale: 1 };
     for (const side of [-1, 1]) {
       const eyePosition = new THREE.Vector3(eyeX * bodyLength, p.height * eyeY, side * p.width * eyeZ);
@@ -124,34 +124,43 @@ export class FishModel3D {
         .translate(lightPosition.x, lightPosition.y, lightPosition.z));
       const pectoral = makeFin(p.pectoral?.shape ?? 'pectoral', p.pectoral?.scale);
       pectoral.position.set(.21 * bodyLength, -p.height * .32, side * p.width * .58);
-      this.pectorals.push(pectoral);
+      pectorals.push(pectoral);
       this.root.add(pectoral);
     }
     this.root.add(
-      new THREE.Mesh(mergeParts(irises), iris),
-      new THREE.Mesh(mergeParts(pupils), pupil),
-      new THREE.Mesh(mergeParts(glints), glint),
+      new THREE.Mesh(mergeFishingGeometry(irises), iris),
+      new THREE.Mesh(mergeFishingGeometry(pupils), pupil),
+      new THREE.Mesh(mergeFishingGeometry(glints), glint),
     );
     if (p.filaments) {
       const tubes: THREE.BufferGeometry[] = [];
-      for (const { start, control, end, radius } of p.filaments) {
+      for (const { start, control, end, radius, tip } of p.filaments) {
         const sides = start[2] || control[2] || end[2] ? [-1, 1] : [1];
         for (const side of sides) {
           const [a, b, c] = [start, control, end].map(([x, y, z]) => new THREE.Vector3(x, y, z * side));
           const curve = new THREE.QuadraticBezierCurve3(a, b, c);
           tubes.push(new THREE.TubeGeometry(curve, school ? 4 : 8, radius, school ? 4 : 5));
+          if (tip) {
+            const bulb = new THREE.Mesh(eyeSphere.clone(), new THREE.MeshBasicMaterial({ color: tip.color }));
+            bulb.position.copy(c);
+            bulb.scale.setScalar(tip.radius);
+            this.root.add(bulb);
+          }
         }
       }
-      this.root.add(new THREE.Mesh(mergeParts(tubes), ray));
+      this.root.add(new THREE.Mesh(mergeFishingGeometry(tubes), ray));
     }
+    this.animate = (beat, energy) => {
+      tail.rotation.y = Math.sin(beat) * (.36 + energy * .42);
+      tail.rotation.z = Math.cos(beat * .5) * .075;
+      for (const [i, fin] of pectorals.entries()) {
+        fin.rotation.y = (i === 0 ? -1 : 1) * (.42 + Math.sin(beat + .4) * .25);
+      }
+    };
   }
 
   pose(beat: number, energy = 0): void {
-    this.tail.rotation.y = Math.sin(beat) * (.36 + energy * .42);
-    this.tail.rotation.z = Math.cos(beat * .5) * .075;
-    for (const [i, fin] of this.pectorals.entries()) {
-      fin.rotation.y = (i === 0 ? -1 : 1) * (.42 + Math.sin(beat + .4) * .25);
-    }
+    this.animate(beat, energy);
   }
 }
 

@@ -1,9 +1,10 @@
 import { ease, unit, type FishKind } from './fishing';
+import type { MarineKind } from './fishingMarine3d';
 
 export type Point2 = readonly [number, number];
 type Point3 = readonly [number, number, number];
 
-// Fish face +X. Each outline starts at its pivot so the same points also guide the fin rays.
+// Fish face +X. Each outline is relative to its pivot and also guides the fin rays.
 export const finShapes = {
   fork: [[0, 0], [-.52, .29], [-.47, .11], [-.32, .008], [-.49, -.19], [-.55, -.28], [-.08, -.05]],
   crescent: [[0, 0], [-.27, .15], [-.68, .33], [-.46, .05], [-.42, -.03], [-.64, -.30], [-.25, -.13]],
@@ -21,6 +22,16 @@ export const finShapes = {
   pectoral: [[0, 0], [-.14, -.17], [-.32, -.14], [-.35, -.071], [-.16, .015]],
   roundPectoral: [[0, 0], [-.06, -.18], [-.20, -.25], [-.32, -.20], [-.38, -.095], [-.26, .012], [-.11, .039]],
   pointedPectoral: [[0, 0], [-.10, -.12], [-.42, -.26], [-.31, -.10], [-.17, .025]],
+  notchedTail: [[0, 0], [-.28, .23], [-.50, .26], [-.58, .14], [-.45, .03], [-.57, -.13], [-.49, -.24], [-.28, -.21]],
+  steepSpines: [[0, 0], [-.06, .30], [-.17, .24], [-.23, .35], [-.35, .26], [-.40, .31], [-.56, .18], [-.63, .20], [-.77, .05]],
+  triggerSpine: [[0, 0], [-.05, .44], [-.13, .37], [-.19, .09], [-.36, .12], [-.46, 0]],
+  lionSpines: [[0, 0], [-.10, .48], [-.16, .10], [-.28, .53], [-.31, .15], [-.45, .50], [-.49, .13],
+    [-.61, .40], [-.64, .09], [-.76, .26], [-.81, .02], [-.93, .18], [-.97, 0]],
+  wing: [[0, 0], [-.05, -.17], [-.11, -.32], [-.23, -.41], [-.36, -.42], [-.49, -.36], [-.57, -.25], [-.64, -.10], [-.51, .04]],
+  swept: [[0, 0], [-.10, .30], [-.30, .60], [-.34, .58], [-.40, .34], [-.64, .045], [-.67, -.06]],
+  sweptAnal: [[0, 0], [-.12, -.31], [-.29, -.58], [-.35, -.55], [-.41, -.31], [-.63, -.04], [-.67, .06]],
+  clavus: [[0, .22], [-.18, .29], [-.35, .28], [-.44, .20], [-.47, .09], [-.45, .02], [-.47, -.08], [-.42, -.21],
+    [-.30, -.29], [-.14, -.28], [0, -.20], [.1, 0]],
 } as const satisfies Record<string, readonly Point2[]>;
 
 export interface FinProfile {
@@ -34,6 +45,7 @@ export interface Filament {
   control: Point3;
   end: Point3;
   radius: number;
+  tip?: { radius: number; color: string };
 }
 
 type Marking = { color: string; opacity: (t: number, up: number, side: number) => number };
@@ -49,6 +61,7 @@ export interface FishProfile {
   fin: string;
   ray: string;
   eye: string;
+  centerline?: (t: number) => number;
   tail?: { shape: keyof typeof finShapes; scale?: Point2; spread?: number };
   dorsals?: readonly FinProfile[];
   anal?: FinProfile;
@@ -67,7 +80,18 @@ function line(up: number, center: number, width: number): number {
   return Math.max(0, 1 - Math.abs(up - center) / width);
 }
 
-export const fishProfiles: Record<FishKind, FishProfile> = {
+function spots(t: number, up: number, columns: number, rows: number, radius: number): number {
+  const row = up * rows;
+  const column = t * columns + Math.round(row) * .5;
+  const distance = Math.hypot(row - Math.round(row), column - Math.round(column));
+  return 1 - ease((distance - radius) / .20);
+}
+
+function clownBands(t: number, up: number): number {
+  return Math.min(Math.abs(t - .21), Math.abs(t - .48 - .095 * up ** 2), Math.abs(t - .79 - .045 * up));
+}
+
+export const fishProfiles: Record<Exclude<FishKind, MarineKind>, FishProfile> = {
   crucian: {
     body: [.24, .42, .91, .95, .65, .35], width: .24, height: .48, length: 1,
     belly: '#f2e6ca', flank: '#c9caa3', back: '#56776b', fin: '#ab8267', ray: '#f5c694', eye: '#ceb57a',
@@ -250,5 +274,114 @@ export const fishProfiles: Record<FishKind, FishProfile> = {
       const distance = Math.hypot(row - Math.round(row), column - Math.round(column));
       return (1 - ease((distance - .15) / .30)) * unit((up + .70) * 1.6) * .82;
     } }],
+  },
+  speckledSeaBass: {
+    body: [.18, .39, .68, .88, .84, .47], width: .23, height: .35, length: 1.19,
+    belly: '#e7edce', flank: '#8aa9aa', back: '#365457', fin: '#48736b', ray: '#a1beab', eye: '#e1c275',
+    tail: { shape: 'notchedTail', scale: [.98, .92] },
+    dorsals: [
+      { shape: 'steepSpines', at: [.40, .62], scale: [.65, .83] },
+      { shape: 'dorsal', at: [-.12, .51], scale: [.86, .59] },
+    ],
+    pectoral: { shape: 'pointedPectoral', scale: [1.10, .91] },
+    markings: [
+      { color: '#d2e2c5', opacity: (t, up) => line(up, -.13 + .14 * t, .19) * Math.sin(t * Math.PI) * .76 },
+      { color: '#27444b', opacity: (t, up, side) => spots(t + side * .016, up + .13 * Math.sin(t * 16), 10, 3, .14) *
+        ease((up + .14) / .46) * ease((t - .07) / .17) * ease((.9 - t) / .11) },
+    ],
+  },
+  redSeaBream: {
+    body: [.20, .46, .82, 1, .87, .42], width: .22, height: .47, length: 1.08,
+    belly: '#ffddd3', flank: '#ec877a', back: '#a1394b', fin: '#b64b5a', ray: '#ffc7a2', eye: '#e9ae75',
+    tail: { shape: 'fork', scale: [1.08, 1.25] },
+    dorsals: [{ shape: 'steepSpines', at: [.43, .59], scale: [1.31, 1.16] }],
+    anal: { shape: 'anal', at: [-.08, -.76], scale: [1.06, 1.32] },
+    pectoral: { shape: 'pointedPectoral', scale: [1.30, 1.33] },
+    markings: [{ color: '#8cd5fa', opacity: (t, up) =>
+      spots(t, up + .05, 12, 4.2, .12) * patch(t, up, .49, .35, .40, .65) * .96 }],
+  },
+  clownfish: {
+    body: [.22, .48, .85, .99, .76, .47], width: .23, height: .39, length: .87,
+    belly: '#ffb260', flank: '#f76a22', back: '#b8432a', fin: '#883e31', ray: '#ffa662', eye: '#ffcc88',
+    tail: { shape: 'paddle', scale: [.76, .95] },
+    dorsals: [
+      { shape: 'dorsal', at: [.30, .67], scale: [.97, .74] },
+      { shape: 'dorsal', at: [-.24, .55], scale: [.58, .53] },
+    ],
+    pectoral: { shape: 'roundPectoral', scale: [.97, .96] },
+    markings: [
+      { color: '#3e292e', opacity: (t, up) => 1 - ease((clownBands(t, up) - .044) / .025) },
+      { color: '#fff3d9', opacity: (t, up) => 1 - ease((clownBands(t, up) - .033) / .011) },
+    ],
+  },
+  reefTriggerfish: {
+    body: [.17, .59, .98, .92, .49, .28], width: .205, height: .45, length: .99,
+    belly: '#fff0cf', flank: '#dbb875', back: '#639f8c', fin: '#4f8b86', ray: '#e0dab0', eye: '#f7d18c',
+    tail: { shape: 'notchedTail', scale: [.80, .82] },
+    dorsals: [
+      { shape: 'triggerSpine', at: [.23, .73], scale: [.78, 1.06] },
+      { shape: 'sail', at: [-.15, .74], scale: [.66, .74] },
+    ],
+    anal: { shape: 'skirt', at: [-.14, -.80], scale: [.56, .64] },
+    eyes: { at: [.39, .38, .72], scale: .92 },
+    markings: [
+      { color: '#293d55', opacity: (t, up) =>
+        patch(t, up, .25 + .20 * up, -.10, .18, .88) },
+      { color: '#70c8d4', opacity: (t, up) => line(t, .41 + .17 * up, .047) * ease((.90 - Math.abs(up)) / .16) },
+      { color: '#e58144', opacity: (t, up) => patch(t, up, .91, -.07, .12, .42) },
+    ],
+  },
+  lionfish: {
+    body: [.21, .33, .67, .88, .99, .52], width: .25, height: .32, length: .93,
+    belly: '#ffe0bf', flank: '#ecb88d', back: '#ba664c', fin: '#a54647', ray: '#ffd3aa', eye: '#e8bc74',
+    tail: { shape: 'paddle', scale: [.87, .87] },
+    dorsals: [{ shape: 'lionSpines', at: [.50, .59], scale: [1.15, 1.02] }],
+    pectoral: { shape: 'wing', scale: [1.63, 1.27] },
+    eyes: { at: [.60, .41, .75], scale: 1.17 },
+    markings: [{ color: '#883d3c', opacity: (t, up) => {
+      const band = Math.sin((t + .04 * up ** 2 - .06 * up) * Math.PI * 13);
+      return ease((band - .02) / .61) * .96;
+    } }],
+  },
+  oceanSunfish: {
+    body: [.56, .82, 1, 1, .82, .50], width: .26, height: .47, length: .60,
+    belly: '#c8e1df', flank: '#91aebf', back: '#596982', fin: '#687b98', ray: '#bed2df', eye: '#cedcaa',
+    tail: { shape: 'clavus', scale: [.67, 1.08] },
+    dorsals: [{ shape: 'swept', at: [.07, .75], scale: [.76, .84] }],
+    anal: { shape: 'sweptAnal', at: [.02, -.82], scale: [.73, .78] },
+    pectoral: { shape: 'roundPectoral', scale: [.53, .69] },
+    eyes: { at: [.46, .32, .64], scale: .94 },
+    markings: [{ color: '#dee9e0', opacity: (t, up, side) =>
+      spots(t + side * .023, up + .12 * Math.cos(t * 22), 9, 4, .17) * patch(t, up, .42, .15, .52, .86) * .48 }],
+  },
+  blueMarlin: {
+    body: [.12, .35, .69, 1, .81, .27], width: .22, height: .29, length: 1.28,
+    belly: '#cceeff', flank: '#578fbc', back: '#193761', fin: '#2f4676', ray: '#91c6ea', eye: '#c7edf4',
+    tail: { shape: 'crescent', scale: [1.14, 1.60] },
+    dorsals: [
+      { shape: 'swept', at: [.39, .65], scale: [1.08, .76] },
+      { shape: 'dorsal', at: [-.43, .29], scale: [.38, .34] },
+    ],
+    anal: { shape: 'anal', at: [-.31, -.48], scale: [.72, 1.14] },
+    pectoral: { shape: 'pointedPectoral', scale: [1.37, .88] },
+    eyes: { at: [.64, .37, .66], scale: .87 },
+    markings: [{ color: '#67dcfa', opacity: (t, up) =>
+      ease((Math.cos((t + up * .031) * 63) - .48) / .46) * patch(t, up, .53, .31, .44, .66) * .89 }],
+    filaments: [{ start: [.94, -.021, 0], control: [1.20, .012, 0], end: [1.55, .045, 0], radius: .033 }],
+  },
+  lanternAnglerfish: {
+    body: [.16, .38, .64, .95, 1.05, .99], width: .34, height: .44, length: .84,
+    belly: '#a98d9f', flank: '#625774', back: '#382c52', fin: '#704c69', ray: '#d694c2', eye: '#ffcf9b',
+    centerline: (t) => -.05 - .12 * t ** 4,
+    tail: { shape: 'paddle', scale: [.55, .91] },
+    dorsals: [{ shape: 'spines', at: [-.02, .45], scale: [.56, .58] }],
+    pectoral: { shape: 'roundPectoral', scale: [.84, .94] },
+    eyes: { at: [.46, .36, .83], scale: 1.16 },
+    markings: [
+      { color: '#dbb0c7', opacity: (t, up) => spots(t, up, 8, 3.3, .12) * patch(t, up, .49, .09, .36, .71) * .71 },
+      { color: '#271e34', opacity: (t, up) => line(up, -.49 + (t - .76) * 2.8, .19) * ease((t - .66) / .12) },
+    ],
+    filaments: [{ start: [.31, .24, 0], control: [.52, 1.04, 0], end: [.83, .45, 0], radius: .025,
+      tip: { radius: .078, color: '#d4ff9c' } }],
   },
 };

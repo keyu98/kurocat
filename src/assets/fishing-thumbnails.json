@@ -1,6 +1,6 @@
 {
   "columns": 5,
-  "rows": 3,
+  "rows": 5,
   "indices": {
     "crucian": 0,
     "topmouth": 1,
@@ -16,6 +16,16 @@
     "telescopeGoldfish": 11,
     "emeraldBetta": 12,
     "checkerPuffer": 13,
-    "flowerEel": 14
+    "flowerEel": 14,
+    "speckledSeaBass": 15,
+    "redSeaBream": 16,
+    "clownfish": 17,
+    "reefTriggerfish": 18,
+    "lionfish": 19,
+    "oceanSunfish": 20,
+    "blueMarlin": 21,
+    "lanternAnglerfish": 22,
+    "reefOctopus": 23,
+    "redKingCrab": 24
   }
 }

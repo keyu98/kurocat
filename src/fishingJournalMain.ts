@@ -48,7 +48,9 @@ class Specimen3D {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-2, 2, 1, -1, .1, 30);
   private readonly renderer = fishingRenderer(canvas);
-  private readonly models = new Map<FishKind, FishModel3D>();
+  private readonly models = new Map<FishKind, {
+    model: FishModel3D; center: THREE.Vector3; width: number; height: number;
+  }>();
   private readonly water = new THREE.Group();
   private readonly ripples: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>[] = [];
   private readonly rocks = [new THREE.Group(), new THREE.Group()];
@@ -103,22 +105,33 @@ class Specimen3D {
   private animate = (now: number): void => {
     if (!guideDetail.hidden && now - this.last > 1000 / 28) {
       this.last = now;
-      let model = guideSpecies ? this.models.get(guideSpecies) : undefined;
-      if (guideSpecies && !model) {
-        model = new FishModel3D(guideSpecies);
-        this.models.set(guideSpecies, model);
+      let current = guideSpecies ? this.models.get(guideSpecies) : undefined;
+      if (guideSpecies && !current) {
+        const model = new FishModel3D(guideSpecies);
+        const bounds = new THREE.Box3().setFromObject(model.root, true);
+        const size = bounds.getSize(new THREE.Vector3());
+        current = {
+          model,
+          center: bounds.getCenter(new THREE.Vector3()),
+          width: Math.hypot(size.x, size.z) + size.y * .15,
+          height: size.y + size.x * .15 + size.z * .11,
+        };
+        this.models.set(guideSpecies, current);
         this.scene.add(model.root);
       }
-      for (const item of this.models.values()) item.root.visible = model === item;
+      for (const item of this.models.values()) item.model.root.visible = current === item;
       for (const [i, ripple] of this.ripples.entries()) {
         const phase = (now / 3300 + i / 3) % 1;
         ripple.scale.setScalar(.48 + phase * .97);
         ripple.material.opacity = .36 * Math.sin(phase * Math.PI);
       }
-      if (model) {
-        model.root.position.y = .17 + Math.sin(now / 980) * .063;
-        model.root.scale.setScalar(1.13);
+      if (current) {
+        const { model, center, width, height } = current;
+        const scale = Math.min(1.13, this.camera.right * 1.80 / width, 1.48 / height);
         model.root.rotation.set(.11, -.21 + Math.sin(now / 1370) * .55, .08 + Math.sin(now / 1650) * .07);
+        model.root.scale.setScalar(scale);
+        model.root.position.copy(center).applyEuler(model.root.rotation).multiplyScalar(-scale);
+        model.root.position.y += .14 + Math.sin(now / 980) * .063;
         model.pose(now / 137);
       }
       this.renderer.render(this.scene, this.camera);
