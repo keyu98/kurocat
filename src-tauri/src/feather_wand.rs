@@ -111,6 +111,7 @@ pub(crate) async fn toggle_feather_wand(app: AppHandle) -> Result<(), String> {
     if state.paused_guard.load(Ordering::Relaxed) || state.dragging.load(Ordering::Relaxed) {
         return Err("请先恢复桌宠或松开拖拽，再打开逗猫棒".into());
     }
+    crate::fishing::stop(&app, true);
     let main = app.get_webview_window("main").ok_or("找不到桌宠窗口")?;
     let monitor = main
         .current_monitor()

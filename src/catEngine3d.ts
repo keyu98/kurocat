@@ -621,11 +621,14 @@ export class KuroCatEngine3D {
     return new DOMRect(x0, y0, x1 - x0, y1 - y0);
   }
 
-  public featherWandHeadFraction(): number | null {
+  public desktopHeadFractions(): number[] {
     const heads = this.cooperation?.projectHeads(this.camera) ??
       (this.longhairModel ? [this.longhairModel.projectHead(this.camera)] : []);
-    const heights = heads.map(([, top, , bottom]) => bottom - top)
-      .filter((height) => Number.isFinite(height) && height > .02 && height < .85);
+    return heads.map(([, top, , bottom]) => bottom - top);
+  }
+
+  public featherWandHeadFraction(): number | null {
+    const heights = this.desktopHeadFractions().filter((height) => Number.isFinite(height) && height > .02 && height < .85);
     return heights.length ? heights.reduce((sum, height) => sum + height, 0) / heights.length : null;
   }
 

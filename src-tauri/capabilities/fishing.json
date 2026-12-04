@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "fishing",
+  "description": "Receive appearance, catch and release updates in the fishing windows",
+  "windows": ["fishing", "fishing-journal"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-start-dragging"]
+}

@@ -6,6 +6,7 @@ mod config;
 mod drag_shake;
 mod edge_peek;
 mod feather_wand;
+mod fishing;
 mod game_detect;
 mod input_hook;
 #[cfg(target_os = "macos")]
@@ -185,7 +186,7 @@ fn resize_window_anchored_bottom_right(
 }
 
 pub fn is_pet_visible(app: &AppHandle) -> bool {
-    if feather_wand::is_visible(app) {
+    if feather_wand::is_visible(app) || fishing::is_visible(app) {
         return true;
     }
     #[cfg(windows)]
@@ -199,6 +200,7 @@ pub fn is_pet_visible(app: &AppHandle) -> bool {
 
 pub fn set_pet_visible(app: &AppHandle, visible: bool) {
     feather_wand::stop(app, false);
+    fishing::stop(app, false);
     set_pet_window_visible(app, visible);
 }
 
@@ -243,6 +245,7 @@ fn set_pet_window_visible(app: &AppHandle, visible: bool) {
 }
 
 pub fn set_pet_always_on_top(app: &AppHandle, on_top: bool) {
+    fishing::set_always_on_top(app, on_top);
     #[cfg(windows)]
     if win_needs_win7_ulw() {
         win7_layered::set_always_on_top(on_top);
@@ -279,6 +282,7 @@ pub struct AppState {
     pub update_banner_open: Arc<AtomicBool>,
     pub paused_guard: Arc<AtomicBool>,
     wand: feather_wand::WandState,
+    fishing: fishing::FishingState,
 }
 
 #[derive(Clone, Serialize)]
@@ -515,6 +519,14 @@ fn current_pet_rect_and_monitor(app: &AppHandle) -> Option<((i32, i32, i32, i32)
 
 fn side_menu_geometry(app: &AppHandle) -> Option<(i32, i32, f64, f64)> {
     let (pet_rect, work_area, sf) = current_pet_rect_and_monitor(app)?;
+    Some(side_menu_geometry_for(pet_rect, work_area, sf))
+}
+
+fn side_menu_geometry_for(
+    pet_rect: (i32, i32, i32, i32),
+    work_area: (i32, i32, i32, i32),
+    sf: f64,
+) -> (i32, i32, f64, f64) {
     let mon_logical_h = work_area.3 as f64 / sf.max(0.5);
     let menu_logical_h = (mon_logical_h - 24.0).clamp(360.0, 648.0);
     let mw = (SIDE_MENU_LOGICAL_W * sf).round() as i32;
@@ -522,10 +534,13 @@ fn side_menu_geometry(app: &AppHandle) -> Option<(i32, i32, f64, f64)> {
     let gap = (10.0 * sf).round() as i32;
     let pad = (10.0 * sf).round() as i32;
     let (mx, my) = compute_side_menu_pos(pet_rect, work_area, (mw, mh), gap, pad);
-    Some((mx, my, SIDE_MENU_LOGICAL_W, menu_logical_h))
+    (mx, my, SIDE_MENU_LOGICAL_W, menu_logical_h)
 }
 
 fn reposition_context_menu_if_open(app: &AppHandle) {
+    if fishing::is_visible(app) {
+        return;
+    }
     let Some(menu_win) = app.get_webview_window("menu") else {
         return;
     };
@@ -560,10 +575,13 @@ fn win_is_menu_still_focused(menu_win: &tauri::WebviewWindow) -> bool {
 /// deadlocks the Windows WebView2 / tao event loop (freezing right-click, left-drag, and tray exit).
 #[tauri::command]
 async fn open_context_menu(app: AppHandle) -> Result<(), String> {
-    let Some((mx, my, lw, lh)) = side_menu_geometry(&app) else {
+    let Some(geometry) = side_menu_geometry(&app) else {
         return Err("side_menu_geometry returned None".into());
     };
+    open_context_menu_at(app, geometry).await
+}
 
+async fn open_context_menu_at(app: AppHandle, (mx, my, lw, lh): (i32, i32, f64, f64)) -> Result<(), String> {
     struct ResetFlag(Arc<AtomicBool>);
     impl Drop for ResetFlag {
         fn drop(&mut self) {
@@ -2506,6 +2524,7 @@ pub fn run() {
             update_banner_open,
             paused_guard,
             wand: feather_wand::WandState::default(),
+            fishing: fishing::FishingState::default(),
         })
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -2701,6 +2720,20 @@ pub fn run() {
             feather_wand::set_feather_wand_reference,
             feather_wand::feather_wand_cursor,
             feather_wand::stop_feather_wand,
+            fishing::toggle_fishing,
+            fishing::attach_fishing,
+            fishing::set_fishing_cat_reference,
+            fishing::show_fishing,
+            fishing::stop_fishing,
+            fishing::fishing_pulse,
+            fishing::open_fishing_menu,
+            fishing::is_fishing_active,
+            fishing::open_fishing_journal,
+            fishing::close_fishing_journal,
+            fishing::get_fishing_journal,
+            fishing::add_fishing_catch,
+            fishing::release_fishing_fish,
+            fishing::recall_fishing_fish,
             open_tail_picker_from_menu,
             preview_scale,
             set_menu_open,

@@ -1,0 +1,196 @@
+:root {
+  font: 13px/1.45 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+  color: #68442a;
+  background: transparent;
+  color-scheme: light;
+  --wood: #c9874d;
+  --cream: #fff0cb;
+  --button: linear-gradient(#ffe6ae, #f2c47f);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 4px 5px 6px; user-select: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { cursor: default; opacity: .57; }
+button:focus-visible { outline: 2px solid #346e60; outline-offset: 2px; }
+h1, h2, p { margin: 0; }
+
+.journal {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 10px);
+  filter: drop-shadow(0 2px 1px #6a3d2c50);
+}
+.journal-header {
+  position: relative;
+  z-index: 2;
+  margin: 0 4% -3px;
+  padding: clamp(7px, 2.7vh, 15px) 37px 13px;
+  color: var(--cream);
+  text-align: center;
+  cursor: grab;
+  border: 6px solid var(--wood);
+  border-top-color: #de9d59;
+  border-bottom-color: #ae6b3d;
+  border-radius: 38% 38% 14% 14% / 50% 50% 28% 28%;
+  background: repeating-linear-gradient(2deg, transparent 0 19px, #8b522f40 20px, #eaa86452 22px),
+    linear-gradient(141deg, #d09256, #bd7846 68%, #b87543);
+  box-shadow: inset 0 2px 4px #84502e70, inset 0 -2px #f0ae6b86, 0 3px 4px #6a3d2c59;
+}
+.journal-header:active { cursor: grabbing; }
+.journal-header::before, .journal-header::after {
+  content: ''; position: absolute; z-index: 1; bottom: -12px; pointer-events: none;
+  width: 23px; height: 17px; border-radius: 6px;
+  background: linear-gradient(117deg, #e6aa62, #cb8445 75%);
+  box-shadow: inset 0 2px #ffd58a74, 0 2px 2px #6e473a7c;
+}
+.journal-header::before { left: 15%; transform: rotate(8deg); }
+.journal-header::after { right: 15%; transform: rotate(-8deg); }
+h1 { font-size: clamp(18px, 5.5vw, 26px); font-weight: 800; letter-spacing: .075em; text-shadow: 0 2px #925831a8; }
+#totals { margin-top: 1px; color: #fff0cf; font-size: clamp(10px, 2.7vw, 13px); font-variant-numeric: tabular-nums; }
+#close {
+  position: absolute; top: 27%; right: 4%;
+  display: grid; place-items: center; width: 29px; height: 29px;
+  border: 1px solid #b47b42; border-radius: 9px; background: var(--button); color: #916035;
+  box-shadow: inset 0 2px #fff4cb, inset 0 -2px #d19d58, 0 2px 3px #85532a6e;
+  font-size: 23px; line-height: 1; font-weight: 800;
+}
+#close:hover, .wood-button:hover { filter: brightness(1.06); }
+#close:active, .wood-button:active { transform: translateY(1px); }
+
+main {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px 5px;
+  border: 5px solid #c68347;
+  border-top: 0;
+  border-radius: 12% 12% 17% 17% / 9% 9% 14% 14%;
+  background: repeating-linear-gradient(4deg, #a6673d30 0 13px, #f0a85e44 14px 16px, #a96a4030 18px 24px),
+    linear-gradient(110deg, #c98952, #b87545 75%);
+  box-shadow: inset 4px 0 #dda36a7a, inset -4px 0 #aa643f70, inset 0 -5px #925d3b82;
+}
+.specimen {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: none;
+  align-items: end;
+  margin: 0 -11px;
+  min-height: clamp(105px, 30vh, 158px);
+  border: 8px solid #d79a58;
+  border-top-color: #e4ad68;
+  border-right-color: #c48649;
+  border-bottom-color: #bd7e45;
+  border-radius: 18% 18% 13% 13% / 28% 28% 25% 25%;
+  background: radial-gradient(ellipse at 44% 19%, #7dc7b8, #70b7ac 47%, #559d94 81%);
+  box-shadow: inset 0 3px 8px #377a7382, inset 0 -2px 5px #d1f3ce5c, 0 2px 1px #6e442f5e;
+}
+.specimen canvas {
+  position: absolute; inset: 0 0 20px; width: 100%; height: calc(100% - 20px);
+  z-index: -1; pointer-events: none;
+}
+.nameplate {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 0 clamp(9px, 4.5vw, 18px) 9px;
+}
+.specimen-copy { flex: 1; min-width: 0; }
+.specimen h2 {
+  display: inline;
+  color: #fff2cd; font-size: clamp(15px, 4.55vw, 20px); line-height: 1.1; font-weight: 800;
+  text-shadow: 0 2px #2d6c65a6;
+}
+#fish-rarity {
+  display: inline-block;
+  margin-left: 7px; padding: 0 5px; vertical-align: 2px;
+  border-radius: 5px; color: #f5f4cc; background: #2d7368bc;
+  font-size: 10px; line-height: 15px; font-weight: 650;
+}
+.specimen[data-kind='blueLoach'] #fish-rarity { background: #336781; color: #e7f7e9; }
+.specimen p { margin-top: 2px; color: #f1f2d4; line-height: 1.27; font-size: 11px; text-shadow: 0 1px #3d7972; }
+.wood-button {
+  flex: none;
+  border: 1px solid #c68e4e; border-radius: 11px; background: var(--button);
+  padding: 6px 11px; color: #744c2b; font-weight: 800;
+  box-shadow: inset 0 2px #fff2c9, inset 0 -2px #dbab66, 0 2px 3px #6d51315a;
+}
+
+nav { flex: none; display: flex; gap: 5px; margin: 7px 7% 3px; z-index: 1; }
+nav button {
+  min-width: 60px; padding: 5px 15px; border: 1px solid #a4643d; border-bottom: 0;
+  border-radius: 11px 11px 2px 2px; background: linear-gradient(#ce925e, #ba7647);
+  box-shadow: inset 0 2px #e5ae76, 0 1px 2px #754b385e;
+  color: #fff0ce; font-weight: 750; letter-spacing: .07em;
+}
+nav button:hover { filter: brightness(1.05); }
+nav button[aria-pressed='true'] {
+  color: #744522; background: var(--button); border-color: #d3a168; box-shadow: inset 0 2px #fff5cc, 0 1px 2px #80593c5b;
+}
+#guide-species {
+  display: grid; align-content: start; gap: 4px; min-height: 0; flex: 1; overflow: auto;
+}
+.guide-card {
+  display: flex; justify-content: space-between; align-items: center; gap: 5px; padding: 3px 5px;
+  color: #245d56; background: #cfe8d5; border: 1px solid #6b9b87; border-radius: 8px;
+  box-shadow: inset 0 1px #e6f3dc;
+}
+.guide-preview { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 7px;
+  padding: 2px; border: 0; background: none; text-align: left; font-weight: 750; }
+.guide-preview small { font-size: 11px; font-weight: 550; }
+.guide-card[data-selected='true'] { background: #418579; color: #fff1d0; box-shadow: inset 0 1px #68a898; }
+.guide-card[data-locked='true'] { background: #ded6b4; color: #685a43; border-color: #a98c68; }
+.guide-card .wood-button { padding: 3px 9px; border-radius: 7px; font-size: 11px; }
+.ledger {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 9px 12px 6px;
+  border: 1px solid #d9aa73;
+  border-radius: 19px 19px 16px 16px;
+  background: radial-gradient(ellipse at 40% 30%, #fff0ce, #f7dfb3 80%);
+  box-shadow: inset 0 0 0 4px #ffefc79c, 0 3px 4px #744d33a3;
+}
+#fish-list {
+  display: grid; align-content: start; flex: 1;
+  min-height: 0;
+  overflow: auto; padding: 1px 2px; scrollbar-color: #c79962 #ffefcc; scrollbar-width: thin;
+}
+.fish-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  border: 0; border-bottom: 1px solid #ddb681bf; background: transparent; text-align: left; padding: 7px 6px;
+  color: #704c2d; font-weight: 730;
+}
+button.fish-row:hover, .fish-row[aria-pressed='true'] {
+  background: #d39b5130;
+  border-radius: 5px;
+}
+.fish-row small, .empty { color: #795a3c; font-weight: 500; }
+.empty { padding: 8px 5px; }
+#pages { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 4px; color: #795a3c; }
+#pages button { border: 1px solid #ccaa74; color: #78522f; border-radius: 5px; background: #ffe9bc; padding: 1px 10px; }
+footer {
+  position: relative; isolation: isolate; flex: none; display: grid; place-items: center; min-height: 48px;
+  margin: 1px -4px 0; padding: 5px 10px 3px;
+  border-radius: 0 0 15% 15% / 0 0 29% 29%;
+  background: repeating-linear-gradient(2deg, transparent 0 8px, #9b5e314d 9px 13px, #e1a161ba 14px 17px, #ce8e53 19px 24px),
+    repeating-linear-gradient(87deg, #b67343 0 19px, #da9b59 20px 29px, #a4693d 30px 33px);
+  box-shadow: inset 0 3px 0 #dfa366b3, inset 0 -2px #ad653a85;
+}
+footer p { color: #fff1cc; font-size: 11px; text-shadow: 0 1px #92613d; }
+footer p:empty { display: none; }
+.footer-actions { display: flex; justify-content: center; gap: 8px; }
+footer button { padding-inline: 21px; }
+
+@media (max-width: 340px) {
+  nav { margin-inline: 4%; }
+  nav button { min-width: 52px; padding-inline: 11px; }
+  .ledger { padding-inline: 7px; }
+  .fish-row small { font-size: 10px; }
+}

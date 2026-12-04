@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>桌边钓鱼</title>
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+      body { font: 13px/1.5 system-ui, sans-serif; user-select: none; }
+      canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
+      #boat-grip, #basket { position: absolute; border: 0; padding: 0; touch-action: none; }
+      #boat-grip { cursor: grab; }
+      #boat-grip, #basket { background: transparent; }
+      #basket { cursor: pointer; border-radius: 38%; }
+      body.dragging #boat-grip, body.dragging #basket { cursor: grabbing; }
+      #basket:focus-visible { outline: 2px solid #d5eab5; outline-offset: 2px; }
+      #catch-note { position: absolute; transform: translate(-50%, -100%); margin: 0; pointer-events: none; white-space: nowrap;
+        color: #68452d; background: linear-gradient(147deg, #ffe9b8, #ebbe84); border: 2px solid #b57c48;
+        padding: 4px 10px 4px 11px; border-radius: 11px; box-shadow: 0 2px 5px #62422a63, inset 0 1px #fff3d0;
+        letter-spacing: .055em; }
+      #catch-note strong { font-size: 14px; }
+      #catch-note small { margin-left: .58em; color: #715234; }
+      #catch-note[data-kind='blueLoach'] { color: #205c69; background: linear-gradient(147deg, #dff5d7, #9ed7ce); border-color: #609f95; }
+      #basket-hint { position: absolute; margin: 0; transform: translate(-50%, -100%); pointer-events: none;
+        color: #664627; background: #fff0ce; border: 1px solid #bf8d59; border-radius: 7px; padding: 3px 8px;
+        box-shadow: 0 2px 4px #62422a43; font-size: 12px; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <canvas id="fishing-canvas" aria-label="猫坐在小木船上钓鱼"></canvas>
+    <div id="boat-grip" title="左键拖动小船，右键打开钓鱼菜单" hidden></div>
+    <button id="basket" type="button" aria-label="打开鱼篓与图鉴" hidden></button>
+    <p id="basket-hint" aria-hidden="true" hidden>点击查看鱼篓</p>
+    <p id="catch-note" role="status" hidden></p>
+    <script type="module" src="/src/fishingMain.ts"></script>
+  </body>
+</html>

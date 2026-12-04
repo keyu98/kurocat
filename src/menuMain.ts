@@ -144,6 +144,15 @@ function closeMenu(): void {
   void invoke('close_context_menu');
 }
 
+function syncFishingAction(active: boolean): void {
+  const button = document.querySelector<HTMLButtonElement>('[data-action="fishing"]');
+  const label = button?.querySelector('[data-fishing-label]');
+  const action = button?.querySelector('[data-fishing-action]');
+  if (label) label.textContent = active ? '退出钓鱼模式' : '钓鱼模式';
+  if (action) action.textContent = active ? '退出' : '开始';
+  if (button) button.title = active ? '退出钓鱼并返回桌宠' : '猫在桌边钓鱼，点击鱼篓查看收获';
+}
+
 function updateScaleSliderVisual(scaleVal: number): void {
   const pctNum = Math.round(Math.max(20, Math.min(150, scaleVal * 100)));
   if (scaleSliderEl) {
@@ -449,6 +458,9 @@ async function bootstrap(): Promise<void> {
   }
   if (DUO_EDITION && !isWin7) {
     document.querySelector('[data-action="feather-wand"]')?.classList.remove('hidden');
+    document.querySelector('[data-action="fishing"]')?.classList.remove('hidden');
+    await listen<boolean>('kuro-fishing-active', ({ payload }) => syncFishingAction(payload));
+    syncFishingAction(await invoke<boolean>('is_fishing_active').catch(() => false));
   }
 
   document.getElementById('btn-close-menu')?.addEventListener('click', () => closeMenu());
@@ -557,6 +569,9 @@ async function bootstrap(): Promise<void> {
     switch (target.dataset.action) {
       case 'feather-wand':
         if (target instanceof HTMLButtonElement && DUO_EDITION && !isWin7) void toggleFeatherWand(target);
+        break;
+      case 'fishing':
+        if (DUO_EDITION && !isWin7) void invoke('toggle_fishing').catch(console.error);
         break;
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });

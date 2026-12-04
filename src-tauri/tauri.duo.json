@@ -4,6 +4,7 @@
   "identifier": "com.kurocat.duo",
   "version": "../package.json",
   "build": {
+    "beforeDevCommand": "npm run dev -- --mode duo",
     "beforeBuildCommand": "npm run build:duo",
     "frontendDist": "../dist-duo"
   },

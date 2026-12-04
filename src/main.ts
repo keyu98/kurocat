@@ -1206,6 +1206,12 @@ async function bootstrap(): Promise<void> {
       const fraction = active3d ? engine3d?.featherWandHeadFraction() : null;
       if (fraction) void invoke('set_feather_wand_reference', { catBreed: settings.catBreed, fraction });
     });
+    await listen('kuro-measure-fishing-cats', () => {
+      const headFractions = active3d ? engine3d?.desktopHeadFractions() : null;
+      if (headFractions?.length) void invoke('set_fishing_cat_reference', {
+        reference: { catBreed: settings.catBreed, keyboardLayout: settings.keyboardLayout, headFractions },
+      }).catch(console.error);
+    });
   }
   await listen<WindowCursorInfo>('kuro-cursor', (ev) => {
     const c = ev.payload;
@@ -1384,6 +1390,9 @@ async function bootstrap(): Promise<void> {
       case 'feather-wand':
         if (target instanceof HTMLButtonElement && DUO_EDITION && !isWin7Ulw) void toggleFeatherWand(target);
         break;
+      case 'fishing':
+        if (DUO_EDITION && !isWin7Ulw) void invoke('toggle_fishing').catch(console.error);
+        break;
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
         break;
@@ -1436,6 +1445,7 @@ async function bootstrap(): Promise<void> {
     const useWin7Ulw = await invoke<boolean>('is_win7_ulw_mode');
     if (DUO_EDITION && !useWin7Ulw) {
       document.querySelector('[data-action="feather-wand"]')?.classList.remove('hidden');
+      document.querySelector('[data-action="fishing"]')?.classList.remove('hidden');
     }
     if (useWin7Ulw) {
       isWin7Ulw = true;

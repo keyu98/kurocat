@@ -242,6 +242,7 @@ html.win7-ulw-mode [data-breed="tudou-facai"] {
 }
 
 .wand-menu-start span { font-size: 18px; line-height: 1; }
+.wand-menu-start [data-fishing-action] { font-size: inherit; }
 
 .menu-item.danger {
   color: #ff8080;

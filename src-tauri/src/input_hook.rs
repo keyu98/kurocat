@@ -504,6 +504,9 @@ pub fn start_global_hooks(app: AppHandle) {
                         if let Some(repeat) = dedup.on_key_down(vk, source, Instant::now()) {
                             if !repeat {
                                 KEY_EVENTS_RECEIVED.fetch_add(1, Ordering::Relaxed);
+                                if crate::config::DUO_EDITION {
+                                    crate::fishing::key_down(&app, vk);
+                                }
                             }
                             emit_input(&app, InputEvent::KeyDown { vk, scan, repeat });
                         }

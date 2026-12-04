@@ -50,6 +50,10 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         crate::feather_wand::supported(),
         None::<&str>,
     )?;
+    #[cfg(feature = "duo")]
+    let fishing = MenuItem::with_id(app, "fishing", "钓鱼模式（开始 / 退出）", crate::fishing::supported(), None::<&str>)?;
+    #[cfg(feature = "duo")]
+    let fishing_journal = MenuItem::with_id(app, "fishing_journal", "打开鱼篓与图鉴", false, None::<&str>)?;
     #[cfg(windows)]
     let restart_as_admin = {
         let elevated = crate::win_is_elevated();
@@ -309,6 +313,10 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &toggle_show,
             #[cfg(feature = "duo")]
             &feather_wand,
+            #[cfg(feature = "duo")]
+            &fishing,
+            #[cfg(feature = "duo")]
+            &fishing_journal,
             &pause_guard,
             &restart_as_admin,
             &sep1,
@@ -343,6 +351,10 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &toggle_show,
             #[cfg(feature = "duo")]
             &feather_wand,
+            #[cfg(feature = "duo")]
+            &fishing,
+            #[cfg(feature = "duo")]
+            &fishing_journal,
             &pause_guard,
             &sep1,
             &click_through,
@@ -376,6 +388,10 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &toggle_show,
             #[cfg(feature = "duo")]
             &feather_wand,
+            #[cfg(feature = "duo")]
+            &fishing,
+            #[cfg(feature = "duo")]
+            &fishing_journal,
             &pause_guard,
             &sep1,
             &click_through,
@@ -450,6 +466,11 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         let _ = check_update.set_text(label);
     });
 
+    #[cfg(feature = "duo")]
+    app.listen("kuro-fishing-active", move |event| {
+        let _ = fishing_journal.set_enabled(event.payload() == "true");
+    });
+
     TrayIconBuilder::with_id("kuro-tray")
         .icon(icon)
         .tooltip(default_tray_tooltip())
@@ -486,6 +507,21 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     let handle = app.clone();
                     tauri::async_runtime::spawn(async move {
                         if let Err(error) = crate::feather_wand::toggle_feather_wand(handle).await {
+                            eprintln!("[kurocat] {error}");
+                        }
+                    });
+                }
+                #[cfg(feature = "duo")]
+                "fishing" | "fishing_journal" => {
+                    let handle = app.clone();
+                    let journal = event.id().as_ref() == "fishing_journal";
+                    tauri::async_runtime::spawn(async move {
+                        let result = if journal {
+                            crate::fishing::open_fishing_journal(handle).await
+                        } else {
+                            crate::fishing::toggle_fishing(handle).await
+                        };
+                        if let Err(error) = result {
                             eprintln!("[kurocat] {error}");
                         }
                     });

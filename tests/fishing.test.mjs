@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import ts from 'typescript';
+
+const source = await readFile(new URL('../src/fishing.ts', import.meta.url), 'utf8');
+const { FishingLoop, DesktopFish, EdgeRoute } = await import(`data:text/javascript;base64,${Buffer.from(
+  ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
+).toString('base64')}`);
+
+function simulate(seconds, interval, roll) {
+  const game = new FishingLoop(() => roll);
+  const phases = new Set();
+  const catches = [];
+  for (let tick = 0; tick < seconds * 20; tick += 1) {
+    if (interval && tick % interval === 0) game.type(1);
+    phases.add(game.phase);
+    const caught = game.step(.05);
+    if (caught) catches.push({ caught, at: game.time });
+  }
+  return { phases: [...phases], catches };
+}
+
+test('idle catches have a guaranteed pace and typing advances the same five-phase loop', () => {
+  const idle = simulate(42, 0, .6);
+  const working = simulate(42, 4, .6);
+  assert.deepEqual(idle.phases, ['cast', 'wait', 'bite', 'reel', 'rest']);
+  assert.equal(idle.catches[0].caught, 'crucian');
+  assert.ok(idle.catches[0].at < 33);
+  assert.ok(working.catches[0].at < idle.catches[0].at * .7);
+  assert.equal(simulate(40, 0, .19).catches[0].caught, 'topmouth');
+});
+
+test('sustained typing improves the blue loach odds and a pause calms the school', () => {
+  assert.ok(simulate(130, 4, .065).catches.some(({ caught }) => caught === 'blueLoach'));
+  assert.ok(simulate(160, 0, .065).catches.every(({ caught }) => caught !== 'blueLoach'));
+  const game = new FishingLoop();
+  game.step(.05);
+  game.type(1);
+  assert.equal(game.scare, 1);
+  for (let i = 0; i < 220; i += 1) game.step(.05);
+  assert.ok(game.scare < .06);
+});
+
+test('swimmers stay along the full perimeter, spread on typing, and regroup', () => {
+  const route = new EdgeRoute({ left: 49, right: 1151, top: 49, bottom: 701 });
+  const fish = [1, 2, 3].map((id) => new DesktopFish({ id, kind: 'crucian', caughtAt: 0, released: true }, id - 1));
+  const positions = (time, scare) => fish.map((item) => {
+    item.swim(route, time, .05, scare);
+    return { ...item.pose };
+  });
+  const calm = positions(4, 0);
+  const startled = positions(4, 1);
+  assert.notDeepEqual(startled, calm);
+  assert.deepEqual(positions(4, 0), calm);
+  for (let time = 0; time < 210; time += .25) {
+    for (const { x, y } of positions(time, time % 1)) {
+      assert.ok(x > 8 && x < 1192 && y > 8 && y < 742);
+      assert.ok(x < 137 || x > 1063 || y < 137 || y > 613);
+    }
+  }
+});
