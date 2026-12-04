@@ -5,7 +5,7 @@ export const FISH_SPECIES = {
   crucian: { name: '小鲫鱼', rarity: '常见', note: '圆身银鳞，游起来慢悠悠。', weight: 36 },
   topmouth: { name: '麦穗鱼', rarity: '少见', note: '细长的身子，侧线泛着金光。', weight: 18 },
   blueLoach: { name: '蓝纹鳅', rarity: '稀有', note: '蓝色横纹和小须。持续打字时更容易遇到。', weight: 1.2, focusBonus: 10.5 },
-  goldenWhiteCloud: { name: '金丝鱼', rarity: '常见', note: '细金线从鳃盖延伸到尾柄，红尾尖有一枚黑点。', weight: 10 },
+  goldenWhiteCloud: { name: '金丝鱼', rarity: '常见', note: '细金线从鳃盖延伸到尾柄，红尾前有一枚黑点。', weight: 10 },
   rosyBitterling: { name: '胭脂鳑鲏', rarity: '常见', note: '菱形的银紫鱼身带着胭脂红，尾侧有一道蓝痕。', weight: 8 },
   silverHalfbeak: { name: '银针鱵', rarity: '常见', note: '贴着水面游，下颌像一根细长的银针。', weight: 7 },
   tigerBarb: { name: '虎皮鱼', rarity: '常见', note: '橘金鱼身横披四道黑纹，鳍尖像沾了朱砂。', weight: 7 },

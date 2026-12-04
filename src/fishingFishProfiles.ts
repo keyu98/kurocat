@@ -204,7 +204,7 @@ export const fishProfiles: Record<FishKind, FishProfile> = {
     body: [.28, .58, .99, 1, .86, .44], width: .35, height: .51, length: .85,
     belly: '#ae694f', flank: '#524251', back: '#302937', fin: '#594259', ray: '#bd8a79', eye: '#e2a269',
     tail: { shape: 'butterfly', scale: [.91, .91], spread: .54 },
-    dorsals: [{ shape: 'sail', at: [.24, .75], scale: [.68, .82] }],
+    dorsals: [{ shape: 'sail', at: [.24, .75], scale: [.68, .67] }],
     pectoral: { shape: 'roundPectoral', scale: [.91, 1.02] },
     eyes: { at: [.55, .30, .93], scale: 1.62 },
     markings: [{ color: '#ba7752', opacity: (t, up) => patch(t, up, .62, -.39, .24, .46) * .82 }],

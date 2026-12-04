@@ -96,6 +96,11 @@ main {
   position: absolute; inset: 0 0 20px; width: 100%; height: calc(100% - 20px);
   z-index: -1; pointer-events: none;
 }
+#guide-progress {
+  position: absolute; top: 8px; right: 15px;
+  padding: 1px 6px; border-radius: 6px; color: #eef8e6; background: #2b6c64;
+  font-size: 10px; font-weight: 650; font-variant-numeric: tabular-nums;
+}
 .nameplate {
   display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px;
   padding: 0 clamp(9px, 4.5vw, 18px) 9px;

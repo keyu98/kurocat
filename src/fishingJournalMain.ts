@@ -10,6 +10,7 @@ type View = 'today' | 'history' | 'guide';
 const canvas = document.querySelector<HTMLCanvasElement>('#specimen')!;
 const specimen = document.querySelector<HTMLElement>('.specimen')!;
 const guide = document.querySelector<HTMLElement>('#guide-species')!;
+const progress = document.querySelector<HTMLElement>('#guide-progress')!;
 const list = document.querySelector<HTMLElement>('#fish-list')!;
 const totals = document.querySelector<HTMLElement>('#totals')!;
 const name = document.querySelector<HTMLElement>('#fish-name')!;
@@ -164,6 +165,8 @@ function renderGuide(): void {
     counts.available += Number(!fish.released);
     countsByKind.set(fish.kind, counts);
   }
+  progress.hidden = false;
+  progress.textContent = `已发现 ${countsByKind.size}/${FISH_KINDS.length}`;
   guide.textContent = '';
   for (const kind of FISH_KINDS) {
     const { caught, available } = countsByKind.get(kind) ?? { caught: 0, available: 0 };
