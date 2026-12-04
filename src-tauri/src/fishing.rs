@@ -1,5 +1,6 @@
 use crate::{close_context_menu, AppState};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -38,6 +39,8 @@ pub(crate) struct Fish {
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub(crate) struct Journal {
     fish: Vec<Fish>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    history: Option<Vec<u32>>,
 }
 
 impl Journal {
@@ -53,7 +56,14 @@ impl Journal {
 
     fn retain_recent(&mut self, now: u64) {
         let cutoff = now.saturating_sub(JOURNAL_RETENTION_MS);
-        self.fish.retain(|fish| fish.caught_at >= cutoff);
+        let caught_at: HashMap<u32, u64> = self
+            .fish
+            .iter()
+            .map(|fish| (fish.id, fish.caught_at))
+            .collect();
+        self.history
+            .get_or_insert_with(|| self.fish.iter().map(|fish| fish.id).collect())
+            .retain(|id| caught_at.get(id).is_some_and(|caught| *caught >= cutoff));
     }
 
     fn enforce_release_limit(&mut self) {
@@ -617,6 +627,7 @@ pub(crate) fn add_fishing_catch(window: WebviewWindow, kind: FishKind) -> Result
             released: false,
             released_at: None,
         };
+        journal.history.get_or_insert_with(Vec::new).push(fish.id);
         journal.fish.push(fish.clone());
         Ok(fish)
     })
@@ -661,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn journal_keeps_catch_history_and_desktop_fish_after_reopening() {
+    fn journal_migrates_legacy_save_and_keeps_catches_after_reopening() {
         let path =
             std::env::temp_dir().join(format!("kurocat-fishing-{}.json", std::process::id()));
         let journal = Journal {
@@ -672,10 +683,13 @@ mod tests {
                 released: false,
                 released_at: None,
             }],
+            history: None,
         };
         journal.save(&path).unwrap();
         let mut journal = Journal::load(&path).unwrap();
         assert!(!journal.fish[0].released);
+        journal.refresh(5678);
+        assert_eq!(journal.history.as_deref(), Some(&[1][..]));
         journal.fish[0].released = true;
         journal.fish.push(Fish {
             id: 2,
@@ -684,9 +698,11 @@ mod tests {
             released: false,
             released_at: None,
         });
+        journal.history.as_mut().unwrap().push(2);
         journal.save(&path).unwrap();
         let mut reopened = Journal::load(&path).unwrap();
         assert_eq!(reopened.fish.len(), 2);
+        assert_eq!(reopened.history.as_deref(), Some(&[1, 2][..]));
         assert!(matches!(reopened.fish[0].kind, FishKind::BlueLoach));
         assert_eq!(reopened.fish[0].caught_at, 1234);
         assert!(reopened.fish[0].released);
@@ -705,7 +721,7 @@ mod tests {
     }
 
     #[test]
-    fn journal_retains_exactly_the_last_seven_days() {
+    fn journal_cleans_only_history_after_seven_days() {
         let now = 10 * JOURNAL_RETENTION_MS;
         let mut journal = Journal {
             fish: vec![
@@ -713,8 +729,8 @@ mod tests {
                     id: 1,
                     kind: FishKind::Crucian,
                     caught_at: now - JOURNAL_RETENTION_MS - 1,
-                    released: false,
-                    released_at: None,
+                    released: true,
+                    released_at: Some(now - JOURNAL_RETENTION_MS),
                 },
                 Fish {
                     id: 2,
@@ -731,10 +747,13 @@ mod tests {
                     released_at: Some(now),
                 },
             ],
+            history: None,
         };
         journal.retain_recent(now);
+        assert_eq!(journal.history.as_deref(), Some(&[2, 3][..]));
         let ids: Vec<u32> = journal.fish.iter().map(|fish| fish.id).collect();
-        assert_eq!(ids, [2, 3]);
+        assert_eq!(ids, [1, 2, 3]);
+        assert!(journal.fish[0].released);
     }
 
     #[test]
@@ -749,9 +768,13 @@ mod tests {
                     released_at: Some(10_000 + u64::from(id)),
                 })
                 .collect(),
+            history: None,
         };
         journal.enforce_release_limit();
-        assert_eq!(journal.fish.iter().filter(|fish| fish.released).count(), 100);
+        assert_eq!(
+            journal.fish.iter().filter(|fish| fish.released).count(),
+            100
+        );
         assert!(journal.fish[..5]
             .iter()
             .all(|fish| !fish.released && fish.released_at.is_none()));

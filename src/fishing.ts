@@ -8,7 +8,7 @@ export const FISH_SPECIES = {
 } satisfies Record<FishKind, { name: string; rarity: string; note: string }>;
 
 export interface CaughtFish { id: number; kind: FishKind; caughtAt: number; released: boolean; releasedAt?: number }
-export interface FishingJournal { fish: CaughtFish[] }
+export interface FishingJournal { fish: CaughtFish[]; history: number[] }
 export type Insets = [left: number, top: number, right: number, bottom: number];
 export type FishingPhase = 'cast' | 'wait' | 'bite' | 'reel' | 'rest';
 export interface SwimPose { x: number; y: number; heading: number; burst: number; jump: number }

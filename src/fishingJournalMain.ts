@@ -23,7 +23,7 @@ const next = document.querySelector<HTMLButtonElement>('#next')!;
 const pageCount = document.querySelector<HTMLElement>('#page-count')!;
 const formatDate = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const perPage = 24;
-let journal: FishingJournal = { fish: [] };
+let journal: FishingJournal = { fish: [], history: [] };
 let view: View = 'guide';
 let guideSpecies: FishKind | undefined;
 let page = 0;
@@ -193,13 +193,24 @@ function renderGuide(): void {
   selectSpecies(guideSpecies ?? journal.fish[journal.fish.length - 1]?.kind);
 }
 
+function recentFish(): CaughtFish[] {
+  const byId = new Map(journal.fish.map((fish) => [fish.id, fish]));
+  const records: CaughtFish[] = [];
+  for (const id of journal.history) {
+    const fish = byId.get(id);
+    if (fish) records.push(fish);
+  }
+  return records;
+}
+
 function render(resetScroll = false): void {
   const oldScroll = list.scrollTop;
   const midnight = dayStart();
-  const today = journal.fish.filter((fish) => fish.caughtAt >= midnight);
+  const records = recentFish();
+  const today = records.filter((fish) => fish.caughtAt >= midnight);
   const swimming = journal.fish.filter((fish) => fish.released).length;
   recall.disabled = saving || swimming === 0;
-  totals.textContent = `今日 ${today.length} 条 · 近 7 天 ${journal.fish.length} 条 · 桌面 ${swimming} 条`;
+  totals.textContent = `今日 ${today.length} 条 · 近 7 天 ${records.length} 条 · 桌面 ${swimming} 条`;
   const showingGuide = view === 'guide';
   const wasHidden = specimen.hidden;
   specimen.hidden = guide.hidden = !showingGuide;
@@ -210,7 +221,7 @@ function render(resetScroll = false): void {
     renderGuide();
     return;
   }
-  const entries = view === 'today' ? today : journal.fish;
+  const entries = view === 'today' ? today : records;
   const count = Math.max(1, Math.ceil(entries.length / perPage));
   page = Math.min(page, count - 1);
   list.textContent = '';
