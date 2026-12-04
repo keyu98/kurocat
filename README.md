@@ -1,72 +1,69 @@
 # 土豆和发财
 
-我从 [qianyiai/KuroCat](https://github.com/qianyiai/KuroCat) fork 了这个项目，给家里的两只猫——土豆和发财——做成专属的 3D 桌宠。这里主要迭代它们的外观、动作和一起待在桌面上的玩法。
-
-<p align="center">
-  <img src="src-tauri/icons/duo.png" alt="土豆和发财的双猫版图标" width="176" />
-</p>
-
-[下载土豆和发财双猫版](https://github.com/keyu98/kurocat/releases/latest)
-
-## 两只猫
-
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/skins/tudou/front.png" alt="土豆的 3D 正面渲染" width="280" /><br />
-      <strong>土豆</strong><br />
-      蓝灰三花英短，有一小块橘色额斑和圆圆的铜橙色眼睛。<br />
-      <a href="docs/skins/tudou/README.md">土豆的外观记录</a>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/skins/orange-white-longhair/preview.png" alt="发财的 3D 正面渲染" width="280" /><br />
-      <strong>发财</strong><br />
-      橘白长毛，有蓬松的围脖、粉鼻子和自然卷起的尾巴。<br />
-      <a href="docs/skins/orange-white-longhair/head-pat-swat.md">发财的摸头与挥爪记录</a>
-    </td>
-  </tr>
-</table>
-
-## 桌面互动
-
-- **单独陪伴或双猫同屏。** 首次启动显示土豆。在右键菜单或托盘的「角色外观」中选择土豆、发财或「土豆&发财」。双猫同屏时，两只猫会合作敲键盘并碰爪交班。
-- **贴边探头。** 把桌宠拖到显示器边缘松手，猫咪会搭着前爪探头。贴住左右边缘时，它们会斜向上看，露出一小截肩胸。双猫同屏时两只一起探头，拖动任意一只离开边缘即可恢复完整外观。
-- **摸头、提起和摇晃。** 抚摸猫头会触发各自的表情和挥爪反应。提起或轻摇猫咪时，它们也会有不同的姿态和反馈。
-- **桌边钓鱼。** 从右键菜单或托盘开启「钓鱼模式」，猫会坐在 3D 小木船上钓鱼。按住小船可以在当前显示器上拖动。右键小船打开原来的桌宠菜单，可用「尺寸缩放」按猫的大小调整，也可退出钓鱼。鼠标靠近鱼篓时会出现点击提示，点鱼篓可查看今日和最近 7 天的收获、解锁图鉴或放归单条鱼。打字会加快咬钩，持续打字提高蓝纹鳅的出现概率。最多 100 条已放归的鱼沿当前显示器边缘游动，超出时自动收回最早放归的鱼；打字会惊散鱼群，点鱼篓里的「全部收回」可让它们回到鱼篓。重启后再次开启钓鱼时会恢复小船位置、鱼篓、图鉴和已放归的鱼。
-- **按自己的桌面习惯摆放。** 支持 65% 和 108 键布局、20%–150% 缩放、鼠标穿透及多显示器摆放。角色和设置会在下次启动时恢复。
+土豆是有一小块橘色额斑的蓝灰三花英短，发财是围着蓬松毛领的橘白长毛。我在 [KuroCat](https://github.com/qianyiai/KuroCat) 的基础上把家里的这两只猫做成了 3D 桌宠。它们会跟着你打字，也能一起追逗猫棒、坐船钓鱼。
 
 ## 下载与安装
 
-前往 [GitHub 发布页](https://github.com/keyu98/kurocat/releases/latest)，选择带 `TudouFacai` 前缀的双猫版附件。
+前往 [GitHub 发布页](https://github.com/keyu98/kurocat/releases/latest)，选择以 `TudouFacai` 开头的双猫版附件。
 
-| 平台 | 下载与打开方式 |
+| 平台 | 安装方式 |
 | --- | --- |
-| Windows x64 | 下载 `TudouFacai-Windows-x64-v<版本>.exe`，双击运行。需要 WebView2 时可从 [微软官网下载运行库](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section)。 |
-| macOS（Apple Silicon / Intel） | 下载 `TudouFacai-macOS-universal-v<版本>.dmg`，打开后把「土豆和发财.app」拖到「应用程序」。首次启动时按系统提示授予「辅助功能」和「输入监控」权限。 |
+| Windows x64 | 下载 `TudouFacai-Windows-x64-v<版本>.exe` 后双击运行。如果系统缺少 WebView2，请安装 [微软 WebView2 运行库](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section)。 |
+| macOS（Apple Silicon / Intel） | 打开 `TudouFacai-macOS-universal-v<版本>.dmg`，把「土豆和发财.app」拖到「应用程序」。首次启动时按系统提示授予「辅助功能」和「输入监控」权限。 |
 
-### 应用内更新
+## 基本使用
 
-应用启动后会自动检查双猫版新版本，运行期间每 6 小时复查。发现更新后，点击桌宠上方的「更新」，或使用右键菜单、托盘里的更新入口。应用会下载更新包、校验 SHA-256、替换原程序并重启，保留角色和设置。早于自动更新功能的版本需要从发布页手动换装一次。
+首次启动会显示土豆。右键点击猫咪或打开系统托盘，在「角色外观」里选择土豆、发财或「土豆&发财」。按住猫咪可以拖动，菜单里也可以调大小、切换键盘布局、打开鼠标穿透和检查更新。开启鼠标穿透后，按住 `Alt` 可临时操作桌宠。
 
-## 从源码构建
+## 玩法演示
 
-```sh
-git clone https://github.com/keyu98/kurocat.git
-cd kurocat
-npm ci
-```
+动图录自当前源码的双猫版前端，桌面输入在浏览器中模拟。
 
-- **Windows x64** 使用 Rust MSVC 和 Visual Studio C++ 工具，运行 `npm run tauri:build:duo`。默认输出为 `src-tauri/target/x86_64-pc-windows-msvc/release/TudouFacai.exe`。
-- **macOS Universal** 在 macOS 安装 Rust 的 `aarch64-apple-darwin` 和 `x86_64-apple-darwin` 目标，运行 `npm run tauri:build:duo:macos`。DMG 与更新包的封装见 [macOS 构建流程](.github/workflows/duo-macos.yml)。
+### 双猫同屏与打字
 
-双猫版设置存放在 Windows 的 `%APPDATA%\kuro-cat-duo\settings.json` 或 macOS 的 `~/Library/Application Support/kuro-cat-duo/settings.json`。
+切到「土豆&发财」，两只猫会碰爪交班。打字时，它们会一起敲同一把键盘。
 
-## 维护与发布
+![土豆和发财碰爪后一起敲键盘](docs/demos/duo-typing.webp)
 
-维护范围和开发入口见 [AGENTS.md](AGENTS.md)。双猫版通过 `v<版本>-duo` 标签发布，版本同步、双平台打包、签名和更新清单验收见 [`$release-tudou-facai`](.agents/skills/release-tudou-facai/SKILL.md)。图标的参考视角见[双猫版图标记录](docs/skins/duo-icon.md)。
+### 贴边探头
 
-macOS 发布默认使用临时签名。维护者可用 `scripts/macos-codesign.sh create-cert <仓库外的目录>` 生成稳定签名证书，并配置 GitHub Actions 的 `MACOS_SIGNING_CERT_P12_BASE64` 和 `MACOS_SIGNING_CERT_PASSWORD`。持续沿用同一张证书可减少升级后重新授权的情况。
+把猫咪拖到屏幕边缘再松手，它们会搭着前爪探头。往屏幕里面拖，就能看到完整的猫咪。
 
-## 许可与致谢
+![两只猫在屏幕左侧探头，再被拖回桌面](docs/demos/edge-peek.webp)
 
-感谢 KuroCat 作者和贡献者提供桌宠基础。本仓库遵循 [MIT License](LICENSE)。随上游保留的大肥鱼素材署名及许可见 [素材许可文件](src/assets/dafeiyu/LICENSE-MIT.txt)。
+### 摸头
+
+把鼠标移到猫头上来回轻摸。土豆会眯眼，发财有时会挥爪。
+
+![鼠标先摸土豆，土豆眯起眼睛，再摸发财，发财抬起爪子](docs/demos/head-pat.webp)
+
+### 提起与摇晃
+
+按住猫咪提起来，它们会放松四肢。来回摇一摇，还能看到晕乎乎的小星星。
+
+![两只猫被提起后垂下四肢，摇晃后头顶冒出星星](docs/demos/pickup.webp)
+
+### 逗猫棒
+
+从右键菜单或托盘进入「逗猫棒模式」，移动鼠标挥动羽毛，两只猫会追着扑。按 `Esc` 退出。
+
+![两只猫在桌面上追随移动的羽毛](docs/demos/feather-wand.webp)
+
+### 桌边钓鱼
+
+从右键菜单或托盘开启「钓鱼模式」。拖动小木船可以换位置，打字能让鱼更快咬钩。
+
+![两只猫坐在小木船上抛竿，等鱼上钩后收线](docs/demos/boat-fishing.webp)
+
+### 鱼篓与图鉴
+
+点小船旁的鱼篓查看收获和解锁的鱼种。可以把鱼放归到屏幕边缘，再用「全部收回」让它们回到鱼篓。
+
+![打开鱼篓图鉴查看橙带小丑鱼，将它放归桌面后再收回](docs/demos/fishing-journal.webp)
+
+## 项目资料
+
+- [从源码构建与发布](docs/build-and-release.md)
+- [土豆的外观记录](docs/skins/tudou/README.md) · [发财的摸头与挥爪记录](docs/skins/orange-white-longhair/head-pat-swat.md)
+
+感谢 KuroCat 作者和贡献者提供桌宠基础。本仓库遵循 [MIT License](LICENSE)，上游大肥鱼素材另见 [素材许可](src/assets/dafeiyu/LICENSE-MIT.txt)。
