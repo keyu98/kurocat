@@ -75,7 +75,7 @@ export class FishingLoop {
         if (this.age >= this.restLength) {
           this.target = null;
           this.castNumber += 1;
-          this.biteAt = 78 + this.random() * 45;
+          this.biteAt = 230 + this.random() * 110;
           this.work = 0;
           this.enter('cast');
         }

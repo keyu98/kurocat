@@ -31,6 +31,24 @@ test('idle catches have a guaranteed pace and typing advances the same five-phas
   assert.equal(simulate(40, 0, .19).catches[0].caught, 'topmouth');
 });
 
+test('later idle catches take four to six minutes while typing stays faster', () => {
+  for (const roll of [0, .6, .999999]) {
+    const { catches } = simulate(1100, 0, roll);
+    assert.ok(catches.length >= 3);
+    assert.ok(catches[0].at < 33);
+    for (let index = 1; index < catches.length; index += 1) {
+      const interval = catches[index].at - catches[index - 1].at;
+      assert.ok(interval >= 4 * 60, `idle interval ${interval} is shorter than four minutes`);
+      assert.ok(interval <= 6 * 60, `idle interval ${interval} is longer than six minutes`);
+    }
+  }
+
+  const idle = simulate(400, 0, .6);
+  const working = simulate(400, 4, .6);
+  assert.ok(working.catches[1].at < idle.catches[1].at);
+  assert.ok(working.catches.length > idle.catches.length);
+});
+
 test('sustained typing improves the blue loach odds and a pause calms the school', () => {
   assert.ok(simulate(130, 4, .065).catches.some(({ caught }) => caught === 'blueLoach'));
   assert.ok(simulate(160, 0, .065).catches.every(({ caught }) => caught !== 'blueLoach'));
