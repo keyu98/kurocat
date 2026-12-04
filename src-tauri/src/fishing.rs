@@ -32,6 +32,16 @@ pub(crate) enum FishKind {
     EmeraldBetta,
     CheckerPuffer,
     FlowerEel,
+    SpeckledSeaBass,
+    RedSeaBream,
+    Clownfish,
+    ReefTriggerfish,
+    Lionfish,
+    OceanSunfish,
+    BlueMarlin,
+    LanternAnglerfish,
+    ReefOctopus,
+    RedKingCrab,
 }
 
 const JOURNAL_RETENTION_MS: u64 = 7 * 24 * 60 * 60 * 1000;
@@ -538,7 +548,7 @@ pub(crate) async fn open_fishing_journal(app: AppHandle) -> Result<(), String> {
     let origin = area.position.to_logical::<f64>(scale);
     let available = area.size.to_logical::<f64>(scale);
     let width = 358.0_f64.min((available.width - 24.0).max(280.0));
-    let height = 432.0_f64.min((available.height - 24.0).max(340.0));
+    let height = 540.0_f64.min((available.height - 24.0).max(340.0));
     let x = origin.x + (available.width - width - 30.0).max(0.0);
     let y = origin.y + (available.height - height - 105.0).max(0.0);
     let on_top = state.settings.lock().unwrap().always_on_top;
@@ -700,7 +710,17 @@ mod tests {
             "telescopeGoldfish",
             "emeraldBetta",
             "checkerPuffer",
-            "flowerEel"
+            "flowerEel",
+            "speckledSeaBass",
+            "redSeaBream",
+            "clownfish",
+            "reefTriggerfish",
+            "lionfish",
+            "oceanSunfish",
+            "blueMarlin",
+            "lanternAnglerfish",
+            "reefOctopus",
+            "redKingCrab"
         ]);
         let fish = ids
             .as_array()

@@ -112,3 +112,12 @@ test('every species can bite at idle and focus raises every rare species share',
     if (FISH_SPECIES[kind].rarity === '稀有') assert.ok(focused.get(kind) > idle.get(kind), kind);
   }
 });
+
+test('the 25 guide entries have matching slots in the generated atlas', async () => {
+  const metadata = new URL('../src/assets/fishing-thumbnails.json', import.meta.url);
+  const { columns, rows, indices } = JSON.parse(await readFile(metadata, 'utf8'));
+  assert.equal(FISH_KINDS.length, 25);
+  assert.equal(columns, 5);
+  assert.equal(rows, Math.ceil(FISH_KINDS.length / columns));
+  assert.deepEqual(Object.entries(indices), FISH_KINDS.map((kind, index) => [kind, index]));
+});

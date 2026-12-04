@@ -17,6 +17,16 @@ export const FISH_SPECIES = {
   emeraldBetta: { name: '翠羽斗鱼', rarity: '稀有', note: '尾鳍像翡翠折扇，腹下拖着一幅长鳍。', weight: 1.05, focusBonus: 1.6 },
   checkerPuffer: { name: '棋格河豚', rarity: '稀有', note: '圆肚皮上方布着深绿棋斑，短桨似的尾鳍小幅摆动。', weight: 1, focusBonus: 1.6 },
   flowerEel: { name: '花鳗', rarity: '稀有', note: '琥珀斑散在细长的鱼身上，背鳍沿着尾部连成波带。', weight: .8, focusBonus: 1.6 },
+  speckledSeaBass: { name: '斑点海鲈', rarity: '常见', note: '青银色的长身上散布墨斑，两片背鳍之间留着一道浅凹。', weight: 5.4 },
+  redSeaBream: { name: '真鲷', rarity: '少见', note: '高背拱起一列红棘，珊瑚红的鳞片上闪着蓝点。', weight: 3.4 },
+  clownfish: { name: '橙带小丑鱼', rarity: '常见', note: '三道黑边白带围住橙红鱼身，圆尾拨水时像一把小扇。', weight: 4.8 },
+  reefTriggerfish: { name: '斜纹扳机鱼', rarity: '常见', note: '前背竖着一根长棘，深色斜带一路掠过奶白鱼腹。', weight: 4.2 },
+  lionfish: { name: '赤纹狮子鱼', rarity: '少见', note: '细长背棘逐根竖起，两侧的花纹胸鳍向外张开。', weight: 2.8 },
+  oceanSunfish: { name: '翻车鱼', rarity: '少见', note: '短圆鱼身托着上下两片长鳍，尾缘像一排圆钝的褶边。', weight: 2.4 },
+  blueMarlin: { name: '蓝枪鱼', rarity: '稀有', note: '细长的吻像一柄枪，深蓝鱼背下掠过几道亮蓝竖纹。', weight: .78, focusBonus: 1.7 },
+  lanternAnglerfish: { name: '灯笼鮟鱇', rarity: '稀有', note: '宽嘴上方悬着一盏小灯，暗紫鱼身上散落几点微光。', weight: .57, focusBonus: 1.55 },
+  reefOctopus: { name: '珊瑚章鱼', rarity: '少见', note: '橘红的圆头下面垂着八条腕，浅色吸盘一圈圈伸向腕尖。', weight: 2.6 },
+  redKingCrab: { name: '红帝王蟹', rarity: '稀有', note: '砖红棘壳下伸出长足，前方一大一小两只螯随步子轻摆。', weight: .69, focusBonus: 1.45 },
 } satisfies Record<string, FishSpecies>;
 
 export type FishKind = keyof typeof FISH_SPECIES;
