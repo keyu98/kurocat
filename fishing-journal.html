@@ -19,20 +19,33 @@
           <button type="button" data-view="history" aria-pressed="false">近 7 天</button>
           <button type="button" data-view="guide" aria-pressed="true">图鉴</button>
         </nav>
-        <section class="specimen" aria-label="鱼的 3D 模型">
-          <canvas id="specimen" aria-hidden="true"></canvas>
-          <span id="guide-progress" hidden></span>
-          <div class="nameplate">
-            <div class="specimen-copy">
-              <h2 id="fish-name">鱼类图鉴</h2>
-              <span id="fish-rarity" hidden></span>
-              <p id="fish-note">钓到新鱼后解锁图鉴。</p>
+        <section id="guide-overview" class="ledger" aria-labelledby="guide-title" hidden>
+          <div class="guide-heading">
+            <h2 id="guide-title">鱼类图鉴</h2>
+            <p id="guide-progress" aria-live="polite"></p>
+          </div>
+          <ul id="guide-species" role="list" aria-label="鱼种"></ul>
+        </section>
+        <section id="guide-detail" aria-labelledby="fish-name" hidden>
+          <button id="guide-back" class="wood-button" type="button"><span aria-hidden="true">‹</span> 返回图鉴</button>
+          <div class="specimen">
+            <canvas id="specimen" aria-hidden="true"></canvas>
+            <div class="nameplate">
+              <h2 id="fish-name"></h2>
+              <span id="fish-rarity"></span>
+              <p id="fish-note"></p>
             </div>
           </div>
+          <div class="ledger guide-inventory">
+            <dl>
+              <div><dt>累计捕获</dt><dd id="fish-caught"></dd></div>
+              <div><dt>鱼篓余量</dt><dd id="fish-available"></dd></div>
+            </dl>
+            <button id="guide-release" class="wood-button" type="button" disabled>放归一条</button>
+          </div>
         </section>
-        <div class="ledger">
-          <div id="guide-species" aria-label="鱼种和余量"></div>
-          <div id="fish-list" aria-label="收获列表" hidden></div>
+        <div id="catch-ledger" class="ledger" hidden>
+          <div id="fish-list" aria-label="收获列表"></div>
           <div id="pages" hidden>
             <button type="button" id="prev" aria-label="上一页">‹</button>
             <span id="page-count"></span>
