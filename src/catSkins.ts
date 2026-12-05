@@ -1,3 +1,4 @@
+import hachiware from './assets/hachiware/skin.json';
 import orangeWhiteLonghair from './assets/orange-white-longhair/skin.json';
 import tudou from './assets/tudou/skin.json';
 import tudouFacai from './assets/tudou-facai/skin.json';
@@ -192,6 +193,7 @@ export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
 
 export const ORANGE_WHITE_LONGHAIR = orangeWhiteLonghair as CatSkinConfig;
 export const TUDOU = tudou as CatSkinConfig;
+export const HACHIWARE = hachiware as CatSkinConfig;
 
 export function pawHandoffPartner(catId: string | undefined): string | undefined {
   if (catId === TUDOU.id) return ORANGE_WHITE_LONGHAIR.id;
@@ -232,7 +234,7 @@ export function resolveCatRenderMode(catId: string | undefined, requested: strin
 
 export const DEFAULT_CAT_ID = DUO_EDITION ? TUDOU.id : SINGLE_CAT_SKIN?.id ?? 'black';
 
-export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = DUO_EDITION ? [TUDOU, ORANGE_WHITE_LONGHAIR, tudouFacai]
+export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = DUO_EDITION ? [TUDOU, ORANGE_WHITE_LONGHAIR, tudouFacai, HACHIWARE]
   : SINGLE_CAT_SKIN ? [SINGLE_CAT_SKIN] : [
   {
     id: 'black',
@@ -266,4 +268,5 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = DUO_EDITION ? [TUDOU, ORANG
   },
   ORANGE_WHITE_LONGHAIR,
   TUDOU,
+  HACHIWARE,
 ];

@@ -158,6 +158,10 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
         serde_json::from_str(include_str!("../../src/assets/tudou/skin.json"))
             .expect("valid built-in Tudou skin")
     };
+    let hachiware = || {
+        serde_json::from_str(include_str!("../../src/assets/hachiware/skin.json"))
+            .expect("valid built-in Hachiware skin")
+    };
     if crate::config::TUDOU_ONLY {
         return vec![tudou()];
     }
@@ -169,7 +173,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
     if crate::config::DUO_EDITION {
         let pair = serde_json::from_str(include_str!("../../src/assets/tudou-facai/skin.json"))
             .expect("valid built-in Tudou and Facai appearance");
-        return vec![tudou(), facai, pair];
+        return vec![tudou(), facai, pair, hachiware()];
     }
     vec![
         CatSkinConfig {
@@ -475,6 +479,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
         },
         facai,
         tudou(),
+        hachiware(),
     ]
 }
 
@@ -492,7 +497,7 @@ mod builtin_tests {
         }
         if crate::config::DUO_EDITION && !crate::config::SINGLE_CAT {
             let ids: Vec<_> = cats.iter().map(|cat| cat.id.as_str()).collect();
-            assert_eq!(ids, ["tudou", "orange-white-longhair", crate::config::DUO_CAT_ID]);
+            assert_eq!(ids, ["tudou", "orange-white-longhair", crate::config::DUO_CAT_ID, "hachiware"]);
             assert_eq!(ids[0], crate::config::default_cat_breed());
         }
         if !crate::config::SINGLE_CAT || crate::config::TUDOU_ONLY {
@@ -502,6 +507,21 @@ mod builtin_tests {
             assert_eq!(tudou.pattern.as_deref(), Some("calico"));
             assert!(tudou.forehead_bridge_color.is_some());
         }
+    }
+
+    #[test]
+    fn hachiware_is_available_outside_single_cat_editions() {
+        let cats = builtin_cats();
+        let hachiware = cats.iter().find(|cat| cat.id == "hachiware");
+        if crate::config::SINGLE_CAT {
+            assert!(hachiware.is_none());
+            return;
+        }
+        let hachiware = hachiware.expect("Hachiware is registered in the native cat selector");
+        assert_eq!(hachiware.name, "小八");
+        assert!(hachiware.builtin);
+        assert_eq!(hachiware.ear_outer_color.as_deref(), Some("#a9cdea"));
+        assert!(!hachiware.spots.is_empty());
     }
 }
 

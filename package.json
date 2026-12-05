@@ -11,6 +11,7 @@
     "test:duo:browser": "node scripts/verify-duo-cooperation.mjs",
     "test:wand": "node --test tests/featherWand.test.mjs",
     "preview:tudou:reference": "node scripts/compare-tudou-reference.mjs",
+    "preview:hachiware": "node scripts/preview-hachiware.mjs",
     "preview:tudou:muzzle": "node scripts/compare-tudou-muzzle.mjs",
     "preview:tudou:chin": "node scripts/compare-tudou-chin.mjs",
     "dev": "vite",

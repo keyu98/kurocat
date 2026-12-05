@@ -2,13 +2,14 @@
 
 ## 项目定位
 
-本仓库 fork 自 [qianyiai/KuroCat](https://github.com/qianyiai/KuroCat)，用于给维护者家里的两只猫土豆和发财定制桌宠。默认维护目标是 Windows x64 和 macOS Universal 的「土豆和发财」双猫版。功能和文档以土豆、发财及「土豆&发财」三种外观为验收范围。上游标准版、其他角色、Web、Android 和 MCP 按用户明确指定的任务范围维护。
+本仓库 fork 自 [qianyiai/KuroCat](https://github.com/qianyiai/KuroCat)，用于给维护者家里的两只猫土豆和发财定制桌宠。默认维护目标是 Windows x64 和 macOS Universal 的「土豆和发财」双猫版。功能和文档以土豆、发财、「土豆&发财」及新增的小八外观为验收范围。上游标准版、其他角色、Web、Android 和 MCP 按用户明确指定的任务范围维护。
 
 ## 双猫版入口
 
 | 内容 | 入口 |
 | --- | --- |
 | 土豆、发财、联合外观素材 | `src/assets/tudou/`、`src/assets/orange-white-longhair/`、`src/assets/tudou-facai/` |
+| 小八外观素材 | `src/assets/hachiware/`、[小八造型记录](docs/skins/hachiware/README.md) |
 | 角色目录和默认值 | `src/catSkins.ts`、`src-tauri/src/cats.rs`、`src-tauri/src/config.rs` |
 | 3D 动作与双猫互动 | `src/catEngine3d.ts`、`src/longhair3d.ts`、`src/duoCooperation3d.ts` |
 | 屏幕边缘探头和原生拖拽 | `src/screenEdgePeek.ts`、`src/main.ts`、`src-tauri/src/edge_peek.rs`、`src-tauri/src/lib.rs` |
