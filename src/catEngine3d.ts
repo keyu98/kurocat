@@ -709,6 +709,7 @@ export class KuroCatEngine3D {
 
   // Head mount tracks exact head pivot inside the continuous one-piece body mesh
   private readonly headMount = new THREE.Group();
+  private hachiwareTufts: THREE.Mesh | null = null;
   private readonly headsetGroup = new THREE.Group();
   private readonly headsetShaderMats: THREE.ShaderMaterial[] = [];
   private readonly headsetLedMat = new THREE.MeshBasicMaterial({ color: '#d4f53d' });
@@ -1224,6 +1225,7 @@ export class KuroCatEngine3D {
       segments: 22,
       radial: 10,
       fill: this.furSystem.createMaterial('TAIL'),
+      capEndFill: this.furSystem.createMaterial('TAIL_CAP'),
       capStart: false,
     });
 
@@ -1470,6 +1472,26 @@ export class KuroCatEngine3D {
 
   private radiusAtY(y: number): number {
     return sampleCatBodyRadius(this.outlineSamplePts, y);
+  }
+
+  private createHachiwareTufts(): THREE.Mesh {
+    const material = new THREE.MeshBasicMaterial({ color: '#8199ad' });
+    const strands = [
+      { x: -0.052, bend: -0.047, height: 0.115 },
+      { x: 0.002, bend: 0.015, height: 0.148 },
+      { x: 0.057, bend: 0.036, height: 0.110 },
+    ].map(({ x, bend, height }) => {
+      const tube = new TaperTube3D(10, 7, material);
+      tube.update(
+        (t, out) => out.set(x + bend * t * t, 0.379 + height * t, 0.068 + 0.019 * t),
+        (t) => 0.0155 * (1 - t) ** 0.75,
+      );
+      return { geo: tube.mesh.geometry };
+    });
+    const tufts = new THREE.Mesh(mergeStaticGeometries(strands), material);
+    for (const { geo } of strands) geo.dispose();
+    this.headMount.add(tufts);
+    return tufts;
   }
 
   /** Mathematically exact Z depth on the front face of our Lathe body at headMount-local (x, y). */
@@ -1901,7 +1923,9 @@ export class KuroCatEngine3D {
     this.defaultLimbs.visible = !this.longhairActive;
     for (const foot of this.carriedFrontFeet) foot.visible = false;
     this.bodyMesh.visible = !this.longhairActive;
-    this.whiskers.visible = !this.longhairActive;
+    if (p.hachiware) this.hachiwareTufts ??= this.createHachiwareTufts();
+    if (this.hachiwareTufts) this.hachiwareTufts.visible = Boolean(p.hachiware);
+    this.whiskers.visible = !this.longhairActive && !p.hachiware;
     if (!this.longhairActive) this.headMount.scale.setScalar(1);
     for (const ear of this.ears) ear.mesh.visible = !this.longhairActive;
     for (const paw of this.hindPaws) {
@@ -1913,7 +1937,7 @@ export class KuroCatEngine3D {
     }
     this.longhairTail?.setVisible(this.longhairActive);
     this.currentPalette = p;
-    this.furSystem.applyPalette(p, skin.spots || []);
+    this.furSystem.applyPalette(p, p.hachiware ? [] : skin.spots);
     this.desk.setAccentColors(p.accent, p.accentRight);
     this.desk.setStyle(this.renderStyle);
 
@@ -2809,10 +2833,11 @@ export class KuroCatEngine3D {
 
     this.blushMat.opacity += ((petActive ? 0.46 : 0) - this.blushMat.opacity) * approach(8, dt);
     if (this.blushMat.opacity < 0.004 && !petActive) this.blushMat.opacity = 0;
-    const showBlush = this.blushMat.opacity > 0.004;
+    const pal = this.currentPalette;
+    const showBlush = !pal?.hachiware && this.blushMat.opacity > 0.004;
+    const eyeSize = pal?.hachiware ? 0.77 : 1;
     catAudio.setPurrIntensity(petActive ? 0.85 : 0);
 
-    const pal = this.currentPalette;
     // Match original KuroCat 2D: Black Cat shows NO permanent catchlights when calm, sparkling catchlights when Curious!
     const shineAmt = pal?.eyeCatchlight ? 1.0 + curious * 0.20 : Math.min(1.16, curious * 1.25);
 
@@ -2845,7 +2870,7 @@ export class KuroCatEngine3D {
         const px = clamp(gazeX * maxTx, -maxTx, maxTx);
         const py = clamp(gazeY * maxTy, -maxTy, maxTy);
 
-        (e.mat.uniforms.uScale.value as THREE.Vector2).set(irisRx / EYE_MAX_RX, irisRy / EYE_MAX_RY);
+        (e.mat.uniforms.uScale.value as THREE.Vector2).set(eyeSize * irisRx / EYE_MAX_RX, eyeSize * irisRy / EYE_MAX_RY);
         e.mat.uniforms.uTilt.value = e.s * -(0.06 + 0.06 * (typingActive ? 1 : 0));
         (e.mat.uniforms.uPupilCenter.value as THREE.Vector2).set(px / irisRx, py / irisRy);
         (e.mat.uniforms.uPupilRad.value as THREE.Vector2).set(pRx / irisRx, pRy / irisRy);

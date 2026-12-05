@@ -314,6 +314,10 @@ function syncEngine3DState(): void {
   const collar = resolveCollarColor(activeCat?.id, settings.collarColor);
   const duoSkins = settings.catBreed === DUO_CAT_ID && !isWin7Ulw ? duoCooperationSkins(catList) : null;
   const animateAppearance = active3d && !privacyActive && !tailPickerOpen && !peekEdge;
+  if (peekEdge && activeCat && !duoSkins && !usesSculptedModel(activeCat.id)) {
+    applyEdgePeek(null);
+    void invoke('clear_edge_peek').catch(console.error);
+  }
 
   engine3d.setHeadPatSwatChance(settings.headPatSwatChance);
   engine3d.showKeyBubbles = settings.showKeyBubbles;

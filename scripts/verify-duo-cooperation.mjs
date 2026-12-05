@@ -72,6 +72,10 @@ try {
         }
         if (cmd === 'open_context_menu') throw new Error('Use the inline menu in Chromium');
         if (cmd === 'set_edge_peek_bounds') window.peekBounds = args.bounds;
+        if (cmd === 'clear_edge_peek') {
+          window.edgePeekCleared = true;
+          return null;
+        }
         if (cmd === 'start_pet_drag') {
           window.lastDragArgs = args;
           if (args.onDrag && window.holdDrag) {
@@ -458,6 +462,50 @@ try {
       Math.abs(g.catRoot.scale.y - g.catRoot.scale.x) < 0.003 && g.carriedFrontFeet.every((foot) => !foot.visible) &&
       [...g.hindPaws, ...g.longhairModel.toeCaps].every((foot) => Math.abs(foot.rotation.x) < 0.008)), true);
   }
+  await canvas.click({ button: 'right' });
+  const hachiware = page.locator('[data-breed="hachiware"]');
+  await page.evaluate(() => { sendNative('kuro-edge-peek', 'right'); advance(0.2); });
+  await page.locator('#pet-canvas-3d[data-edge-peek="right"]').waitFor();
+  await hachiware.click();
+  assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
+  await page.waitForFunction(() => window.edgePeekCleared);
+  await page.locator('#edge-peek-canvas').waitFor({ state: 'hidden' });
+  const hachiwareDetails = await page.evaluate(() => {
+    sendNative('kuro-cursor', { relX: 0.50, relY: 0.12, insideWindow: false, overCat: false });
+    advance(0.7);
+    const gl = g.renderer.getContext();
+    const hasColor = (point, matches) => {
+      const { x, y } = point.project(g.camera);
+      const pixels = new Uint8Array(5 * 5 * 4);
+      gl.readPixels(Math.round((x + 1) * gl.drawingBufferWidth / 2) - 2,
+        Math.round((y + 1) * gl.drawingBufferHeight / 2) - 2, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels.some((r, i) => i % 4 === 0 && pixels[i + 3] > 240 && matches(r, pixels[i + 1], pixels[i + 2]));
+    };
+    const tailCap = g.tailLimb.objects.at(-1).getWorldPosition(g.tmpV1.clone());
+    const cheeks = [-1, 1].map((side) => {
+      const x = side * 0.378;
+      const y = -0.062;
+      const point = g.headMount.localToWorld(g.tmpV1.clone().set(x, y, g.surfaceZ(x, y)));
+      return hasColor(point, (r, green, b) => r - green > 32 && r - b > 22);
+    });
+    return {
+      tufts: g.hachiwareTufts.visible,
+      tailTip: hasColor(tailCap, (r, _green, b) => b - r > 30),
+      cheeks,
+    };
+  });
+  assert.deepEqual(hachiwareDetails, { tufts: true, tailTip: true, cheeks: [true, true] });
+  if (process.argv.includes('--capture')) {
+    await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-front.png'), omitBackground: true });
+  }
+  await page.evaluate(() => moveCursor(1.08, 0.24));
+  if (process.argv.includes('--capture')) {
+    await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-turn.png'), omitBackground: true });
+  }
+  await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou' }); advance(0.15); });
+  assert.equal(await page.evaluate(() =>
+    g.longhairActive && !g.hachiwareTufts.visible && g.furSystem.uniforms.uHachiware.value === 0), true);
+
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou-facai' }); advance(0.15); });
   assert.equal(await page.evaluate(() => g.isDuoCooperationActive && !g.cooperation.isTransitioning), true);
@@ -542,7 +590,7 @@ try {
   }
   assert.ok(heights[0] > 100 && Math.abs(heights[0] - heights[1]) <= 2, JSON.stringify(heights));
   assert.deepEqual(errors, []);
-  console.log('Pair appearance, cursor tracking, co-op, pickup, screen-edge peeking, personality, privacy, updates, and 3D feather wand passed');
+  console.log('Hachiware and pair appearances, cursor tracking, co-op, pickup, screen-edge peeking, personality, privacy, updates, and 3D feather wand passed');
 } finally {
   await browser?.close();
   server.kill();

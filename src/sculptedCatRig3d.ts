@@ -40,6 +40,7 @@ export function createCleanLimb(
     order?: number;
     capStart?: boolean;
     capEnd?: boolean;
+    capEndFill?: THREE.Material;
     surfaceNormals?: boolean;
   },
 ): SimpleLimb3D {
@@ -52,7 +53,9 @@ export function createCleanLimb(
   if (opts.capStart !== false) capTs.push(0);
   if (opts.capEnd !== false) capTs.push(1);
   for (let i = 0; i < capTs.length; i++) {
-    const cap = new THREE.Mesh(opts.surfaceNormals ? new THREE.SphereGeometry(1, 24, 16) : CAP_GEO, opts.fill);
+    const geometry = opts.surfaceNormals ? new THREE.SphereGeometry(1, 24, 16) : CAP_GEO;
+    const material = capTs[i] === 1 ? opts.capEndFill ?? opts.fill : opts.fill;
+    const cap = new THREE.Mesh(geometry, material);
     cap.renderOrder = order;
     parent.add(cap);
     caps.push(cap);
