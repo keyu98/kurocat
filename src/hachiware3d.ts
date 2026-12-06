@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HACHIWARE, type CatSkinConfig } from './catSkins';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
+import type { HeadBounds } from './screenEdgePeek';
 
 const HEAD_PIVOT = 1.26;
 // The animation silhouette flows from the low belly into the widest part of
@@ -189,6 +190,9 @@ export class HachiwareModel3D {
   private readonly arms: TaperTube3D[];
   private readonly tail: TaperTube3D;
   private readonly fromWorld = new THREE.Matrix4();
+  private readonly point = new THREE.Vector3();
+  private readonly gestureArm = new THREE.QuadraticBezierCurve3();
+  private readonly gestureTail = new THREE.CatmullRomCurve3(HACHIWARE_TAIL.rest.map((p) => p.clone()));
   private readonly palette = {
     uWhite: { value: new THREE.Color() },
     uBlue: { value: new THREE.Color() },
@@ -280,31 +284,85 @@ export class HachiwareModel3D {
   ): void {
     this.head.position.set(bend.x * 0.63, HEAD_PIVOT - sleep * 0.14 - bend.squash * 0.12, bend.z * 0.60);
     this.head.rotation.set(rotation.pitch, rotation.yaw, rotation.roll, 'YXZ');
-    this.root.updateWorldMatrix(true, false);
-    this.fromWorld.copy(this.root.matrixWorld).invert();
   }
 
-  poseFace(open: number, gazeX: number, gazeY: number, cross: number, earState: number, pickup: number): void {
+  poseFace(open: number, gazeX: number, gazeY: number, cross: number, earState: number): void {
     this.palette.uFace.value.set(open, gazeX, gazeY, cross);
     for (const [index, ear] of this.ears.entries()) {
       const side = index === 0 ? -1 : 1;
       ear.rotation.z = -side * (0.27 + cross * 0.25 - earState * 0.22);
-      this.feet[index].rotation.x = 0.38 * pickup;
     }
   }
 
-  updateArm(index: number, point: (u: number, out: THREE.Vector3) => void): void {
+  projectHead(camera: THREE.Camera): HeadBounds {
+    this.root.updateWorldMatrix(true, false);
+    this.coat.updateMatrixWorld(true);
+    const bounds: HeadBounds = [Infinity, Infinity, -Infinity, -Infinity];
+    const sample = (mesh: THREE.Mesh, lowerBound: number) => {
+      const positions = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < positions.count; i += 4) {
+        if (positions.getY(i) < lowerBound) continue;
+        mesh.getVertexPosition(i, this.point).applyMatrix4(mesh.matrixWorld).project(camera);
+        const x = (this.point.x + 1) / 2;
+        const y = (1 - this.point.y) / 2;
+        bounds[0] = Math.min(bounds[0], x);
+        bounds[1] = Math.min(bounds[1], y);
+        bounds[2] = Math.max(bounds[2], x);
+        bounds[3] = Math.max(bounds[3], y);
+      }
+    };
+    sample(this.coat, .83);
+    for (const ear of this.ears) sample(ear, 0);
+    return bounds;
+  }
+
+  poseFeet(stride: number, gait: number, lift = 0): void {
+    for (const [i, foot] of this.feet.entries()) {
+      const step = Math.sin(stride + i * Math.PI);
+      foot.position.y = .123 + .16 * gait * Math.max(0, step) + .06 * lift;
+      foot.position.z = .142 + .19 * gait * Math.cos(stride + i * Math.PI) - .10 * lift;
+      foot.rotation.x = .46 * gait * step + .30 * lift;
+    }
+  }
+
+  reachArm(index: number, wrist: THREE.Vector3, elbowLift: number): void {
+    const side = index === 0 ? -1 : 1;
+    const curve = this.gestureArm;
+    curve.v0.set(side * .50, .67, .15);
+    curve.v2.copy(wrist);
+    curve.v1.copy(curve.v0).lerp(wrist, .62);
+    curve.v1.y += elbowLift;
+    this.updateArm(index, (u, out) => curve.getPoint(u, out), false);
+  }
+
+  wagTail(time: number, energy: number, curl: number): void {
+    for (const [i, point] of this.gestureTail.points.entries()) {
+      const u = i / (HACHIWARE_TAIL.rest.length - 1);
+      point.copy(HACHIWARE_TAIL.rest[i]);
+      point.x -= .32 * curl * u;
+      point.y += (.09 * curl + .12 * energy * Math.sin(time * 11 - u * 2)) * u;
+      point.z -= .16 * curl * u + .11 * energy * Math.cos(time * 11 - u * 2) * u;
+    }
+    this.updateTail((u, out) => this.gestureTail.getPoint(u, out), false);
+  }
+
+  updateArm(index: number, point: (u: number, out: THREE.Vector3) => void, worldSpace = true): void {
+    if (worldSpace) this.fromWorld.copy(this.root.matrixWorld).invert();
     this.arms[index].update((u, out) => {
       point(u, out);
-      out.applyMatrix4(this.fromWorld);
+      if (worldSpace) out.applyMatrix4(this.fromWorld);
     }, (u) => 0.087 * roundedEnd(u, 0.73));
     this.arms[index].mesh.geometry.computeVertexNormals();
   }
 
-  updateTail(point: (u: number, out: THREE.Vector3) => void): void {
+  updateTail(point: (u: number, out: THREE.Vector3) => void, worldSpace = true): void {
+    if (worldSpace) {
+      this.root.updateWorldMatrix(true, false);
+      this.fromWorld.copy(this.root.matrixWorld).invert();
+    }
     this.tail.update((u, out) => {
       point(u, out);
-      out.applyMatrix4(this.fromWorld);
+      if (worldSpace) out.applyMatrix4(this.fromWorld);
     }, (u) => mix(0.069, 0.061, u) * roundedEnd(u, 0.88));
     this.tail.mesh.geometry.computeVertexNormals();
   }

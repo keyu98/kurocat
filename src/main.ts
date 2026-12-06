@@ -225,7 +225,9 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
       ctx.restore();
 
       const skin = skins?.[index];
-      group.style.setProperty('--peek-paw-width', `${frame.pawWidth}px`);
+      const hachiware = skin?.id === HACHIWARE.id;
+      group.classList.toggle('hachiware-peek', hachiware);
+      group.style.setProperty('--peek-paw-width', `${frame.pawWidth * (hachiware ? .82 : 1)}px`);
       group.style.setProperty('--peek-paw-fill', skin?.pawColor ?? '#f3f0e9');
       group.style.setProperty('--peek-paw-shadow', skin?.pawOutlineColor ?? '#b6a3a3');
       for (const [side, paw] of frame.paws.entries()) {
@@ -314,7 +316,7 @@ function syncEngine3DState(): void {
   const collar = resolveCollarColor(activeCat?.id, settings.collarColor);
   const duoSkins = settings.catBreed === DUO_CAT_ID && !isWin7Ulw ? duoCooperationSkins(catList) : null;
   const animateAppearance = active3d && !privacyActive && !tailPickerOpen && !peekEdge;
-  if (peekEdge && activeCat && !duoSkins && !usesLonghairRig(activeCat.id)) {
+  if (peekEdge && activeCat && !duoSkins && activeCat.id !== HACHIWARE.id && !usesLonghairRig(activeCat.id)) {
     applyEdgePeek(null);
     void invoke('clear_edge_peek').catch(console.error);
   }
@@ -1262,9 +1264,9 @@ async function bootstrap(): Promise<void> {
       }
       if (settings.clickThroughLocked && !altOverride && !e.altKey) return;
       const catId = settings.catBreed;
-      const supportsPeek = catId === DUO_CAT_ID || usesLonghairRig(catId);
-      const dragEngine = active3d && (supportsPeek || catId === HACHIWARE.id) && !tailPickerOpen && !privacyActive ? engine3d : null;
-      const canPeek = DUO_EDITION && supportsPeek && dragEngine !== null && !isWin7Ulw;
+      const supportsPeek = catId === DUO_CAT_ID || catId === HACHIWARE.id || usesLonghairRig(catId);
+      const dragEngine = active3d && supportsPeek && !tailPickerOpen && !privacyActive ? engine3d : null;
+      const canPeek = DUO_EDITION && dragEngine !== null && !isWin7Ulw;
       const normalGrab = peekEdge ? peekGrabPoint(e.clientX, e.clientY) : undefined;
       let onDrag: Channel<PetDragFeedback> | undefined;
       if (dragEngine) {

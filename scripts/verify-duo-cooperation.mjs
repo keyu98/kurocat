@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 const port = 1457;
+const capture = process.argv.includes('--capture') || process.argv.includes('--capture-hachiware');
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'duo', '--host', '127.0.0.1', '--port', String(port)], {
   stdio: ['ignore', 'pipe', 'inherit'],
 });
@@ -48,6 +49,17 @@ try {
     };
     window.installCalls = [];
     window.wandCalls = [];
+    window.fishingCalls = [];
+    window.headReferences = [];
+    if (location.pathname === '/fishing.html') localStorage.setItem('fishing-boat-anchor', '[0.58,0.53]');
+    if (location.pathname === '/obs.html') {
+      window.EventSource = class extends EventTarget {
+        constructor() {
+          super();
+          window.emitObs = (event, data) => this.dispatchEvent(new MessageEvent(event, { data: JSON.stringify(data) }));
+        }
+      };
+    }
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
       transformCallback(fn) { callbacks.set(++next, fn); return next; },
@@ -63,6 +75,22 @@ try {
         if (cmd === 'attach_feather_wand') return { ...settings, spawnX: .20, spawnY: .78, headHeight: 86 };
         if (cmd === 'feather_wand_cursor') {
           return { x: .64, y: .42, inside: !new URLSearchParams(location.search).has('size-check') };
+        }
+        if (cmd === 'set_feather_wand_reference' || cmd === 'set_fishing_cat_reference') {
+          window.headReferences.push(args.reference ?? args);
+          return null;
+        }
+        if (cmd === 'attach_fishing') {
+          return { settings, journal: { fish: [], history: [] }, insets: [0, 0, 0, 0] };
+        }
+        if (cmd === 'fishing_pulse') {
+          const keystrokes = window.fishingKeystrokes ?? 0;
+          window.fishingKeystrokes = 0;
+          return { keystrokes, nearBasket: false };
+        }
+        if (cmd === 'show_fishing' || cmd === 'add_fishing_catch' || cmd === 'open_fishing_journal') {
+          window.fishingCalls.push(cmd);
+          return null;
         }
         if (cmd === 'check_for_update') return window.testUpdate;
         if (cmd === 'install_update') {
@@ -198,7 +226,7 @@ try {
     window.advance = (seconds) => {
       for (let i = 0; i < Math.round(seconds * 60); i++) g.update(1 / 60);
       g.renderer.render(g.scene, g.camera);
-      g.edgePeek?.render(g.cooperation?.projectHeads(g.camera) ?? [g.longhairModel.projectHead(g.camera)]);
+      g.edgePeek?.render(g.desktopHeads());
     };
     window.press = (vk, repeat = false) => sendNative('kuro-input', { kind: 'keyDown', vk, repeat });
     window.release = (vk) => sendNative('kuro-input', { kind: 'keyUp', vk });
@@ -468,7 +496,12 @@ try {
   await page.locator('#pet-canvas-3d[data-edge-peek="right"]').waitFor();
   await hachiware.click();
   assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
-  await page.waitForFunction(() => window.edgePeekCleared);
+  await page.evaluate(() => { advance(.42); });
+  assert.equal(await page.locator('#edge-peek-paws .hachiware-peek:not([hidden]) > span').count(), 2);
+  await page.waitForFunction(() => peekBounds?.length === 1);
+  assert.ok(await page.evaluate(() => g.desktopHeads()[0][2] - g.desktopHeads()[0][0] > .45 && !window.edgePeekCleared));
+  if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-peek.png'), omitBackground: true });
+  await page.evaluate(() => { sendNative('kuro-edge-peek', null); advance(.36); });
   await page.locator('#edge-peek-canvas').waitFor({ state: 'hidden' });
   const hachiwareDetails = await page.evaluate(() => {
     g.idleAct = null;
@@ -513,6 +546,44 @@ try {
   if (process.argv.includes('--capture')) {
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-turn.png'), omitBackground: true });
   }
+  const typing = await page.evaluate(() => {
+    sendNative('kuro-feather-wand-reference', null);
+    sendNative('kuro-measure-fishing-cats', null);
+    const vk = [0x44, 0x46, 0x47, 0x48, 0x4a].find((vk) =>
+      Math.abs(g.desk.keyTopWorld(g.desk.resolveKey(vk).spec.id).x - g.homePos.x) < .16);
+    const id = g.desk.resolveKey(vk).spec.id;
+    press(vk);
+    release(vk); // The cap must still be touched when the input is shorter than the lift.
+    const quick = [g.paws.L, g.paws.R].find((paw) => paw.keyId === id);
+    const beforeContact = g.desk.getKeyById(id).down;
+    advance(quick.dur + .015);
+    const touched = quick.pos.distanceTo(g.desk.keyTopWorld(id));
+    const pressedAtContact = g.desk.getKeyById(id).down;
+    advance(.34);
+    const released = !g.desk.getKeyById(id).down;
+    press(vk);
+    advance(.23);
+    const lead = [g.paws.L, g.paws.R].find((paw) => paw.keyId === id && paw.down);
+    const arm = g.arms[lead.side === -1 ? 0 : 1];
+    return { key: vk, touched, beforeContact, pressedAtContact, released, alternate: lead !== quick, reach: arm.shoulder.distanceTo(arm.hand),
+      contact: lead.pos.distanceTo(g.desk.keyTopWorld(id)), advance: g.catRoot.position.z - g.homePos.z,
+      faceInFrame: g.desktopHeads()[0].every((v) => v > .025 && v < .975),
+      references: headReferences.map((ref) => ref.fraction ?? ref.headFractions[0]) };
+  });
+  assert.ok(typing.touched < .04 && typing.contact < .04 && typing.alternate && !typing.beforeContact &&
+    typing.pressedAtContact && typing.released && typing.faceInFrame &&
+    typing.reach < .82 && typing.advance > .18, JSON.stringify(typing));
+  assert.ok(typing.references.length === 2 && typing.references.every((fraction) => fraction > .28));
+  if (capture) {
+    await page.evaluate(() => { g.addOrbitDelta(18, 8); advance(.48); });
+    await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-typing.png'), omitBackground: true });
+  }
+  await page.evaluate((vk) => {
+    release(vk);
+    g.resetOrbit();
+    advance(.60);
+  }, typing.key);
+  assert.ok(await page.evaluate(() => Math.abs(g.catRoot.position.z - g.homePos.z) < .03));
   await page.evaluate(() => {
     updateTestSettings({ tailKeyMode: 'custom', tailKeyIds: ['enter'] });
     press(0x41);
@@ -523,7 +594,9 @@ try {
     [g.paws.L, g.paws.R].some((paw) => paw.keyId === 'a' && paw.down) &&
     g.tailTap.keyId === 'enter' && g.tailTap.reach > 0.85), true);
   await page.evaluate(() => { release(0x41); release(0x0d); sendNative('kuro-privacy', true); advance(0.5); });
-  assert.equal(await page.evaluate(() => g.hachiware.palette.uFace.value.x), 0, 'Privacy mode closes Hachiware’s eyes');
+  assert.ok(await page.evaluate(() => g.hachiware.palette.uFace.value.x === 0 && g.popups.length === 0),
+    'Privacy mode closes Hachiware’s eyes and clears key bubbles');
+  if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-privacy.png'), omitBackground: true });
   await page.evaluate(() => { sendNative('kuro-privacy', false); advance(0.25); });
   await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou' }); advance(0.15); });
   assert.equal(await page.evaluate(() =>
@@ -563,7 +636,7 @@ try {
   assert.deepEqual(await page.evaluate(() => wandCalls), ['toggle_feather_wand']);
   await page.setViewportSize({ width: 960, height: 540 });
   for (const [appearance, names] of [
-    ['tudou', '土豆'], ['orange-white-longhair', '发财'], ['tudou-facai', '土豆和发财'],
+    ['tudou', '土豆'], ['orange-white-longhair', '发财'], ['tudou-facai', '土豆和发财'], ['hachiware', '小八'],
   ]) {
     await page.goto(`http://127.0.0.1:${port}/wand.html?appearance=${appearance}`);
     await page.locator('#wand-status').waitFor({ state: 'visible' });
@@ -585,6 +658,42 @@ try {
       });
     }));
     assert.ok(rendered, `${appearance} renders 3D cats into a transparent canvas`);
+    if (appearance === 'hachiware') {
+      await page.evaluate(async () => {
+        const { FeatherWandScene3D } = await import('/src/featherWand3d.ts');
+        const draw = FeatherWandScene3D.prototype.draw;
+        FeatherWandScene3D.prototype.draw = function (game) {
+          window.wandState = { scene: this, game };
+          draw.call(this, window.wandReplay ?? game);
+        };
+      });
+      await page.waitForFunction(() => window.wandState?.scene.actors.get('hachiware')?.model.coat.isSkinnedMesh);
+      assert.deepEqual(await page.evaluate(() => wandState.game.cats.map(({ id }) => id)), ['hachiware']);
+      if (capture) {
+        const posed = await page.evaluate(async () => {
+          const { FeatherWand } = await import('/src/featherWand.ts');
+          const live = wandState.game;
+          const game = new FeatherWand();
+          game.resize(live.width, live.height);
+          game.setAppearance('hachiware', live.size, { x: .18, y: .77 });
+          for (let i = 0; i < 960; i++) {
+            const t = i / 120;
+            const x = t < .7 ? .38 : t < 2.3 ? .38 + .42 * (t - .7) / 1.6
+              : t < 5.7 ? .80 : .80 - .50 * Math.min(1, (t - 5.7) / 1.2);
+            if (i % 3 === 0) game.movePointer(x, .40 + .022 * Math.sin(t * 7), true);
+            const trail = game.feather.trail;
+            game.step(1 / 120);
+            if (game.feather.trail > trail) {
+              window.wandReplay = game;
+              return true;
+            }
+          }
+          return false;
+        });
+        assert.ok(posed, 'Hachiware reaches the feather in a short hop');
+        await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-wand.png'), omitBackground: true });
+      }
+    }
     await page.evaluate(() => sendNative('kuro-input', { kind: 'keyDown', vk: 27, repeat: false }));
     await page.waitForFunction(() => wandCalls.includes('stop_feather_wand'));
   }
@@ -612,8 +721,67 @@ try {
     })));
   }
   assert.ok(heights[0] > 100 && Math.abs(heights[0] - heights[1]) <= 2, JSON.stringify(heights));
+
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.goto(`http://127.0.0.1:${port}/fishing.html?appearance=hachiware`);
+  await page.evaluate(async (capture) => {
+    const { FishingScene3D } = await import('/src/fishingScene3d.ts');
+    const draw = FishingScene3D.prototype.draw;
+    window.fishingSnapshot = capture ? 'cast' : null;
+    FishingScene3D.prototype.draw = function (loop, dt) {
+      window.fishingState = { scene: this, loop };
+      if (!window.fishingStill && loop.phase === window.fishingSnapshot && loop.age > .56) {
+        window.fishingStill = { ...loop };
+      }
+      draw.call(this, window.fishingStill ?? loop, window.fishingStill ? 0 : dt);
+    };
+  }, capture);
+  await page.locator('#basket').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => window.fishingState?.scene.pets[0]?.model.coat.isSkinnedMesh);
+  if (capture) {
+    await page.waitForFunction(() => window.fishingStill?.phase === 'cast');
+    await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-fishing-cast.png'), omitBackground: true });
+  }
+  await page.evaluate((capture) => {
+    window.fishingStill = null;
+    window.fishingSnapshot = capture ? 'reel' : null;
+    window.fishingKeystrokes = 200;
+  }, capture);
+  await page.waitForFunction(() => fishingState.loop.phase === 'reel' && fishingState.loop.age > .42);
+  assert.ok(await page.evaluate(() => {
+    const { scene } = fishingState;
+    return scene.actors.has('hachiware') && scene.boat.rodCurve.v0.distanceTo(scene.castPaw) < .001;
+  }), 'The rod grip follows Hachiware’s paw');
+  if (capture) {
+    await page.waitForFunction(() => window.fishingStill?.phase === 'reel');
+    await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-fishing-reel.png'), omitBackground: true });
+    await page.evaluate(() => { window.fishingSnapshot = window.fishingStill = null; });
+  }
+  await page.waitForFunction(() => fishingCalls.includes('add_fishing_catch'));
+  await page.locator('#basket').click();
+  await page.waitForFunction(() => fishingCalls.includes('open_fishing_journal'));
+  await page.evaluate(() => updateTestSettings({ catBreed: 'tudou-facai' }));
+  await page.waitForFunction(() => fishingState.scene.pets.length === 2);
+  await page.evaluate(() => updateTestSettings({ catBreed: 'hachiware' }));
+  await page.waitForFunction(() => fishingState.scene.pets.length === 1 && fishingState.scene.pets[0].model.coat.isSkinnedMesh);
+
+  await page.setViewportSize({ width: 420, height: 440 });
+  await page.goto(`http://127.0.0.1:${port}/obs.html?breed=hachiware`);
+  await page.locator('#obs-canvas-3d').waitFor({ state: 'visible' });
+  await page.evaluate(async () => {
+    const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
+    const resize = KuroCatEngine3D.prototype.resize;
+    KuroCatEngine3D.prototype.resize = function () { window.obsEngine = this; resize.call(this); };
+    try { window.dispatchEvent(new Event('resize')); }
+    finally { KuroCatEngine3D.prototype.resize = resize; }
+    emitObs('input', { kind: 'keyDown', vk: 0x47, repeat: false });
+  });
+  await page.waitForFunction(() => obsEngine.hachiware.root.visible &&
+    [obsEngine.paws.L, obsEngine.paws.R].some((paw) => paw.keyId === 'g' && paw.down &&
+      paw.pos.distanceTo(obsEngine.desk.keyTopWorld('g')) < .04));
+  if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-obs.png'), omitBackground: true });
   assert.deepEqual(errors, []);
-  console.log('Hachiware and pair appearances, cursor tracking, co-op, pickup, screen-edge peeking, personality, privacy, updates, and 3D feather wand passed');
+  console.log('Hachiware and pair appearances, typing, co-op, pickup, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed');
 } finally {
   await browser?.close();
   server.kill();

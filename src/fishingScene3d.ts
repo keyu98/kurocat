@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { DUO_CAT_ID, ORANGE_WHITE_LONGHAIR, TUDOU } from './catSkins';
+import { DUO_CAT_ID, HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU } from './catSkins';
 import { DesktopFish, EdgeRoute, ease, lerp, unit, type CaughtFish, type FishKind, type FishingLoop, type Insets } from './fishing';
 import { FishingBoat3D } from './fishingBoat3d';
-import { FishingCat3D } from './fishingCat3d';
+import { FishingCat3D, FishingHachiware3D, type FishingActor } from './fishingCat3d';
 import { disposeFishingMeshes, FishModel3D, FishSchool3D } from './fishingFish3d';
 import { fishingLights, fishingRenderer } from './fishingRender3d';
 
@@ -19,7 +19,7 @@ export class FishingScene3D {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(0, 1, 1, 0, .1, 2500);
   private readonly boat = new FishingBoat3D();
-  private readonly actors = new Map<string, FishingCat3D>();
+  private readonly actors = new Map<string, FishingActor>();
   private readonly catchModels = new Map<FishKind, FishModel3D>();
   private readonly school = new FishSchool3D();
   private readonly swimmers: DesktopFish[] = [];
@@ -29,7 +29,7 @@ export class FishingScene3D {
   private height = 1;
   private boatLimits: Hitbox = [0, 0, 1, 1];
   private route = new EdgeRoute({ left: 0, right: 100, top: 0, bottom: 100 });
-  private pets: FishingCat3D[] = [];
+  private pets: FishingActor[] = [];
   private seatedHeadHeights: number[] = [];
   private readonly projected = new THREE.Vector3();
   private readonly basketWorld = new THREE.Vector3();
@@ -50,12 +50,12 @@ export class FishingScene3D {
 
   setAppearance(appearance: FishingAppearance): void {
     const skins = appearance.catBreed === DUO_CAT_ID ? [TUDOU, ORANGE_WHITE_LONGHAIR]
-      : [appearance.catBreed === ORANGE_WHITE_LONGHAIR.id ? ORANGE_WHITE_LONGHAIR : TUDOU];
+      : [[TUDOU, ORANGE_WHITE_LONGHAIR, HACHIWARE].find((skin) => skin.id === appearance.catBreed) ?? TUDOU];
     for (const actor of this.actors.values()) actor.root.visible = false;
     this.pets = skins.map((skin, i) => {
       let actor = this.actors.get(skin.id);
       if (!actor) {
-        actor = new FishingCat3D(skin);
+        actor = skin.id === HACHIWARE.id ? new FishingHachiware3D() : new FishingCat3D(skin);
         this.actors.set(skin.id, actor);
         this.boat.deck.add(actor.root);
       }
@@ -118,7 +118,8 @@ export class FishingScene3D {
     // The desktop's nominal framing provides a baseline when the live reference
     // is unavailable, for example just after switching skins during fishing.
     const estimated = duo ? (layout108 ? [.25, .189] : [.227, .173])
-      : appearance.catBreed === TUDOU.id ? [layout108 ? .285 : .327] : [layout108 ? .222 : .257];
+      : appearance.catBreed === HACHIWARE.id ? [layout108 ? .318 : .38]
+        : appearance.catBreed === TUDOU.id ? [layout108 ? .285 : .327] : [layout108 ? .222 : .257];
     const factors = this.seatedHeadHeights.map((height, i) => {
       const fraction = measured?.[i] ?? estimated[i];
       return desktopHeight * fraction / Math.max(1, height);
@@ -215,9 +216,10 @@ export class FishingScene3D {
       actor.pose(loop, fishing, fishing && loop.phase !== 'wait' ? -.50 : gaze, closest ? .88 : .42,
         i === this.swatter ? swipe : 0, i);
     }
+    const angler = this.pets[active];
     if (loop.phase === 'rest') this.castPaw.set(-43, 29, 27);
-    else this.castPaw.copy(this.pets[active].paw).applyMatrix4(this.boat.deck.matrix);
-    this.boat.tackle(loop, this.castPaw);
+    else this.castPaw.copy(angler.paw).applyMatrix4(this.boat.deck.matrix);
+    this.boat.tackle(loop, this.castPaw, angler instanceof FishingHachiware3D && loop.phase !== 'rest');
     this.animateCatch(loop);
     this.renderer.render(this.scene, this.camera);
   }
