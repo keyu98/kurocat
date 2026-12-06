@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HACHIWARE, type CatSkinConfig, type CatSpot } from './catSkins';
+import type { CatSkinConfig, CatSpot } from './catSkins';
 
 const MAX_CUSTOM_SPOTS = 8;
 
@@ -46,7 +46,6 @@ export interface FurPalette3D {
   point: string;
   earOuter: string | null;
   tailBase: string | null;
-  hachiware?: { blush: string; tailTip: string };
   inner: string;
   stripes: number;
   muzzle: number;
@@ -340,10 +339,6 @@ export function resolveFurPalette3D(skin: CatSkinConfig, style: RenderStyle3D): 
           skin.tailColor && skin.tailColor.toLowerCase() !== (skin.furColor || '').toLowerCase()
             ? skin.tailColor
             : null,
-        hachiware: skin.id === HACHIWARE.id ? {
-          blush: skin.blushColor || HACHIWARE.blushColor!,
-          tailTip: skin.tailTipColor || HACHIWARE.tailTipColor!,
-        } : undefined,
         inner: skin.earInnerColor || '#f0bcc0',
         stripes: pat === 'tabby' ? 1 : 0,
         muzzle: pat === 'tabby' || pat === 'bicolor' || pat === 'tuxedo' ? 1 : 0,
@@ -376,7 +371,7 @@ export function resolveFurPalette3D(skin: CatSkinConfig, style: RenderStyle3D): 
   }
 }
 
-export type FurPart = 'CAT_BODY' | 'EAR' | 'TAIL' | 'TAIL_CAP' | 'ARM' | 'PAW';
+export type FurPart = 'CAT_BODY' | 'EAR' | 'TAIL' | 'ARM' | 'PAW';
 
 /**
  * Unified rest-space GLSL fur shader crafted specifically for KuroCat's
@@ -408,9 +403,6 @@ export class FurShaderSystem {
       uEarOuterAmt: { value: 0 },
       uTailBase: { value: new THREE.Color('#141315') },
       uTailBaseAmt: { value: 0 },
-      uHachiware: { value: 0 },
-      uHachiwareBlush: { value: new THREE.Color() },
-      uTailTip: { value: new THREE.Color() },
       uSpotCount: { value: 0 },
       uSpotPos: { value: Array.from({ length: MAX_CUSTOM_SPOTS }, () => new THREE.Vector4()) },
       uSpotCol: { value: Array.from({ length: MAX_CUSTOM_SPOTS }, () => new THREE.Vector4()) },
@@ -436,7 +428,6 @@ export class FurShaderSystem {
 
   public createMaterial(part: FurPart, side = 0): THREE.ShaderMaterial {
     const defines: Record<string, number> = { [part]: 1 };
-    if (part === 'TAIL_CAP') defines.TAIL = 1;
     if (side < 0) defines.LEFT = 1;
 
     const vertexShader = `
@@ -525,8 +516,6 @@ export class FurShaderSystem {
 
     const fragmentShader = `
       uniform vec3 uFur, uLight, uDark, uPatchA, uPatchB, uPoint, uInner, uPawColor, uEarOuter, uTailBase;
-      uniform vec3 uHachiwareBlush, uTailTip;
-      uniform float uHachiware;
       uniform float uStripes, uMuzzle, uBib, uCalico, uTuxedo, uPoints, uInnerAmt, uShade, uIsDarkFur, uEarOuterAmt, uTailBaseAmt;
       uniform int uSpotCount;
       uniform vec4 uSpotPos[${MAX_CUSTOM_SPOTS}];
@@ -694,7 +683,7 @@ export class FurShaderSystem {
           col = uPawColor;
         #else
           #ifdef EAR
-            col = mix(col, uEarOuter, uEarOuterAmt * max(uHachiware, smoothstep(0.0, 0.14, p.y)));
+            col = mix(col, uEarOuter, uEarOuterAmt * smoothstep(0.0, 0.14, p.y));
           #endif
           #ifdef TAIL
             col = mix(col, uTailBase, uTailBaseAmt * smoothstep(0.0, 0.24, vAlong));
@@ -705,36 +694,6 @@ export class FurShaderSystem {
           col = mix(col, uDark, dark);
           col = mix(col, uLight, light);
           col = mix(col, uInner, inner * uInnerAmt);
-
-          #ifdef TAIL
-            // The rounded cap has no tube coordinate. It shares the last ring's tip color.
-            #ifdef TAIL_CAP
-              col = mix(col, uTailTip, uHachiware);
-            #else
-              col = mix(col, uTailTip, uHachiware * smoothstep(0.73, 0.80, vAlong));
-            #endif
-          #endif
-
-          #ifdef CAT_BODY
-            if (uHachiware > 0.5) {
-              // The blue cap wraps around the head. Its front edge arches over each eye.
-              float front = smoothstep(-0.48, 0.52, hp.z);
-              float x = abs(hp.x);
-              float hairline = mix(0.18, 0.36 + 0.43 * exp(-x * x * 21.0), front);
-              col = mix(col, uEarOuter, smoothstep(hairline - 0.026, hairline + 0.026, hp.y));
-
-              vec2 cheek = vec2(x - 0.61, hp.y + 0.14);
-              float cheekFront = smoothstep(0.30, 0.58, hp.z);
-              float cheekEdge = length(cheek / vec2(0.23, 0.15));
-              col = mix(col, uHachiwareBlush, cheekFront * (1.0 - smoothstep(0.67, 1.0, cheekEdge)));
-              float hatches = 0.0;
-              for (int i = -1; i <= 1; i++) {
-                vec2 line = cheek - vec2(float(i) * 0.092, 0.0);
-                hatches = max(hatches, stroke(line, vec2(-0.021, -0.057), vec2(0.019, 0.057), 0.012, 0.78));
-              }
-              col = mix(col, vec3(0.23, 0.10, 0.135), cheekFront * hatches * 0.62);
-            }
-          #endif
 
           // Full MCP custom spots/birthmarks support on head, body, leftArm, and rightArm!
           if (uSpotCount > 0) {
@@ -862,18 +821,17 @@ export class FurShaderSystem {
     this.uniforms.uInnerAmt.value = p.innerAmt;
     this.uniforms.uShade.value = p.shade;
     this.uniforms.uIsDarkFur.value = p.isDarkFur ? 1.0 : 0.0;
-    setColor('uEarOuter', p.earOuter ?? p.fur);
-    this.uniforms.uEarOuterAmt.value = p.earOuter ? 1 : 0;
+    if (p.earOuter) {
+      setColor('uEarOuter', p.earOuter);
+      this.uniforms.uEarOuterAmt.value = 1.0;
+    } else {
+      this.uniforms.uEarOuterAmt.value = 0.0;
+    }
     if (p.tailBase) {
       setColor('uTailBase', p.tailBase);
       this.uniforms.uTailBaseAmt.value = 1.0;
     } else {
       this.uniforms.uTailBaseAmt.value = 0.0;
-    }
-    this.uniforms.uHachiware.value = p.hachiware ? 1 : 0;
-    if (p.hachiware) {
-      setColor('uHachiwareBlush', p.hachiware.blush);
-      setColor('uTailTip', p.hachiware.tailTip);
     }
 
     const list = Array.isArray(spots) ? spots.slice(0, MAX_CUSTOM_SPOTS) : [];

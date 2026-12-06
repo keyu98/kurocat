@@ -206,7 +206,7 @@ export function supportsHeadPatSwat(catId: string | undefined): boolean {
   return catId !== TUDOU.id && catId !== 'dafeiyu';
 }
 
-export function usesSculptedModel(catId: string | undefined): boolean {
+export function usesLonghairRig(catId: string | undefined): boolean {
   return catId === ORANGE_WHITE_LONGHAIR.id || catId === TUDOU.id;
 }
 
@@ -225,7 +225,7 @@ export function duoCooperationSkins(cats: readonly CatSkinConfig[]): [CatSkinCon
 export const PET_EDITION_NAME = DUO_EDITION ? '土豆和发财' : SINGLE_CAT_SKIN?.name;
 
 export function requires3D(catId: string | undefined): boolean {
-  return Boolean(PET_EDITION_NAME) || usesSculptedModel(catId);
+  return Boolean(PET_EDITION_NAME) || catId === HACHIWARE.id || usesLonghairRig(catId);
 }
 
 export function resolveCatRenderMode(catId: string | undefined, requested: string | undefined): '2d' | '3d' {

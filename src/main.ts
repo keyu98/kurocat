@@ -10,7 +10,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, DUO_EDITION, PET_EDITION_NAME, SINGLE_CAT_SKIN, duoCooperationSkins, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
+import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, DUO_EDITION, HACHIWARE, PET_EDITION_NAME, SINGLE_CAT_SKIN, duoCooperationSkins, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -314,7 +314,7 @@ function syncEngine3DState(): void {
   const collar = resolveCollarColor(activeCat?.id, settings.collarColor);
   const duoSkins = settings.catBreed === DUO_CAT_ID && !isWin7Ulw ? duoCooperationSkins(catList) : null;
   const animateAppearance = active3d && !privacyActive && !tailPickerOpen && !peekEdge;
-  if (peekEdge && activeCat && !duoSkins && !usesSculptedModel(activeCat.id)) {
+  if (peekEdge && activeCat && !duoSkins && !usesLonghairRig(activeCat.id)) {
     applyEdgePeek(null);
     void invoke('clear_edge_peek').catch(console.error);
   }
@@ -1262,8 +1262,9 @@ async function bootstrap(): Promise<void> {
       }
       if (settings.clickThroughLocked && !altOverride && !e.altKey) return;
       const catId = settings.catBreed;
-      const dragEngine = active3d && (catId === DUO_CAT_ID || usesSculptedModel(catId)) && !tailPickerOpen && !privacyActive ? engine3d : null;
-      const canPeek = DUO_EDITION && dragEngine !== null && !isWin7Ulw;
+      const supportsPeek = catId === DUO_CAT_ID || usesLonghairRig(catId);
+      const dragEngine = active3d && (supportsPeek || catId === HACHIWARE.id) && !tailPickerOpen && !privacyActive ? engine3d : null;
+      const canPeek = DUO_EDITION && supportsPeek && dragEngine !== null && !isWin7Ulw;
       const normalGrab = peekEdge ? peekGrabPoint(e.clientX, e.clientY) : undefined;
       let onDrag: Channel<PetDragFeedback> | undefined;
       if (dragEngine) {

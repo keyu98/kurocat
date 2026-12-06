@@ -523,10 +523,9 @@ mod builtin_tests {
         let hachiware = hachiware.expect("Hachiware is registered in the native cat selector");
         assert_eq!(hachiware.name, "小八");
         assert!(hachiware.builtin);
-        assert_eq!(hachiware.ear_outer_color.as_deref(), Some("#a9cdea"));
+        assert_eq!(hachiware.ear_outer_color.as_deref(), Some("#7ba6c4"));
         assert_eq!(hachiware.tail_tip_color, hachiware.ear_outer_color);
         assert!(hachiware.blush_color.is_some());
-        assert!(!hachiware.spots.is_empty());
     }
 }
 

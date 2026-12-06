@@ -1,5 +1,6 @@
 // Renders the Hachiware (小八) appearance in the duo build and saves PNG captures
-// for visual review. Usage: node scripts/preview-hachiware.mjs [outDir]
+// from the desktop engine. Usage: node scripts/preview-hachiware.mjs [outDir] [appearance...]
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import { chromium } from 'playwright';
 const outDir = process.argv[2] || 'hachiware-preview';
 mkdirSync(outDir, { recursive: true });
 const port = 1461;
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'duo', '--host', '127.0.0.1', '--port', String(port)], {
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'duo', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 let browser;
@@ -24,7 +25,11 @@ try {
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
   const page = await browser.newPage({ viewport: { width: 420, height: 440 }, deviceScaleFactor: 2 });
-  page.on('pageerror', (error) => console.error('pageerror:', error.message));
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
   await page.addInitScript(() => {
     let next = 0;
     const callbacks = new Map();
@@ -64,8 +69,35 @@ try {
   for (const appearance of appearances) {
     await page.goto(`http://127.0.0.1:${port}/?appearance=${appearance}`);
     await canvas.waitFor({ state: 'visible' });
-    await page.waitForTimeout(2500);
-    await page.screenshot({ path: join(outDir, `${appearance}-idle.png`), omitBackground: true });
+    if (appearance === 'hachiware') {
+      await page.evaluate(async () => {
+        const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
+        const resize = KuroCatEngine3D.prototype.resize;
+        let engine;
+        KuroCatEngine3D.prototype.resize = function () { engine = this; resize.call(this); };
+        try { window.dispatchEvent(new Event('resize')); }
+        finally { KuroCatEngine3D.prototype.resize = resize; }
+        if (!engine?.hachiware?.root.visible) throw new Error('The desktop model is not visible');
+        cancelAnimationFrame(engine.rafId);
+        clearTimeout(engine.idleTimer);
+        engine.rafId = engine.idleTimer = null;
+        engine.nextIdleAct = engine.nextBlink = Infinity;
+        window.renderOrbit = (azimuthDelta, elevationDelta) => {
+          engine.addOrbitDelta(azimuthDelta, elevationDelta);
+          for (let i = 0; i < 60; i++) engine.update(1 / 60);
+          engine.renderer.render(engine.scene, engine.camera);
+        };
+      });
+      for (const [view, azimuthDelta, elevationDelta] of [
+        ['idle', 0, 0], ['three-quarter', 40, 4], ['profile', 50, 0], ['rear', 75, 0],
+      ]) {
+        await page.evaluate(([azimuth, elevation]) => window.renderOrbit(azimuth, elevation), [azimuthDelta, elevationDelta]);
+        await page.screenshot({ path: join(outDir, `hachiware-${view}.png`), omitBackground: true });
+      }
+    } else {
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: join(outDir, `${appearance}-idle.png`), omitBackground: true });
+    }
   }
   // Capture the inline skin selector with the new entry highlighted.
   await page.goto(`http://127.0.0.1:${port}/?appearance=hachiware`);
@@ -75,6 +107,7 @@ try {
   await page.locator('[data-breed="hachiware"]').waitFor({ state: 'visible' });
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(outDir, 'hachiware-menu.png'), omitBackground: true });
+  assert.deepEqual(errors, []);
   console.log(`Saved captures to ${outDir}`);
 } finally {
   await browser?.close();

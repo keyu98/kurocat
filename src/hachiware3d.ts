@@ -1,0 +1,316 @@
+import * as THREE from 'three';
+import { HACHIWARE, type CatSkinConfig } from './catSkins';
+import { mix, smoothstep, TaperTube3D } from './keyboard3d';
+
+const HEAD_PIVOT = 1.26;
+// The animation silhouette flows from the low belly into the widest part of
+// the cheeks, then rounds into the crown between the two small ears.
+const coatProfile = [
+  [0.09, 0, 0], [0.11, 0.28, 0.20], [0.18, 0.40, 0.26],
+  [0.32, 0.55, 0.34], [0.53, 0.64, 0.40], [0.68, 0.68, 0.44],
+  [0.82, 0.79, 0.51], [0.99, 0.90, 0.59], [1.18, 0.94, 0.65],
+  [1.39, 0.91, 0.67], [1.59, 0.80, 0.62], [1.76, 0.67, 0.53],
+  [1.89, 0.51, 0.40], [1.96, 0.31, 0.25], [1.99, 0, 0],
+] as const;
+
+const earProfile = [
+  [0, 0, 0], [0.09, 0.225, 0.18], [0.18, 0.217, 0.162],
+  [0.28, 0.178, 0.128], [0.39, 0.125, 0.092], [0.49, 0.068, 0.053],
+  [0.525, 0.038, 0.034], [0.543, 0, 0],
+] as const;
+
+const tailPoints = (points: [number, number, number][]) => points.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+
+export const HACHIWARE_TAIL = {
+  rest: tailPoints([
+    [0.17, 0.29, -0.16], [0.35, 0.28, -0.43], [0.56, 0.32, -0.57],
+    [0.76, 0.40, -0.61], [0.92, 0.48, -0.56], [1.02, 0.53, -0.46],
+  ]),
+  sleep: tailPoints([
+    [0.17, 0.23, -0.16], [0.36, 0.16, -0.42], [0.56, 0.12, -0.49],
+    [0.66, 0.10, -0.37], [0.70, 0.10, -0.18], [0.63, 0.10, 0.01],
+  ]),
+  thump: tailPoints([
+    [0.17, 0.26, -0.16], [0.37, 0.19, -0.42], [0.56, 0.13, -0.53],
+    [0.74, 0.10, -0.53], [0.89, 0.09, -0.46], [1.00, 0.09, -0.36],
+  ]),
+};
+
+function loft(profile: readonly (readonly [number, number, number])[], heightSegments: number, radial: number) {
+  const curve = new THREE.CatmullRomCurve3(profile.map(([y, x, z]) => new THREE.Vector3(x, y, z)));
+  const rings = curve.getSpacedPoints(heightSegments);
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (const [ring, point] of rings.entries()) {
+    for (let side = 0; side < radial; side++) {
+      const angle = 2 * Math.PI * side / radial;
+      positions.push(Math.max(0, point.x) * Math.sin(angle), point.y, Math.max(0, point.z) * Math.cos(angle));
+      if (ring === rings.length - 1) continue;
+      const a = ring * radial + side;
+      const b = ring * radial + (side + 1) % radial;
+      indices.push(a, b, a + radial, b, b + radial, a + radial);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const normals = geometry.getAttribute('normal');
+  for (let side = 0; side < radial; side++) {
+    normals.setXYZ(side, 0, -1, 0);
+    normals.setXYZ((rings.length - 1) * radial + side, 0, 1, 0);
+  }
+  return geometry;
+}
+
+type Part = 'COAT' | 'EAR' | 'LIMB' | 'TAIL' | 'OUTLINE';
+
+function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    defines: { [part]: 1 },
+    uniforms: palette,
+    side: part === 'OUTLINE' ? THREE.BackSide : THREE.FrontSide,
+    vertexShader: `
+      #include <skinning_pars_vertex>
+      attribute float along;
+      varying vec3 vRest, vNormal, vView;
+      varying float vAlong;
+      void main() {
+        vRest = position;
+        vAlong = along;
+        #include <beginnormal_vertex>
+        #include <skinbase_vertex>
+        #include <skinnormal_vertex>
+        #include <begin_vertex>
+        #ifdef OUTLINE
+          transformed += normal * 0.023;
+        #endif
+        #include <skinning_vertex>
+        #include <project_vertex>
+        vNormal = normalMatrix * objectNormal;
+        vView = -mvPosition.xyz;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uWhite, uBlue, uTailTip, uInk, uEye, uMouth, uBlush;
+      uniform vec4 uFace;
+      varying vec3 vRest, vNormal, vView;
+      varying float vAlong;
+
+      float fill(float d) {
+        float edge = max(fwidth(d) * 0.70, 0.0008);
+        return 1.0 - smoothstep(-edge, edge, d);
+      }
+      float oval(vec2 p, vec2 radii) {
+        return fill(length(p / radii) - 1.0);
+      }
+      float line(vec2 p, vec2 a, vec2 b, float width) {
+        vec2 ab = b - a;
+        float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);
+        return fill(length(p - a - t * ab) - width);
+      }
+      float lowerArc(vec2 p, vec2 radii, float width) {
+        float ellipse = (length(p / radii) - 1.0) * radii.y;
+        float ends = fill(length(vec2(abs(p.x) - radii.x, p.y)) - width);
+        return max(ends, fill(abs(ellipse) - width) * fill(p.y));
+      }
+      void main() {
+        vec3 color = uWhite;
+        #ifdef OUTLINE
+          color = uInk;
+        #else
+          #ifdef EAR
+            color = uBlue;
+          #endif
+          #ifdef TAIL
+            color = mix(uWhite, uTailTip, fill(0.65 - vAlong));
+          #endif
+          #ifdef COAT
+            vec2 p = vRest.xy;
+            float x = abs(p.x);
+            // The front fringe makes two scallops meeting at the white peak.
+            // Blend to a continuous band as it wraps toward the nape.
+            float front = smoothstep(-0.34, 0.44, vRest.z);
+            float peak = 0.19 * pow(max(0.0, 1.0 - x / 0.56), 1.72);
+            float fringe = 1.60 + peak + 0.055 * smoothstep(0.48, 0.83, x);
+            float band = mix(1.45, fringe, front);
+            color = mix(color, uBlue, fill(band - p.y));
+            color = mix(color, uInk, 0.94 * fill(abs(p.y - band) - 0.010));
+
+            float face = smoothstep(0.28, 0.47, vRest.z);
+            vec2 cheek = vec2(x - 0.535, p.y - 1.105);
+            color = mix(color, uBlush, face * oval(cheek, vec2(0.174, 0.103)));
+            float marks = 0.0;
+            for (int i = 0; i < 4; ++i) {
+              vec2 q = cheek - vec2((float(i) - 1.5) * 0.062, 0.0);
+              marks = max(marks, line(q, vec2(-0.012, -0.045), vec2(0.012, 0.044), 0.012));
+            }
+            color = mix(color, uInk, face * marks * 0.90);
+
+            float eyeSide = sign(p.x);
+            vec2 eye = p - vec2(eyeSide * 0.279 + uFace.y * 0.018, 1.298 + uFace.z * 0.010);
+            vec2 eyeSize = vec2(0.116, 0.109 * max(0.18, uFace.x));
+            float open = oval(eye, eyeSize);
+            float closed = lowerArc(eye, vec2(0.085, 0.030), 0.014);
+            color = mix(color, uEye, face * mix(closed, open, smoothstep(0.12, 0.36, uFace.x)));
+            vec2 shine = eye / eyeSize;
+            float glint = max(oval(shine - vec2(-0.12, 0.29), vec2(0.49, 0.33)),
+              oval(shine - vec2(0.03, -0.39), vec2(0.40, 0.12)));
+            color = mix(color, vec3(1.0), face * open * glint * smoothstep(0.24, 0.72, uFace.x));
+            vec2 brow = vec2(x, p.y) - vec2(0.258, 1.501 - uFace.w * 0.025);
+            color = mix(color, uInk, face * oval(brow, vec2(0.023, 0.014)));
+
+            vec2 lip = vec2(x, p.y);
+            float smile = lowerArc(lip - vec2(0.060, 1.104), vec2(0.056, 0.037), 0.012);
+            smile = max(smile, line(lip, vec2(0.0, 1.106), vec2(0.0, 1.143), 0.013));
+            smile = max(smile, lowerArc(p - vec2(0.0, 1.066), vec2(0.043, 0.035), 0.011));
+            smile = max(smile, lowerArc(p - vec2(0.0, 0.997), vec2(0.024, 0.012), 0.009));
+            color = mix(color, uMouth, face * smile);
+          #endif
+          vec3 n = normalize(vNormal);
+          float lit = 0.5 + 0.5 * dot(n, vec3(-0.30, 0.68, 0.67));
+          // Keep the flat palette readable while showing the modeled depth.
+          color *= mix(0.82, 1.035, smoothstep(0.02, 0.96, lit));
+          color *= mix(0.91, 1.0, smoothstep(0.0, 0.48, dot(n, normalize(vView))));
+        #endif
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+export class HachiwareModel3D {
+  readonly root = new THREE.Group();
+  readonly head = new THREE.Bone();
+  readonly coat: THREE.SkinnedMesh;
+  readonly ears: THREE.Mesh[];
+  private readonly feet: THREE.Mesh[];
+  private readonly arms: TaperTube3D[];
+  private readonly tail: TaperTube3D;
+  private readonly fromWorld = new THREE.Matrix4();
+  private readonly palette = {
+    uWhite: { value: new THREE.Color() },
+    uBlue: { value: new THREE.Color() },
+    uTailTip: { value: new THREE.Color() },
+    uInk: { value: new THREE.Color() },
+    uEye: { value: new THREE.Color() },
+    uMouth: { value: new THREE.Color() },
+    uBlush: { value: new THREE.Color() },
+    uFace: { value: new THREE.Vector4(1, 0, 0, 0) },
+  };
+
+  constructor(skin: CatSkinConfig) {
+    const outline = material('OUTLINE', this.palette);
+    const coat = loft(coatProfile, 76, 64);
+    const bones: number[] = [];
+    const weights: number[] = [];
+    const positions = coat.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) {
+      const head = smoothstep(0.62, 0.94, positions.getY(i));
+      bones.push(0, 1, 0, 0);
+      weights.push(1 - head, head, 0, 0);
+    }
+    coat.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(bones, 4));
+    coat.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+
+    const base = new THREE.Bone();
+    this.head.position.y = HEAD_PIVOT;
+    base.add(this.head);
+    const skeleton = new THREE.Skeleton([base, this.head]);
+    this.coat = new THREE.SkinnedMesh(coat, material('COAT', this.palette));
+    this.coat.add(base);
+    this.coat.frustumCulled = false;
+    this.coat.bind(skeleton);
+    const coatOutline = new THREE.SkinnedMesh(coat, outline);
+    coatOutline.frustumCulled = false;
+    coatOutline.bind(skeleton, this.coat.bindMatrix);
+    this.root.add(this.coat, coatOutline);
+
+    const parts = material('LIMB', this.palette);
+    const blueEar = material('EAR', this.palette);
+    const earGeometry = loft(earProfile, 28, 32);
+    const footGeometry = new THREE.SphereGeometry(1, 24, 16).scale(0.087, 0.117, 0.132);
+    const addOutline = (mesh: THREE.Mesh) => {
+      const edge = new THREE.Mesh(mesh.geometry, outline);
+      edge.frustumCulled = false;
+      mesh.add(edge);
+    };
+    this.ears = [-1, 1].map((side) => {
+      const ear = new THREE.Mesh(earGeometry, blueEar);
+      ear.position.set(side * 0.475, 1.61 - HEAD_PIVOT, 0.08);
+      addOutline(ear);
+      this.head.add(ear);
+      return ear;
+    });
+    this.feet = [-1, 1].map((side) => {
+      const foot = new THREE.Mesh(footGeometry, parts);
+      foot.position.set(side * 0.286, 0.123, 0.142);
+      foot.rotation.z = side * 0.13;
+      addOutline(foot);
+      this.root.add(foot);
+      return foot;
+    });
+    this.arms = [-1, 1].map(() => {
+      const arm = new TaperTube3D(16, 12, parts);
+      addOutline(arm.mesh);
+      this.root.add(arm.mesh);
+      return arm;
+    });
+    this.tail = new TaperTube3D(24, 14, material('TAIL', this.palette));
+    addOutline(this.tail.mesh);
+    this.root.add(this.tail.mesh);
+    this.setSkin(skin);
+  }
+
+  setSkin(skin: CatSkinConfig): void {
+    this.palette.uWhite.value.set(skin.furColor || HACHIWARE.furColor);
+    this.palette.uBlue.value.set(skin.earOuterColor || HACHIWARE.earOuterColor || '#7ba6c4');
+    this.palette.uTailTip.value.set(skin.tailTipColor || skin.earOuterColor || HACHIWARE.tailTipColor || '#7ba6c4');
+    this.palette.uInk.value.set(skin.outlineColor || '#412521');
+    this.palette.uEye.value.set(skin.pupilColor || '#412521');
+    this.palette.uMouth.value.set(skin.mouthColor || '#412521');
+    this.palette.uBlush.value.set(skin.blushColor || '#ffc2ca');
+  }
+
+  poseHead(
+    bend: { x: number; z: number; squash: number },
+    rotation: { pitch: number; yaw: number; roll: number },
+    sleep: number,
+  ): void {
+    this.head.position.set(bend.x * 0.63, HEAD_PIVOT - sleep * 0.14 - bend.squash * 0.12, bend.z * 0.60);
+    this.head.rotation.set(rotation.pitch, rotation.yaw, rotation.roll, 'YXZ');
+    this.root.updateWorldMatrix(true, false);
+    this.fromWorld.copy(this.root.matrixWorld).invert();
+  }
+
+  poseFace(open: number, gazeX: number, gazeY: number, cross: number, earState: number, pickup: number): void {
+    this.palette.uFace.value.set(open, gazeX, gazeY, cross);
+    for (const [index, ear] of this.ears.entries()) {
+      const side = index === 0 ? -1 : 1;
+      ear.rotation.z = -side * (0.27 + cross * 0.25 - earState * 0.22);
+      this.feet[index].rotation.x = 0.38 * pickup;
+    }
+  }
+
+  updateArm(index: number, point: (u: number, out: THREE.Vector3) => void): void {
+    this.arms[index].update((u, out) => {
+      point(u, out);
+      out.applyMatrix4(this.fromWorld);
+    }, (u) => 0.087 * roundedEnd(u, 0.73));
+    this.arms[index].mesh.geometry.computeVertexNormals();
+  }
+
+  updateTail(point: (u: number, out: THREE.Vector3) => void): void {
+    this.tail.update((u, out) => {
+      point(u, out);
+      out.applyMatrix4(this.fromWorld);
+    }, (u) => mix(0.069, 0.061, u) * roundedEnd(u, 0.88));
+    this.tail.mesh.geometry.computeVertexNormals();
+  }
+}
+
+function roundedEnd(u: number, capStart: number): number {
+  const cap = Math.max(0, (u - capStart) / (1 - capStart));
+  return Math.sqrt(Math.max(0, 1 - cap * cap));
+}

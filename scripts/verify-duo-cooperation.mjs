@@ -471,6 +471,8 @@ try {
   await page.waitForFunction(() => window.edgePeekCleared);
   await page.locator('#edge-peek-canvas').waitFor({ state: 'hidden' });
   const hachiwareDetails = await page.evaluate(() => {
+    g.idleAct = null;
+    g.nextIdleAct = g.nextBlink = Infinity;
     sendNative('kuro-cursor', { relX: 0.50, relY: 0.12, insideWindow: false, overCat: false });
     advance(0.7);
     const gl = g.renderer.getContext();
@@ -481,20 +483,29 @@ try {
         Math.round((y + 1) * gl.drawingBufferHeight / 2) - 2, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       return pixels.some((r, i) => i % 4 === 0 && pixels[i + 3] > 240 && matches(r, pixels[i + 1], pixels[i + 2]));
     };
-    const tailCap = g.tailLimb.objects.at(-1).getWorldPosition(g.tmpV1.clone());
+    const model = g.hachiware;
+    const positions = model.coat.geometry.getAttribute('position');
+    const halfWidth = (min, max) => {
+      let width = 0;
+      for (let i = 0; i < positions.count; i++) {
+        if (positions.getY(i) >= min && positions.getY(i) <= max) width = Math.max(width, Math.abs(positions.getX(i)));
+      }
+      return width;
+    };
+    const tailTip = g.tailCurve.getPoint(0.89);
     const cheeks = [-1, 1].map((side) => {
-      const x = side * 0.378;
-      const y = -0.062;
-      const point = g.headMount.localToWorld(g.tmpV1.clone().set(x, y, g.surfaceZ(x, y)));
+      const point = model.head.localToWorld(g.tmpV1.clone().set(side * 0.535, -0.155, 0.51));
       return hasColor(point, (r, green, b) => r - green > 32 && r - b > 22);
     });
     return {
-      tufts: g.hachiwareTufts.visible,
-      tailTip: hasColor(tailCap, (r, _green, b) => b - r > 30),
+      independentCoat: model.root.visible && model.coat.isSkinnedMesh && !g.bodyMesh.visible &&
+        !g.defaultLimbs.visible && g.hindPaws.every((paw) => !paw.visible),
+      wideHead: halfWidth(1.0, 1.5) > 1.4 * halfWidth(0.15, 0.52),
+      tailTip: hasColor(tailTip, (r, _green, b) => b - r > 30),
       cheeks,
     };
   });
-  assert.deepEqual(hachiwareDetails, { tufts: true, tailTip: true, cheeks: [true, true] });
+  assert.deepEqual(hachiwareDetails, { independentCoat: true, wideHead: true, tailTip: true, cheeks: [true, true] });
   if (process.argv.includes('--capture')) {
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-front.png'), omitBackground: true });
   }
@@ -502,9 +513,21 @@ try {
   if (process.argv.includes('--capture')) {
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-turn.png'), omitBackground: true });
   }
+  await page.evaluate(() => {
+    updateTestSettings({ tailKeyMode: 'custom', tailKeyIds: ['enter'] });
+    press(0x41);
+    press(0x0d);
+    advance(0.25);
+  });
+  assert.equal(await page.evaluate(() => g.hachiware.root.visible &&
+    [g.paws.L, g.paws.R].some((paw) => paw.keyId === 'a' && paw.down) &&
+    g.tailTap.keyId === 'enter' && g.tailTap.reach > 0.85), true);
+  await page.evaluate(() => { release(0x41); release(0x0d); sendNative('kuro-privacy', true); advance(0.5); });
+  assert.equal(await page.evaluate(() => g.hachiware.palette.uFace.value.x), 0, 'Privacy mode closes Hachiware’s eyes');
+  await page.evaluate(() => { sendNative('kuro-privacy', false); advance(0.25); });
   await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou' }); advance(0.15); });
   assert.equal(await page.evaluate(() =>
-    g.longhairActive && !g.hachiwareTufts.visible && g.furSystem.uniforms.uHachiware.value === 0), true);
+    g.longhairActive && !g.hachiware.root.visible && g.hindPaws.every((paw) => paw.visible)), true);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou-facai' }); advance(0.15); });

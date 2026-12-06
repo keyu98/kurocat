@@ -78,7 +78,7 @@ pub fn normalize_render_mode(raw: &str) -> String {
 }
 
 pub fn normalize_cat_render_mode(raw: &str, cat_breed: &str) -> String {
-    if matches!(cat_breed, "orange-white-longhair" | "tudou") {
+    if matches!(cat_breed, "orange-white-longhair" | "tudou" | "hachiware") {
         "3d".to_string()
     } else {
         normalize_render_mode(raw)
@@ -602,11 +602,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn facai_is_3d_even_with_legacy_2d_settings() {
+    fn sculpted_cats_are_3d_even_with_legacy_2d_settings() {
         assert_eq!(normalize_cat_render_mode("2d", "orange-white-longhair"), "3d");
         assert_eq!(normalize_cat_render_mode("3d", "orange-white-longhair"), "3d");
         assert_eq!(normalize_cat_render_mode("2d", "tudou"), "3d");
         assert_eq!(normalize_cat_render_mode("3d", "tudou"), "3d");
+        assert_eq!(normalize_cat_render_mode("2d", "hachiware"), "3d");
         assert_eq!(normalize_cat_render_mode("2d", "black"), if PET_EDITION { "3d" } else { "2d" });
     }
 
