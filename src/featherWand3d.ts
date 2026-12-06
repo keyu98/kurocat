@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU } from './catSkins';
-import { HachiwareModel3D } from './hachiware3d';
+import { hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
 import type { FeatherWand, WandCat, WandCatId } from './featherWand';
 import { WandToy3D } from './featherWandToy3d';
 import { TaperTube3D, clamp, mix, smoothstep } from './keyboard3d';
@@ -187,21 +187,16 @@ class WandActor3D implements WandActor {
 
 class HachiwareWandActor implements WandActor {
   private readonly model = new HachiwareModel3D(HACHIWARE);
-  private readonly shadow: THREE.Sprite;
   private readonly wrist = new THREE.Vector3();
   private readonly target = new THREE.Vector3();
 
-  constructor(shadow: THREE.Texture) {
-    this.shadow = new THREE.Sprite(new THREE.SpriteMaterial({ map: shadow, transparent: true, depthWrite: false }));
-    this.shadow.renderOrder = -1;
-  }
-
   addTo(scene: THREE.Scene): void {
-    scene.add(this.shadow, this.model.root);
+    this.model.shadow.rotation.x = 0;
+    scene.add(this.model.shadow, this.model.root);
   }
 
   set visible(value: boolean) {
-    this.model.root.visible = this.shadow.visible = value;
+    this.model.root.visible = this.model.shadow.visible = value;
   }
 
   headHeight(camera: THREE.Camera, viewportHeight: number): number {
@@ -210,7 +205,7 @@ class HachiwareWandActor implements WandActor {
   }
 
   pose(cat: WandCat, game: FeatherWand, layer: number, trackToy = game.hasToy): void {
-    const { root } = this.model;
+    const { root, shadow } = this.model;
     const { gait, crouch, lift, reach, facing } = cat;
     const phase = cat.stride * Math.PI * 2;
     const hop = cat.action === 'strike' ? lift / (18 * game.size) : 0;
@@ -229,8 +224,10 @@ class HachiwareWandActor implements WandActor {
     this.model.poseFeet(phase, gait, hop);
     for (const i of [0, 1]) {
       const side = i === 0 ? -1 : 1;
-      this.wrist.set(side * (.77 - .15 * crouch), .61 + .09 * crouch, .15 + .16 * crouch +
-        .15 * gait * Math.sin(phase + i * Math.PI));
+      hachiwarePawRest(side, this.wrist);
+      this.wrist.x -= side * .15 * crouch;
+      this.wrist.y += .09 * crouch;
+      this.wrist.z += .16 * crouch + .15 * gait * Math.sin(phase + i * Math.PI);
       if (side === facing && reach > .001) {
         // In the hop the leading paw follows the same projected point that hits the toy.
         root.localToWorld(this.target.copy(this.wrist));
@@ -241,9 +238,9 @@ class HachiwareWandActor implements WandActor {
       this.model.reachArm(i, this.wrist, .05 + .09 * hop);
     }
     this.model.wagTail(game.time, .24 + gait * .65 + hop * .45, crouch);
-    this.shadow.position.set(cat.x, game.height - cat.y + 2, layer - 35);
-    this.shadow.scale.set(scale * 1.95, scale * .35, 1);
-    this.shadow.material.opacity = .68 - .33 * hop;
+    shadow.position.set(cat.x, game.height - cat.y + 2, layer - 35);
+    shadow.scale.set(scale, scale * .22, 1);
+    shadow.material.opacity = .45 - .20 * hop;
   }
 }
 
@@ -320,7 +317,7 @@ export class FeatherWandScene3D {
   private actorFor(id: WandCatId): WandActor {
     let actor = this.actors.get(id);
     if (!actor) {
-      actor = id === HACHIWARE.id ? new HachiwareWandActor(this.shadow)
+      actor = id === HACHIWARE.id ? new HachiwareWandActor()
         : new WandActor3D(id, this.shadow, this.ear, this.foot);
       actor.addTo(this.scene);
       this.actors.set(id, actor);

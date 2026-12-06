@@ -4,28 +4,30 @@ import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
 const HEAD_PIVOT = 1.26;
-// The animation silhouette flows from the low belly into the widest part of
-// the cheeks, then rounds into the crown between the two small ears.
+const COAT_SIDES = 88;
+const EAR_X = 0.50;
+const EAR_Z = 0.06;
+const PAW_REST = [0.732, 0.727, 0.32] as const;
+// Continuous outline from the small pelvis to the widest part of the cheeks.
 const coatProfile = [
-  [0.09, 0, 0], [0.11, 0.33, 0.23], [0.18, 0.47, 0.30],
-  [0.32, 0.59, 0.37], [0.53, 0.67, 0.43], [0.68, 0.73, 0.47],
-  [0.82, 0.83, 0.54], [0.99, 0.91, 0.60], [1.18, 0.94, 0.65],
-  [1.39, 0.91, 0.67], [1.59, 0.80, 0.62], [1.76, 0.67, 0.53],
-  [1.89, 0.51, 0.40], [1.96, 0.31, 0.25], [1.99, 0, 0],
+  [0.13, 0, 0], [0.15, 0.23, 0.17], [0.22, 0.40, 0.27],
+  [0.34, 0.535, 0.36], [0.52, 0.65, 0.45], [0.69, 0.69, 0.51],
+  [0.79, 0.74, 0.55], [0.94, 0.86, 0.604], [1.11, 0.932, 0.638],
+  [1.29, 0.95, 0.668], [1.48, 0.917, 0.653], [1.64, 0.816, 0.60],
+  [1.80, 0.66, 0.51], [1.91, 0.514, 0.41], [1.985, 0.30, 0.265],
+  [2.01, 0, 0],
 ] as const;
 
-const earProfile = [
-  [0, 0, 0], [0.09, 0.225, 0.18], [0.18, 0.217, 0.162],
-  [0.28, 0.178, 0.128], [0.39, 0.125, 0.092], [0.49, 0.068, 0.053],
-  [0.525, 0.038, 0.034], [0.543, 0, 0],
-] as const;
+export function hachiwarePawRest(side: number, out: THREE.Vector3): THREE.Vector3 {
+  return out.set(side * PAW_REST[0], PAW_REST[1], PAW_REST[2]);
+}
 
 const tailPoints = (points: [number, number, number][]) => points.map(([x, y, z]) => new THREE.Vector3(x, y, z));
 
 export const HACHIWARE_TAIL = {
   rest: tailPoints([
-    [0.17, 0.29, -0.16], [0.35, 0.28, -0.43], [0.56, 0.32, -0.57],
-    [0.76, 0.40, -0.61], [0.92, 0.48, -0.56], [1.02, 0.53, -0.46],
+    [0.19, 0.29, -0.15], [0.32, 0.255, -0.25], [0.45, 0.235, -0.30],
+    [0.58, 0.223, -0.33], [0.72, 0.236, -0.35], [0.83, 0.273, -0.34],
   ]),
   sleep: tailPoints([
     [0.17, 0.23, -0.16], [0.36, 0.16, -0.42], [0.56, 0.12, -0.49],
@@ -37,19 +39,26 @@ export const HACHIWARE_TAIL = {
   ]),
 };
 
-function loft(profile: readonly (readonly [number, number, number])[], heightSegments: number, radial: number) {
-  const curve = new THREE.CatmullRomCurve3(profile.map(([y, x, z]) => new THREE.Vector3(x, y, z)));
-  const rings = curve.getSpacedPoints(heightSegments);
+function sculptCoat() {
+  const curve = new THREE.CatmullRomCurve3(coatProfile.map(([y, x, z]) => new THREE.Vector3(x, y, z)));
+  const rings = curve.getSpacedPoints(96);
   const positions: number[] = [];
   const indices: number[] = [];
+  const earWeights: number[] = [];
   for (const [ring, point] of rings.entries()) {
-    for (let side = 0; side < radial; side++) {
-      const angle = 2 * Math.PI * side / radial;
-      positions.push(Math.max(0, point.x) * Math.sin(angle), point.y, Math.max(0, point.z) * Math.cos(angle));
+    for (let side = 0; side < COAT_SIDES; side++) {
+      const angle = 2 * Math.PI * side / COAT_SIDES;
+      const x = Math.max(0, point.x) * Math.sin(angle);
+      const z = Math.max(0, point.z) * Math.cos(angle);
+      // Raise the ear tips out of the crown itself, avoiding internal join lines.
+      const earDistance = Math.hypot((Math.abs(x) - EAR_X) / .255, (z - EAR_Z) / .31);
+      const ear = Math.max(0, 1 - earDistance) * smoothstep(1.65, 1.88, point.y);
+      positions.push(x, point.y + .355 * ear, z);
+      earWeights.push(ear);
       if (ring === rings.length - 1) continue;
-      const a = ring * radial + side;
-      const b = ring * radial + (side + 1) % radial;
-      indices.push(a, b, a + radial, b, b + radial, a + radial);
+      const a = ring * COAT_SIDES + side;
+      const b = ring * COAT_SIDES + (side + 1) % COAT_SIDES;
+      indices.push(a, b, a + COAT_SIDES, b, b + COAT_SIDES, a + COAT_SIDES);
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -57,14 +66,14 @@ function loft(profile: readonly (readonly [number, number, number])[], heightSeg
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   const normals = geometry.getAttribute('normal');
-  for (let side = 0; side < radial; side++) {
+  for (let side = 0; side < COAT_SIDES; side++) {
     normals.setXYZ(side, 0, -1, 0);
-    normals.setXYZ((rings.length - 1) * radial + side, 0, 1, 0);
+    normals.setXYZ((rings.length - 1) * COAT_SIDES + side, 0, 1, 0);
   }
-  return geometry;
+  return { geometry, earWeights };
 }
 
-type Part = 'COAT' | 'COAT_OUTLINE' | 'EAR' | 'LIMB' | 'TAIL' | 'OUTLINE';
+type Part = 'COAT' | 'COAT_OUTLINE' | 'LIMB' | 'TAIL' | 'OUTLINE';
 
 function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
   const outline = part === 'OUTLINE' || part === 'COAT_OUTLINE';
@@ -99,6 +108,11 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
         #endif
         #include <skinning_vertex>
         #include <project_vertex>
+        #if defined(OUTLINE) && defined(TUCK)
+          // Keep the inflated hull behind the sharp ear joins without shrinking its silhouette.
+          vec4 edgeDepth = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.055, 0.0));
+          gl_Position.z = gl_Position.w * edgeDepth.z / edgeDepth.w;
+        #endif
       }
     `,
     fragmentShader: `
@@ -127,55 +141,54 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
       void main() {
         vec3 color = uWhite;
         #ifdef OUTLINE
-          color = mix(uInk, uWhite, .022);
+          color = uInk;
         #else
-          #ifdef EAR
-            color = uBlue;
-          #endif
           #ifdef TAIL
-            color = mix(uWhite, uTailTip, fill(0.65 - vAlong));
+            color = mix(uWhite, uTailTip, fill(0.50 - vAlong));
           #endif
           #ifdef COAT
             vec2 p = vRest.xy;
             float x = abs(p.x);
-            // The front fringe makes two scallops meeting at the white peak.
-            // Blend to a continuous band as it wraps toward the nape.
-            float front = smoothstep(-0.34, 0.44, vRest.z);
-            float peak = 0.19 * pow(max(0.0, 1.0 - x / 0.56), 1.72);
-            float fringe = 1.60 + peak + 0.055 * smoothstep(0.48, 0.83, x);
-            float band = mix(1.45, fringe, front);
+            // A sharp central V, two rounded lobes and a shallower lift at the nape.
+            float front = smoothstep(-0.10, 0.31, vRest.z);
+            float peak = 0.20 * pow(max(0.0, 1.0 - x / 0.56), 1.85);
+            float fringe = 1.685 + peak + 0.09 * smoothstep(0.44, 0.76, x);
+            float nape = 1.645 + 0.08 * pow(max(0.0, 1.0 - x / 0.48), 1.85)
+              + 0.067 * smoothstep(0.44, 0.79, x);
+            float band = mix(nape, fringe, front);
             color = mix(color, uBlue, fill(band - p.y));
             color = mix(color, uInk, fill(abs(p.y - band) - 0.016));
 
-            float face = smoothstep(0.28, 0.47, vRest.z);
-            vec2 cheek = vec2(x - 0.535, p.y - 1.105);
-            color = mix(color, uBlush, face * oval(cheek, vec2(0.174, 0.103)));
+            float face = fill(0.19 - vRest.z);
+            vec2 cheek = vec2(x - 0.515, p.y - 1.268);
+            color = mix(color, uBlush, face * oval(cheek, vec2(0.16, 0.098)));
             // The comic hatch marks stay parallel on both cheeks, so they use
             // the signed x axis instead of the mirrored one.
-            vec2 cheekSigned = vec2(p.x - sign(p.x) * 0.535, p.y - 1.105);
+            vec2 cheekSigned = vec2(p.x - sign(p.x) * 0.515, cheek.y);
             float marks = 0.0;
             for (int i = 0; i < 4; ++i) {
-              vec2 q = cheekSigned - vec2((float(i) - 1.5) * 0.062, 0.0);
-              marks = max(marks, line(q, vec2(0.014, -0.045), vec2(-0.014, 0.044), 0.012));
+              vec2 q = cheekSigned - vec2((float(i) - 1.5) * 0.052, 0.0);
+              marks = max(marks, line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
             }
-            color = mix(color, uInk, face * marks * 0.90);
+            color = mix(color, uInk, face * marks);
 
             float eyeSide = sign(p.x);
-            vec2 eye = p - vec2(eyeSide * 0.300 + uFace.y * 0.018, 1.276 + uFace.z * 0.010);
-            vec2 eyeSize = vec2(0.088, 0.106 * max(0.18, uFace.x));
+            vec2 eye = p - vec2(eyeSide * 0.276 + uFace.y * 0.020, 1.443 + uFace.z * 0.012);
+            vec2 eyeSize = vec2(0.103, 0.094 * max(0.18, uFace.x));
             float open = oval(eye, eyeSize);
             float closed = lowerArc(eye, vec2(0.085, 0.030), 0.014);
             color = mix(color, uEye, face * mix(closed, open, smoothstep(0.12, 0.36, uFace.x)));
             vec2 shine = eye / eyeSize;
-            float glint = oval(shine - vec2(-0.08, 0.42), vec2(0.58, 0.26));
-            color = mix(color, vec3(1.0), face * open * glint * smoothstep(0.24, 0.72, uFace.x));
-            vec2 brow = vec2(x, p.y) - vec2(0.284, 1.478 - uFace.w * 0.025);
-            color = mix(color, uInk, face * oval(brow, vec2(0.013, 0.033)));
+            float glint = max(oval(shine - vec2(eyeSide * -0.14, 0.34), vec2(0.43, 0.28)),
+              oval(shine - vec2(eyeSide * -0.04, -0.37), vec2(0.30, 0.095)));
+            color = mix(color, uWhite, face * open * glint * smoothstep(0.24, 0.72, uFace.x));
+            vec2 brow = vec2(x, p.y) - vec2(0.228, 1.600 - uFace.w * 0.025);
+            color = mix(color, uInk, face * line(brow, vec2(-0.013, 0.003), vec2(0.013, -0.003), 0.010));
 
             vec2 lip = vec2(x, p.y);
-            float smile = lowerArc(lip - vec2(0.062, 1.104), vec2(0.060, 0.041), 0.013);
-            smile = max(smile, line(lip, vec2(0.0, 1.106), vec2(0.0, 1.145), 0.013));
-            smile = max(smile, lowerArc(p - vec2(0.0, 1.048), vec2(0.038, 0.028), 0.011));
+            float smile = lowerArc(lip - vec2(0.063, 1.264), vec2(0.061, 0.046), 0.014);
+            vec2 chin = vec2(x, p.y - 1.158);
+            smile = max(smile, line(chin, vec2(0.0, 0.0), vec2(0.028, 0.011), 0.009));
             color = mix(color, uMouth, face * smile);
           #endif
         #endif
@@ -190,7 +203,11 @@ export class HachiwareModel3D {
   readonly root = new THREE.Group();
   readonly head = new THREE.Bone();
   readonly coat: THREE.SkinnedMesh;
-  readonly ears: THREE.Mesh[];
+  readonly shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 48).scale(.34, .37, 1),
+    new THREE.MeshBasicMaterial({ color: '#514337', opacity: .45, transparent: true, depthWrite: false }),
+  );
+  private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
   private readonly arms: TaperTube3D[];
   private readonly tail: TaperTube3D;
@@ -214,7 +231,7 @@ export class HachiwareModel3D {
 
   constructor(skin: CatSkinConfig) {
     const outline = material('OUTLINE', this.palette);
-    const coat = loft(coatProfile, 76, 64);
+    const { geometry: coat, earWeights } = sculptCoat();
     const bones: number[] = [];
     const weights: number[] = [];
     const positions = coat.getAttribute('position');
@@ -223,18 +240,19 @@ export class HachiwareModel3D {
     for (let i = 0; i < positions.count; i++) {
       const y = positions.getY(i);
       const head = smoothstep(0.62, 0.94, y);
-      bones.push(0, 1, 0, 0);
-      weights.push(1 - head, head, 0, 0);
+      const ear = .78 * smoothstep(.025, .71, earWeights[i]);
+      bones.push(0, 1, positions.getX(i) < 0 ? 2 : 3, 0);
+      weights.push(1 - head, head - ear, ear, 0);
       // Keep a closed silhouette from the side, with the lower rings folded into the chest.
       if (y < .83) {
-        const u = (y - .09) / .74;
-        const width = mix(.56, 1, smoothstep(.09, .83, y));
+        const u = (y - .13) / .70;
+        const width = mix(.55, 1, smoothstep(.13, .83, y));
         tuckedPositions.setXYZ(i, positions.getX(i) * width, .62 + .21 * (.1 * u + .9 * u ** 3), positions.getZ(i) * width);
       }
     }
     tucked.computeVertexNormals();
     const tuckedNormals = tucked.getAttribute('normal');
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < COAT_SIDES; i++) {
       tuckedNormals.setXYZ(i, 0, -1, 0);
       tuckedNormals.setXYZ(positions.count - 1 - i, 0, 1, 0);
     }
@@ -246,7 +264,11 @@ export class HachiwareModel3D {
     const base = new THREE.Bone();
     this.head.position.y = HEAD_PIVOT;
     base.add(this.head);
-    const skeleton = new THREE.Skeleton([base, this.head]);
+    for (const [i, ear] of this.ears.entries()) {
+      ear.position.set((i === 0 ? -1 : 1) * EAR_X, 1.73 - HEAD_PIVOT, EAR_Z);
+      this.head.add(ear);
+    }
+    const skeleton = new THREE.Skeleton([base, this.head, ...this.ears]);
     this.coat = new THREE.SkinnedMesh(coat, material('COAT', this.palette));
     this.coat.add(base);
     this.coat.frustumCulled = false;
@@ -255,27 +277,20 @@ export class HachiwareModel3D {
     coatOutline.frustumCulled = false;
     coatOutline.bind(skeleton, this.coat.bindMatrix);
     this.root.add(this.coat, coatOutline);
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.position.set(0, .006, .09);
+    this.root.add(this.shadow);
 
     const parts = material('LIMB', this.palette);
-    const blueEar = material('EAR', this.palette);
-    const earGeometry = loft(earProfile, 28, 32);
-    const footGeometry = new THREE.SphereGeometry(1, 24, 16).scale(0.087, 0.117, 0.132);
+    const footGeometry = new THREE.SphereGeometry(1, 24, 16).scale(.064, .090, .112);
     const addOutline = (mesh: THREE.Mesh) => {
       const edge = new THREE.Mesh(mesh.geometry, outline);
       edge.frustumCulled = false;
       mesh.add(edge);
     };
-    this.ears = [-1, 1].map((side) => {
-      const ear = new THREE.Mesh(earGeometry, blueEar);
-      ear.position.set(side * 0.475, 1.61 - HEAD_PIVOT, 0.08);
-      ear.scale.set(1.10, 1.14, 1.06);
-      addOutline(ear);
-      this.head.add(ear);
-      return ear;
-    });
     this.feet = [-1, 1].map((side) => {
       const foot = new THREE.Mesh(footGeometry, parts);
-      foot.position.set(side * 0.286, 0.123, 0.142);
+      foot.position.set(side * .109, .095, .107);
       foot.rotation.z = side * 0.13;
       addOutline(foot);
       this.root.add(foot);
@@ -317,7 +332,7 @@ export class HachiwareModel3D {
     this.palette.uFace.value.set(open, gazeX, gazeY, cross);
     for (const [index, ear] of this.ears.entries()) {
       const side = index === 0 ? -1 : 1;
-      ear.rotation.z = -side * (0.27 + cross * 0.25 - earState * 0.22);
+      ear.rotation.z = side * (earState * .22 - cross * .26);
     }
   }
 
@@ -328,36 +343,32 @@ export class HachiwareModel3D {
       foot.visible = this.typingTuck < 1;
       foot.scale.setScalar(1 - this.typingTuck);
     }
-    this.tail.mesh.visible = this.typingTuck < 1;
+    this.tail.mesh.visible = this.shadow.visible = this.typingTuck < 1;
   }
 
   projectHead(camera: THREE.Camera): HeadBounds {
     this.root.updateWorldMatrix(true, false);
     this.coat.updateMatrixWorld(true);
     const bounds: HeadBounds = [Infinity, Infinity, -Infinity, -Infinity];
-    const sample = (mesh: THREE.Mesh, lowerBound: number) => {
-      const positions = mesh.geometry.getAttribute('position');
-      for (let i = 0; i < positions.count; i += 4) {
-        if (positions.getY(i) < lowerBound) continue;
-        mesh.getVertexPosition(i, this.point).applyMatrix4(mesh.matrixWorld).project(camera);
-        const x = (this.point.x + 1) / 2;
-        const y = (1 - this.point.y) / 2;
-        bounds[0] = Math.min(bounds[0], x);
-        bounds[1] = Math.min(bounds[1], y);
-        bounds[2] = Math.max(bounds[2], x);
-        bounds[3] = Math.max(bounds[3], y);
-      }
-    };
-    sample(this.coat, .83);
-    for (const ear of this.ears) sample(ear, 0);
+    const positions = this.coat.geometry.getAttribute('position');
+    for (let i = 0; i < positions.count; i += 3) {
+      if (positions.getY(i) < .80) continue;
+      this.coat.getVertexPosition(i, this.point).applyMatrix4(this.coat.matrixWorld).project(camera);
+      const x = (this.point.x + 1) / 2;
+      const y = (1 - this.point.y) / 2;
+      bounds[0] = Math.min(bounds[0], x);
+      bounds[1] = Math.min(bounds[1], y);
+      bounds[2] = Math.max(bounds[2], x);
+      bounds[3] = Math.max(bounds[3], y);
+    }
     return bounds;
   }
 
   poseFeet(stride: number, gait: number, lift = 0): void {
     for (const [i, foot] of this.feet.entries()) {
       const step = Math.sin(stride + i * Math.PI);
-      foot.position.y = .123 + .16 * gait * Math.max(0, step) + .06 * lift;
-      foot.position.z = .142 + .19 * gait * Math.cos(stride + i * Math.PI) - .10 * lift;
+      foot.position.y = .095 + .16 * gait * Math.max(0, step) + .06 * lift;
+      foot.position.z = .107 + .19 * gait * Math.cos(stride + i * Math.PI) - .10 * lift;
       foot.rotation.x = .46 * gait * step + .30 * lift;
     }
   }
@@ -365,7 +376,7 @@ export class HachiwareModel3D {
   reachArm(index: number, wrist: THREE.Vector3, elbowLift: number): void {
     const side = index === 0 ? -1 : 1;
     const curve = this.gestureArm;
-    curve.v0.set(side * .50, .67, .15);
+    curve.v0.set(side * .51, .71, .16);
     curve.v2.copy(wrist);
     curve.v1.copy(curve.v0).lerp(wrist, .62);
     curve.v1.y += elbowLift;
@@ -388,7 +399,7 @@ export class HachiwareModel3D {
     this.arms[index].update((u, out) => {
       point(u, out);
       if (worldSpace) out.applyMatrix4(this.fromWorld);
-    }, (u) => 0.087 * roundedEnd(u, 0.73));
+    }, (u) => .077 * roundedEnd(u, .71));
     this.arms[index].mesh.geometry.computeVertexNormals();
   }
 
@@ -403,7 +414,7 @@ export class HachiwareModel3D {
       point(u, out);
       out.lerp(this.tailBase, this.typingTuck);
       if (worldSpace) out.applyMatrix4(this.fromWorld);
-    }, (u) => mix(0.069, 0.061, u) * roundedEnd(u, 0.88) * (1 - this.typingTuck));
+    }, (u) => mix(.044, .073, smoothstep(.30, .81, u)) * roundedEnd(u, .85) * (1 - this.typingTuck));
     this.tail.mesh.geometry.computeVertexNormals();
   }
 }

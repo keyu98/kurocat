@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HACHIWARE, TUDOU, type CatSkinConfig } from './catSkins';
 import { ease, type FishingLoop } from './fishing';
-import { HachiwareModel3D } from './hachiware3d';
+import { hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
 import { LonghairModel3D } from './longhair3d';
 import { createCatBodyProfile, createCatEarGeometry, createCleanLimb, HEAD_CY,
   LONGHAIR_TAIL_REST, makePlushPawGeo, sampleCatBodyRadius, SHORTHAIR_TAIL_REST, Z_SCALE } from './sculptedCatRig3d';
@@ -145,12 +145,16 @@ export class FishingHachiware3D implements FishingActor {
     this.model.poseFace(open, gaze * .55, -.58 * down + .70 * bite, 0, .8 * bite + .36 * pull);
 
     const grip = fishing ? 1 : 0;
-    this.wrist.set(-.76 + .26 * grip - .09 * cast, .60 + .19 * windup - .055 * cast + .19 * pull + .028 * reel,
-      .17 + .33 * grip + .15 * cast + .32 * swipe);
+    hachiwarePawRest(-1, this.wrist);
+    this.wrist.x += .22 * grip - .09 * cast;
+    this.wrist.y += -.12 * grip + .19 * windup - .055 * cast + .19 * pull + .028 * reel;
+    this.wrist.z += .18 * grip + .15 * cast + .32 * swipe;
     this.model.reachArm(0, this.wrist, .035 + .15 * windup);
     this.paw.copy(this.wrist);
-    this.wrist.set(.76 - .88 * pull - .44 * windup, .59 + .14 * windup + .15 * pull - .048 * reel,
-      .16 + .48 * pull + .38 * windup);
+    hachiwarePawRest(1, this.wrist);
+    this.wrist.x -= .84 * pull + .40 * windup;
+    this.wrist.y += .14 * windup + .15 * pull - .048 * reel;
+    this.wrist.z += .48 * pull + .38 * windup;
     this.model.reachArm(1, this.wrist, .035 + .09 * pull);
     this.model.poseFeet(0, 0, .32 * pull);
     this.model.wagTail(time, .22 + .68 * bite + .4 * pull, .24 + .56 * pull);

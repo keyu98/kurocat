@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
-import { HACHIWARE_TAIL, HachiwareModel3D } from './hachiware3d';
+import { HACHIWARE_TAIL, hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
 import { MAX_PAW_HANDOFF_FRAME_SECONDS, PawHandoff3D } from './pawHandoff3d';
 import { DuoCooperation3D } from './duoCooperation3d';
 import {
@@ -278,26 +278,6 @@ function makeSoftShadowTex(): THREE.CanvasTexture {
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  spriteTexCache.set(key, { tex, aspect: 1 });
-  return tex;
-}
-
-function makeFlatShadowTex(): THREE.CanvasTexture {
-  const key = 'shadow:flat-oval';
-  const hit = spriteTexCache.get(key);
-  if (hit) return hit.tex;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const g = c.getContext('2d')!;
-  // Comic-style ground contact: one flat warm-grey ellipse with only a hair of
-  // edge feathering, like the printed shadow under the character.
-  g.fillStyle = 'rgba(74, 63, 56, 0.34)';
-  g.beginPath();
-  g.ellipse(128, 128, 118, 112, 0, 0, Math.PI * 2);
-  g.fill();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   spriteTexCache.set(key, { tex, aspect: 1 });
@@ -670,7 +650,7 @@ export class KuroCatEngine3D {
     this.raycaster.setFromCamera(this.cursorNdc, this.camera);
     const hachiware = this.hachiware?.root.visible ? this.hachiware : null;
     if (hachiware) {
-      const hits = this.raycaster.intersectObjects([hachiware.coat, ...hachiware.ears], false);
+      const hits = this.raycaster.intersectObject(hachiware.coat, false);
       const headBase = this.headMount.getWorldPosition(this.tmpV1).y - .32;
       return hits.some((hit) => hit.point.y >= headBase);
     }
@@ -1955,19 +1935,7 @@ export class KuroCatEngine3D {
       } else this.hachiware.setSkin(skin);
     }
     if (this.hachiware) this.hachiware.root.visible = sculptedHachiware;
-    const shadowMat = this.catShadow.material as THREE.MeshBasicMaterial;
-    if (sculptedHachiware) {
-      shadowMat.map = makeFlatShadowTex();
-      shadowMat.opacity = 1;
-      this.catShadow.scale.set(0.58, 0.38, 1);
-      this.catShadow.position.z = 0.10;
-    } else {
-      shadowMat.map = makeSoftShadowTex();
-      shadowMat.opacity = 0.78;
-      this.catShadow.scale.set(1, 1, 1);
-      this.catShadow.position.z = 0.02;
-    }
-    shadowMat.needsUpdate = true;
+    this.catShadow.visible = !sculptedHachiware;
     const showGeneric = !this.longhairActive && !sculptedHachiware;
     this.defaultLimbs.visible = showGeneric;
     for (const foot of this.carriedFrontFeet) foot.visible = false;
@@ -2706,7 +2674,7 @@ export class KuroCatEngine3D {
     this.catRoot.position.copy(this.homePos);
     this.catRoot.rotation.set(pickup.pitch, 0, pickup.roll, 'YXZ');
     this.catRoot.scale.setScalar(SOLO_CAT_SCALE);
-    placePickedUpCat(this.catRoot, this.catShadow, pickup);
+    placePickedUpCat(this.catRoot, hachiware?.shadow ?? this.catShadow, pickup);
     const hachiwareProne = hachiware ? this.stepHachiwareToKeys(dt, pickup.amount, !swatPose) : 0;
     hachiware?.setTypingPose(hachiwareProne);
     poseCarriedHindPaws(this.hindPaws, Boolean(longhair?.shorthair), pickup.relax);
@@ -3139,7 +3107,7 @@ export class KuroCatEngine3D {
         paw.tuckWeight = mix(paw.tuckWeight, 0.06, approach(16, dt));
         if (hachiware) {
           this.setHachiwareCap(paw, false);
-          this.tmpPawLocal.set(paw.side * 0.77, 0.61, 0.15)
+          hachiwarePawRest(paw.side, this.tmpPawLocal)
             .lerp(this.tmpV2.set(paw.side * 0.54, 0.31, 0.22), pickup.relax);
         } else {
           this.tmpPawLocal.set(paw.side * 0.19, 0.13, 0.70)
@@ -3173,7 +3141,9 @@ export class KuroCatEngine3D {
       paw.tuckWeight += (wantTuck - paw.tuckWeight) * approach(wantTuck ? 6.5 : 22, dt);
 
       if (hachiware) {
-        this.tmpPawLocal.set(paw.side * 0.77, 0.61 - this.sleepAmt * 0.06, 0.15 + this.sleepAmt * 0.09);
+        hachiwarePawRest(paw.side, this.tmpPawLocal);
+        this.tmpPawLocal.y -= this.sleepAmt * .06;
+        this.tmpPawLocal.z += this.sleepAmt * .09;
       } else if (longhair) {
         this.tmpPawLocal.set(paw.side * (longhair.shorthair ? 0.145 : 0.18),
           (longhair.shorthair ? 0.01 : 0.14) - this.sleepAmt * 0.04, 0.725);
@@ -3231,7 +3201,7 @@ export class KuroCatEngine3D {
         arm.s * (pawTrack.pos.x - this.catRoot.position.x)));
       const shoulderLocal = hachiware ? this.tmpV1.set(
         arm.s * (mix(mix(.38, .50, tuck), .43, hachiwareProne) - .14 * acrossChest),
-        mix(mix(.52, .67, tuck), .76, hachiwareProne),
+        mix(mix(.52, .71, tuck), .76, hachiwareProne),
         mix(mix(.32, .15, tuck), .48, hachiwareProne)) : longhair
         ? this.tmpV1.set(arm.s * mix(0.37, 0.22, tuck), mix(0.78, 0.74, tuck), mix(0.29, 0.48, tuck))
         : arm.shoulderLocal;

@@ -541,7 +541,7 @@ try {
     };
     const tailTip = g.tailCurve.getPoint(0.89);
     const cheeks = [-1, 1].map((side) => {
-      const point = model.head.localToWorld(g.tmpV1.clone().set(side * 0.535, -0.155, 0.51));
+      const point = model.head.localToWorld(g.tmpV1.clone().set(side * 0.515, 0.01, 0.57));
       return hasColor(point, (r, green, b) => r - green > 32 && r - b > 22);
     });
     const flatWhite = [-.13, .13].every((x) => {
@@ -552,13 +552,19 @@ try {
     return {
       independentCoat: model.root.visible && model.coat.isSkinnedMesh && !g.bodyMesh.visible &&
         !g.defaultLimbs.visible && g.hindPaws.every((paw) => !paw.visible),
+      integratedEars: model.ears.every((ear) => model.coat.skeleton.bones.includes(ear)),
+      contactShadow: model.shadow.visible && !g.catShadow.visible &&
+        model.shadow.getWorldPosition(g.tmpV1.clone()).y < .015,
       wideHead: halfWidth(1.0, 1.5) > 1.4 * halfWidth(0.15, 0.52),
       tailTip: hasColor(tailTip, (r, _green, b) => b - r > 30),
       cheeks,
       flatWhite,
     };
   });
-  assert.deepEqual(hachiwareDetails, { independentCoat: true, wideHead: true, tailTip: true, cheeks: [true, true], flatWhite: true });
+  assert.deepEqual(hachiwareDetails, {
+    independentCoat: true, integratedEars: true, contactShadow: true,
+    wideHead: true, tailTip: true, cheeks: [true, true], flatWhite: true,
+  });
   if (process.argv.includes('--capture')) {
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-front.png'), omitBackground: true });
   }

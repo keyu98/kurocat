@@ -4,11 +4,9 @@
 
 ## 造型
 
-- 正面按动画角色图取形。圆头与短身连成一个网格，含耳的头部约占全高六成。小蓝耳、圆豆眼、带短线的腮红、短手短脚和小嘴按正面位置重建。上一轮的呆毛已按动画参考去掉。[动画官方角色图](https://www.anime-chiikawa.jp/images/img_chara_02_sp.png)
-- 头顶蓝斑在额头留出「八」字白缝并包到后脑。短手和蓝尖尾巴有自己的曲线，沿用桌宠的打字、触鼠和尾键动作输入。转头、眨眼、抚摸、休眠与隐私表情由同一套桌宠状态驱动。
-- 模型与纹样均为程序生成。官方角色图用于比对正面，侧面和背面的厚度在三维网格中补足。
-- 毛色用动画设定的平涂色块，无任何渐变或光照带；轮廓用加粗的深暖棕线（挤出量 0.030），刘海下缘线同步加粗。白毛和蓝斑在转台各角度保留同一色值。
-- 第七轮按官方参考图逐项对齐：低位竖豆眼配顶部一道高光、短竖线眉、ω 嘴带下方小弧线、双颊斜线腮红（两颊平行同向）、头身一体的蛋形剪影（下盘加宽去雪人感）、耳朵放大、脚下改为平涂灰褐椭圆投影（替代柔和摄影棚阴影，仅小八启用）。
+- 正面用官网角色图和用户给定的立姿对齐脸宽、眼嘴和腮红的相对高度。侧面补足脸颊与后脑的厚度，背面核对蓝帽下缘和靠近身体底部的短蓝尾。模型和纹样由程序生成。[动画官网](https://www.anime-chiikawa.jp/chara.html) · [富士电视台第 344 话](https://mezamashi.media/articles/-/311746) · [FuRyu 周边正侧背](https://prtimes.jp/main/html/rd/p/000002339.000005167.html)
+- 耳尖从同一片头身网格抬起，拥有各自的变形骨骼。正面蓝帽在额头分出「八」字白缝，色界绕过耳根延伸到后脑。短手的位置也对照了趴低、举手和捧物姿态。[ナガノ LINE 表情](https://store.line.me/stickershop/product/29118925/ja) · [富士电视台第 335 话](https://mezamashi.media/articles/-/284910)
+- 毛色使用平涂色块，外轮廓使用深暖棕粗线。站姿脚下是一块椭圆接触影，趴姿把脚、尾巴和接触影一同收起。
 
 ## 预览与验收
 
@@ -21,5 +19,6 @@
 
 - `npm run preview:hachiware -- <输出目录> hachiware` 输出桌宠实渲染正面、斜侧、侧面、后侧和菜单截图。安装 Playwright Chromium 后可直接运行，也可通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定本机 Chromium。
 - `npm run preview:hachiware -- <输出目录> --typing` 输出趴姿打字的正面、斜侧和侧面截图。
+- `npm run preview:hachiware -- <输出目录> --turntable` 输出同尺度、无道具的正面、斜侧、侧面和背面实渲染。
 - `npm run preview:hachiware -- <输出目录> hachiware --compare <参考图.png>` 额外输出无键盘的干净站姿图，并生成与参考图左右并排对比的 `hachiware-compare.png`。
 - `npm run test:duo:browser -- --capture-hachiware` 验证小八各交互入口及土豆、发财和双猫同屏回归，并把小八交互截图保存到系统临时目录。

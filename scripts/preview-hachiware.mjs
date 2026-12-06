@@ -1,6 +1,7 @@
 // Renders the Hachiware (小八) appearance in the duo build and saves PNG captures
 // from the desktop engine. Usage: node scripts/preview-hachiware.mjs [outDir] [appearance...]
 // --typing  captures the prone typing pose instead of the standing views
+// --turntable  captures the shared model at matched scale from front, side and rear
 // --compare <reference.png>  also captures a clean no-keyboard view and writes
 //   hachiware-compare.png with the reference and the render side by side
 import assert from 'node:assert/strict';
@@ -11,6 +12,7 @@ import { chromium } from 'playwright';
 
 const outDir = process.argv[2] || 'hachiware-preview';
 const typing = process.argv.includes('--typing');
+const turntable = process.argv.includes('--turntable');
 const compareIndex = process.argv.indexOf('--compare');
 const compareRef = compareIndex >= 0 ? process.argv[compareIndex + 1] : null;
 mkdirSync(outDir, { recursive: true });
@@ -71,13 +73,13 @@ try {
     };
   });
   const canvas = page.locator('#pet-canvas-3d');
-  const requested = process.argv.slice(3).filter((arg, i, all) => arg !== '--typing' && arg !== '--compare' && all[i - 1] !== '--compare');
-  const appearances = requested.length ? requested : typing ? ['hachiware'] : ['hachiware', 'tudou'];
+  const requested = process.argv.slice(3).filter((arg, i, all) => !arg.startsWith('--') && all[i - 1] !== '--compare');
+  const appearances = requested.length ? requested : typing || turntable ? ['hachiware'] : ['hachiware', 'tudou'];
   for (const appearance of appearances) {
     await page.goto(`http://127.0.0.1:${port}/?appearance=${appearance}`);
     await canvas.waitFor({ state: 'visible' });
     if (appearance === 'hachiware') {
-      await page.evaluate(async (typing) => {
+      await page.evaluate(async ({ typing, turntable }) => {
         const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
         const resize = KuroCatEngine3D.prototype.resize;
         let engine;
@@ -99,7 +101,38 @@ try {
           engine.renderer.render(engine.scene, engine.camera);
         };
         window.__hachiwareEngine = engine;
-      }, typing);
+        if (turntable) {
+          const { hachiwarePawRest } = await import('/src/hachiware3d.ts');
+          const model = engine.hachiware;
+          engine.desk.deskGroup.visible = engine.catRoot.visible = false;
+          engine.scene.add(model.root);
+          model.shadow.matrixAutoUpdate = true;
+          model.setTypingPose(0);
+          model.poseHead({ x: 0, z: 0, squash: 0 }, { pitch: 0, yaw: 0, roll: 0 }, 0);
+          model.poseFace(1, 0, 0, 0, 0);
+          model.poseFeet(0, 0);
+          model.wagTail(0, 0, 0);
+          const wrist = model.root.position.clone();
+          model.reachArm(0, hachiwarePawRest(-1, wrist), .038);
+          model.reachArm(1, hachiwarePawRest(1, wrist), .038);
+          const camera = engine.camera.clone();
+          camera.fov = 18;
+          camera.updateProjectionMatrix();
+          window.renderStudyAngle = (azimuth) => {
+            const angle = azimuth * Math.PI / 180;
+            camera.position.set(8 * Math.sin(angle), 1.55, 8 * Math.cos(angle));
+            camera.lookAt(0, 1.12, 0);
+            engine.renderer.render(engine.scene, camera);
+          };
+        }
+      }, { typing, turntable });
+      if (turntable) {
+        for (const [view, azimuth] of [['front', 0], ['three-quarter', 42], ['side', 90], ['rear', 180]]) {
+          await page.evaluate((angle) => window.renderStudyAngle(angle), azimuth);
+          await page.screenshot({ path: join(outDir, `hachiware-model-${view}.png`), omitBackground: true });
+        }
+        continue;
+      }
       const angles = typing ? [
         ['front', 0, 0], ['three-quarter', 18, 8], ['side', 44, 4],
       ] : [
@@ -153,7 +186,7 @@ try {
       await page.screenshot({ path: join(outDir, `${appearance}-idle.png`), omitBackground: true });
     }
   }
-  if (!typing) {
+  if (!typing && !turntable) {
     // Capture the inline skin selector with the new entry highlighted.
     await page.goto(`http://127.0.0.1:${port}/?appearance=hachiware`);
     await canvas.waitFor({ state: 'visible' });
