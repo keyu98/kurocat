@@ -1,4 +1,4 @@
-use crate::config::{AppSettings, APP_NAME, PET_EDITION};
+use crate::config::{default_obs_port, AppSettings, APP_NAME, PET_EDITION};
 use crate::{
     apply_breed_and_save, apply_keyboard_layout_and_save, apply_keyboard_orientation_and_save,
     apply_scale_and_save, apply_tail_key_mode_and_save, is_pet_visible, reset_window_position,
@@ -42,7 +42,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         false,
         None::<&str>,
     )?;
-    #[cfg(feature = "duo")]
+    #[cfg(any(feature = "duo", feature = "hachiware-only"))]
     let feather_wand = MenuItem::with_id(
         app,
         "feather_wand",
@@ -50,9 +50,9 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         crate::feather_wand::supported(),
         None::<&str>,
     )?;
-    #[cfg(feature = "duo")]
+    #[cfg(any(feature = "duo", feature = "hachiware-only"))]
     let fishing = MenuItem::with_id(app, "fishing", "钓鱼模式（开始 / 退出）", crate::fishing::supported(), None::<&str>)?;
-    #[cfg(feature = "duo")]
+    #[cfg(any(feature = "duo", feature = "hachiware-only"))]
     let fishing_journal = MenuItem::with_id(app, "fishing_journal", "打开鱼篓与图鉴", false, None::<&str>)?;
     #[cfg(windows)]
     let restart_as_admin = {
@@ -126,7 +126,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         None::<&str>,
     )?;
 
-    let obs_port = if initial.obs_port == 0 { 27421 } else { initial.obs_port };
+    let obs_port = if initial.obs_port == 0 { default_obs_port() } else { initial.obs_port };
     let obs_toggle = CheckMenuItem::with_id(
         app,
         "obs_toggle",
@@ -157,7 +157,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         &[&obs_toggle, &obs_hide_pet, &obs_open_browser],
     )?;
 
-    #[cfg(all(not(feature = "tudou-only"), not(feature = "duo")))]
+    #[cfg(not(any(feature = "tudou-only", feature = "duo", feature = "hachiware-only")))]
     let breed_menu = {
         let breed_black = MenuItem::with_id(app, "breed_black", "经典小黑猫", true, None::<&str>)?;
         let breed_ragdoll = MenuItem::with_id(app, "breed_ragdoll", "暖奶茶布偶猫", true, None::<&str>)?;
@@ -182,7 +182,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         )?
     };
 
-    #[cfg(all(not(feature = "tudou-only"), feature = "duo"))]
+    #[cfg(all(feature = "duo", not(any(feature = "tudou-only", feature = "hachiware-only"))))]
     let breed_menu = {
         let submenu = Submenu::new(app, "角色外观", true)?;
         for cat in crate::cats::builtin_cats() {
@@ -293,7 +293,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             ],
         )?
     };
-    #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
+    #[cfg(any(feature = "hachiware-only", not(any(feature = "facai-only", feature = "tudou-only"))))]
     let check_update = MenuItem::with_id(
         app,
         "check_update",
@@ -311,11 +311,11 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         app,
         &[
             &toggle_show,
-            #[cfg(feature = "duo")]
+            #[cfg(any(feature = "duo", feature = "hachiware-only"))]
             &feather_wand,
-            #[cfg(feature = "duo")]
+            #[cfg(any(feature = "duo", feature = "hachiware-only"))]
             &fishing,
-            #[cfg(feature = "duo")]
+            #[cfg(any(feature = "duo", feature = "hachiware-only"))]
             &fishing_journal,
             &pause_guard,
             &restart_as_admin,
@@ -325,7 +325,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &key_bubbles,
             &sound_toggle,
             &always_on_top,
-            #[cfg(not(feature = "tudou-only"))]
+            #[cfg(not(any(feature = "tudou-only", feature = "hachiware-only")))]
             &breed_menu,
             &kb_menu,
             &tail_menu,
@@ -335,9 +335,9 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &reset_pos,
             &autostart,
             &obs_menu,
-            #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo", feature = "hachiware-only")))]
             &mcp_toggle,
-            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
+            #[cfg(any(feature = "hachiware-only", not(any(feature = "facai-only", feature = "tudou-only"))))]
             &check_update,
             &sep2,
             &quit,
@@ -349,11 +349,11 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         app,
         &[
             &toggle_show,
-            #[cfg(feature = "duo")]
+            #[cfg(any(feature = "duo", feature = "hachiware-only"))]
             &feather_wand,
-            #[cfg(feature = "duo")]
+            #[cfg(any(feature = "duo", feature = "hachiware-only"))]
             &fishing,
-            #[cfg(feature = "duo")]
+            #[cfg(any(feature = "duo", feature = "hachiware-only"))]
             &fishing_journal,
             &pause_guard,
             &sep1,
@@ -362,7 +362,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &key_bubbles,
             &sound_toggle,
             &always_on_top,
-            #[cfg(not(feature = "tudou-only"))]
+            #[cfg(not(any(feature = "tudou-only", feature = "hachiware-only")))]
             &breed_menu,
             &kb_menu,
             &tail_menu,
@@ -372,9 +372,9 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &reset_pos,
             &autostart,
             &obs_menu,
-            #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo", feature = "hachiware-only")))]
             &mcp_toggle,
-            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
+            #[cfg(any(feature = "hachiware-only", not(any(feature = "facai-only", feature = "tudou-only"))))]
             &check_update,
             &sep2,
             &quit,
@@ -386,11 +386,11 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         app,
         &[
             &toggle_show,
-            #[cfg(feature = "duo")]
+            #[cfg(any(feature = "duo", feature = "hachiware-only"))]
             &feather_wand,
-            #[cfg(feature = "duo")]
+            #[cfg(any(feature = "duo", feature = "hachiware-only"))]
             &fishing,
-            #[cfg(feature = "duo")]
+            #[cfg(any(feature = "duo", feature = "hachiware-only"))]
             &fishing_journal,
             &pause_guard,
             &sep1,
@@ -399,7 +399,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &key_bubbles,
             &sound_toggle,
             &always_on_top,
-            #[cfg(not(feature = "tudou-only"))]
+            #[cfg(not(any(feature = "tudou-only", feature = "hachiware-only")))]
             &breed_menu,
             &kb_menu,
             &tail_menu,
@@ -407,23 +407,25 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &reset_pos,
             &autostart,
             &obs_menu,
-            #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
+            #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo", feature = "hachiware-only")))]
             &mcp_toggle,
-            #[cfg(not(any(feature = "facai-only", feature = "tudou-only")))]
+            #[cfg(any(feature = "hachiware-only", not(any(feature = "facai-only", feature = "tudou-only"))))]
             &check_update,
             &sep2,
             &quit,
         ],
     )?;
 
-    #[cfg(all(feature = "facai-only", not(feature = "tudou-only")))]
+    #[cfg(all(feature = "facai-only", not(any(feature = "tudou-only", feature = "hachiware-only"))))]
     let icon = Image::from_bytes(include_bytes!("../icons/facai-tray.png"))?;
-    #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo")))]
+    #[cfg(not(any(feature = "facai-only", feature = "tudou-only", feature = "duo", feature = "hachiware-only")))]
     let icon = Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?;
-    #[cfg(feature = "tudou-only")]
+    #[cfg(all(feature = "tudou-only", not(feature = "hachiware-only")))]
     let icon = Image::from_bytes(include_bytes!("../icons/tudou-tray.png"))?;
-    #[cfg(all(feature = "duo", not(any(feature = "facai-only", feature = "tudou-only"))))]
+    #[cfg(all(feature = "duo", not(any(feature = "facai-only", feature = "tudou-only", feature = "hachiware-only"))))]
     let icon = Image::from_bytes(include_bytes!("../icons/duo-tray.png"))?;
+    #[cfg(feature = "hachiware-only")]
+    let icon = Image::from_bytes(include_bytes!("../icons/hachiware.png"))?;
     let pause_guard_for_click = pause_guard.clone();
 
     // Keep tray checkmarks synchronized when settings change from right-click menu, toast, or MCP.
@@ -452,7 +454,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         });
     }
 
-    #[cfg(all(feature = "duo", not(any(feature = "facai-only", feature = "tudou-only"))))]
+    #[cfg(any(feature = "hachiware-only", all(feature = "duo", not(any(feature = "facai-only", feature = "tudou-only")))))]
     app.listen("kuro-update-status", move |event| {
         let Ok(status) = serde_json::from_str::<crate::updater::UpdateProgressEvent>(event.payload()) else {
             return;
@@ -466,7 +468,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         let _ = check_update.set_text(label);
     });
 
-    #[cfg(feature = "duo")]
+    #[cfg(any(feature = "duo", feature = "hachiware-only"))]
     app.listen("kuro-fishing-active", move |event| {
         let _ = fishing_journal.set_enabled(event.payload() == "true");
     });
@@ -502,7 +504,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
         .on_menu_event(move |app, event| {
             let state = app.state::<AppState>();
             match event.id().as_ref() {
-                #[cfg(feature = "duo")]
+                #[cfg(any(feature = "duo", feature = "hachiware-only"))]
                 "feather_wand" => {
                     let handle = app.clone();
                     tauri::async_runtime::spawn(async move {
@@ -511,7 +513,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                         }
                     });
                 }
-                #[cfg(feature = "duo")]
+                #[cfg(any(feature = "duo", feature = "hachiware-only"))]
                 "fishing" | "fishing_journal" => {
                     let handle = app.clone();
                     let journal = event.id().as_ref() == "fishing_journal";
@@ -638,7 +640,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                             s.obs_hide_pet = false;
                         }
                         if s.obs_port == 0 {
-                            s.obs_port = 27421;
+                            s.obs_port = default_obs_port();
                         }
                         crate::config::save_settings(&s);
                         (s.obs_enabled, s.obs_port, s.clone())
@@ -661,7 +663,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                             s.obs_enabled = true;
                         }
                         if s.obs_port == 0 {
-                            s.obs_port = 27421;
+                            s.obs_port = default_obs_port();
                         }
                         s.obs_hide_pet = next_hide;
                         crate::config::save_settings(&s);
@@ -679,7 +681,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     let (port, enabled_changed, updated) = {
                         let mut s = state.settings.lock().unwrap();
                         if s.obs_port == 0 {
-                            s.obs_port = 27421;
+                            s.obs_port = default_obs_port();
                         }
                         let changed = !s.obs_enabled;
                         if changed {
@@ -761,7 +763,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     app.exit(0);
                 }
                 _ => {
-                    #[cfg(feature = "duo")]
+                    #[cfg(all(feature = "duo", not(feature = "hachiware-only")))]
                     if let Some(breed) = event.id().as_ref().strip_prefix("duo-breed:") {
                         apply_breed_and_save(app, breed);
                         return;

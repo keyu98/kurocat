@@ -1,0 +1,20 @@
+{
+  "id": "hachiware",
+  "name": "小八",
+  "emoji": "🐱",
+  "builtin": true,
+  "furColor": "#faf8f7",
+  "outlineColor": "#412521",
+  "earOuterColor": "#7ba6c4",
+  "tailColor": "#faf8f7",
+  "tailTipColor": "#7ba6c4",
+  "eyeColorTop": "#412521",
+  "pupilColor": "#412521",
+  "mouthColor": "#412521",
+  "blushColor": "#ffc2ca",
+  "armColor": "#faf8f7",
+  "pawColor": "#faf8f7",
+  "pawOutlineColor": "#412521",
+  "accentColor": "#7fb3e0",
+  "accentSideColor": "#4d84b8"
+}

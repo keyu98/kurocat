@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { TUDOU, type CatSkinConfig } from './catSkins';
+import { HACHIWARE, TUDOU, type CatSkinConfig } from './catSkins';
 import { ease, type FishingLoop } from './fishing';
+import { hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
 import { LonghairModel3D } from './longhair3d';
 import { createCatBodyProfile, createCatEarGeometry, createCleanLimb, HEAD_CY,
   LONGHAIR_TAIL_REST, makePlushPawGeo, sampleCatBodyRadius, SHORTHAIR_TAIL_REST, Z_SCALE } from './sculptedCatRig3d';
@@ -9,7 +10,16 @@ const body = createCatBodyProfile().getSpacedPoints(360);
 const ear = createCatEarGeometry();
 const pawGeometry = makePlushPawGeo();
 
-export class FishingCat3D {
+type FishingPose = Pick<FishingLoop, 'phase' | 'age' | 'time'>;
+
+export interface FishingActor {
+  root: THREE.Group;
+  paw: THREE.Vector3;
+  headFraction(camera: THREE.Camera): number;
+  pose(loop: FishingPose, fishing: boolean, gaze: number, down: number, swipe: number, order: number): void;
+}
+
+export class FishingCat3D implements FishingActor {
   readonly root = new THREE.Group();
   readonly paw = new THREE.Vector3();
   private readonly head = new THREE.Group();
@@ -56,7 +66,7 @@ export class FishingCat3D {
     return bottom - top;
   }
 
-  pose(loop: Pick<FishingLoop, 'phase' | 'age' | 'time'>, fishing: boolean, gaze: number, down: number, swipe: number, order: number): void {
+  pose(loop: FishingPose, fishing: boolean, gaze: number, down: number, swipe: number, order: number): void {
     const { phase, age, time } = loop;
     const short = this.model.shorthair;
     const breathing = Math.sin(time * 2.05 + order * 1.5) * .011;
@@ -102,6 +112,52 @@ export class FishingCat3D {
     }
     this.tail.update((t, out) => this.tailCurve.getPoint(t, out), (t) => short
       ? .119 + .044 * Math.sin(Math.PI * t) : .115 + .086 * Math.sin(Math.PI * t) ** 1.4);
+    this.root.updateMatrix();
+    this.paw.applyMatrix4(this.root.matrix);
+  }
+}
+
+export class FishingHachiware3D implements FishingActor {
+  private readonly model = new HachiwareModel3D(HACHIWARE);
+  readonly root = this.model.root;
+  readonly paw = new THREE.Vector3();
+  private readonly wrist = new THREE.Vector3();
+
+  headFraction(camera: THREE.Camera): number {
+    const [, top, , bottom] = this.model.projectHead(camera);
+    return bottom - top;
+  }
+
+  pose({ phase, age, time }: FishingPose, fishing: boolean, gaze: number, down: number, swipe: number): void {
+    // Small backward windup, short forward cast, then two paws brace the pull.
+    const windup = phase === 'cast' && fishing ? ease(age / .42) * (1 - ease((age - .44) / .24)) : 0;
+    const cast = phase === 'cast' && fishing ? ease((age - .47) / .16) * (1 - ease((age - .70) / .47)) : 0;
+    const bite = phase === 'bite' && fishing ? ease(age / .11) * (1 - ease((age - .42) / .33)) : 0;
+    const pull = phase === 'reel' && fishing ? ease(age / .32) * (1 - ease((age - 1.25) / .65)) : 0;
+    const reel = pull * Math.sin(age * 17);
+    const breathing = Math.sin(time * 2.4) * .012;
+    this.root.rotation.set(-.34 + .15 * cast - .14 * pull, -.37 + .09 * gaze, -.045 + .09 * windup + .12 * pull, 'YXZ');
+    this.model.poseHead(
+      { x: -.08 * cast + .09 * pull, z: .19 * cast - .14 * pull, squash: .26 * bite + breathing },
+      { pitch: .14 * down - .16 * bite - .19 * pull, yaw: .31 * gaze, roll: -.07 * gaze + .14 * windup }, 0);
+    const blink = (time + .65) % 4.2;
+    const open = blink < .13 && bite < .1 ? 1 - Math.sin(blink / .13 * Math.PI) : 1;
+    this.model.poseFace(open, gaze * .55, -.58 * down + .70 * bite, 0, .8 * bite + .36 * pull);
+
+    const grip = fishing ? 1 : 0;
+    hachiwarePawRest(-1, this.wrist);
+    this.wrist.x += .22 * grip - .09 * cast;
+    this.wrist.y += -.12 * grip + .19 * windup - .055 * cast + .19 * pull + .028 * reel;
+    this.wrist.z += .18 * grip + .15 * cast + .32 * swipe;
+    this.model.reachArm(0, this.wrist, .035 + .15 * windup);
+    this.paw.copy(this.wrist);
+    hachiwarePawRest(1, this.wrist);
+    this.wrist.x -= .84 * pull + .40 * windup;
+    this.wrist.y += .14 * windup + .15 * pull - .048 * reel;
+    this.wrist.z += .48 * pull + .38 * windup;
+    this.model.reachArm(1, this.wrist, .035 + .09 * pull);
+    this.model.poseFeet(0, 0, .32 * pull);
+    this.model.wagTail(time, .22 + .68 * bite + .4 * pull, .24 + .56 * pull);
     this.root.updateMatrix();
     this.paw.applyMatrix4(this.root.matrix);
   }

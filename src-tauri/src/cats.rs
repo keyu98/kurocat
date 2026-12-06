@@ -153,6 +153,17 @@ pub fn sanitize_cat_id(raw: &str) -> String {
     }
 }
 
+fn hachiware() -> CatSkinConfig {
+    serde_json::from_str(include_str!("../../src/assets/hachiware/skin.json"))
+        .expect("valid built-in Hachiware skin")
+}
+
+#[cfg(feature = "hachiware-only")]
+pub fn builtin_cats() -> Vec<CatSkinConfig> {
+    vec![hachiware()]
+}
+
+#[cfg(not(feature = "hachiware-only"))]
 pub fn builtin_cats() -> Vec<CatSkinConfig> {
     let tudou = || {
         serde_json::from_str(include_str!("../../src/assets/tudou/skin.json"))
@@ -169,7 +180,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
     if crate::config::DUO_EDITION {
         let pair = serde_json::from_str(include_str!("../../src/assets/tudou-facai/skin.json"))
             .expect("valid built-in Tudou and Facai appearance");
-        return vec![tudou(), facai, pair];
+        return vec![tudou(), facai, pair, hachiware()];
     }
     vec![
         CatSkinConfig {
@@ -475,6 +486,7 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
         },
         facai,
         tudou(),
+        hachiware(),
     ]
 }
 
@@ -492,16 +504,35 @@ mod builtin_tests {
         }
         if crate::config::DUO_EDITION && !crate::config::SINGLE_CAT {
             let ids: Vec<_> = cats.iter().map(|cat| cat.id.as_str()).collect();
-            assert_eq!(ids, ["tudou", "orange-white-longhair", crate::config::DUO_CAT_ID]);
+            assert_eq!(
+                ids,
+                ["tudou", "orange-white-longhair", crate::config::DUO_CAT_ID, "hachiware"]
+            );
             assert_eq!(ids[0], crate::config::default_cat_breed());
         }
-        if !crate::config::SINGLE_CAT || crate::config::TUDOU_ONLY {
+        if !crate::config::HACHIWARE_ONLY && (!crate::config::SINGLE_CAT || crate::config::TUDOU_ONLY) {
             let tudou = tudou.expect("Tudou is registered in the native cat selector");
             assert_eq!(tudou.name, "土豆");
             assert!(tudou.builtin);
             assert_eq!(tudou.pattern.as_deref(), Some("calico"));
             assert!(tudou.forehead_bridge_color.is_some());
         }
+    }
+
+    #[test]
+    fn hachiware_is_available_in_its_own_and_shared_editions() {
+        let cats = builtin_cats();
+        let hachiware = cats.iter().find(|cat| cat.id == "hachiware");
+        if crate::config::SINGLE_CAT && !crate::config::HACHIWARE_ONLY {
+            assert!(hachiware.is_none());
+            return;
+        }
+        let hachiware = hachiware.expect("Hachiware is registered in the native cat selector");
+        assert_eq!(hachiware.name, "小八");
+        assert!(hachiware.builtin);
+        assert_eq!(hachiware.ear_outer_color.as_deref(), Some("#7ba6c4"));
+        assert_eq!(hachiware.tail_tip_color, hachiware.ear_outer_color);
+        assert!(hachiware.blush_color.is_some());
     }
 }
 

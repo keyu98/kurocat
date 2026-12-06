@@ -9,8 +9,10 @@
     "test:swat:browser": "node scripts/verify-head-pat-swat.mjs",
     "test:tudou:browser": "node scripts/verify-head-pat-swat.mjs --tudou",
     "test:duo:browser": "node scripts/verify-duo-cooperation.mjs",
+    "test:hachiware:browser": "node scripts/verify-duo-cooperation.mjs --hachiware",
     "test:wand": "node --test tests/featherWand.test.mjs",
     "preview:tudou:reference": "node scripts/compare-tudou-reference.mjs",
+    "preview:hachiware": "node scripts/preview-hachiware.mjs",
     "preview:tudou:muzzle": "node scripts/compare-tudou-muzzle.mjs",
     "preview:tudou:chin": "node scripts/compare-tudou-chin.mjs",
     "dev": "vite",
@@ -19,6 +21,7 @@
     "build:tudou": "tsc && vite build --mode tudou --outDir dist-tudou",
     "build:facai": "tsc && vite build --mode facai --outDir dist-facai",
     "build:duo": "tsc && vite build --mode duo --outDir dist-duo",
+    "build:hachiware": "tsc && vite build --mode hachiware --outDir dist-hachiware",
     "build:android-web": "vite build --config vite.android.config.ts",
     "preview": "vite preview",
     "tauri": "tauri",
@@ -28,6 +31,8 @@
     "tauri:build:tudou": "tauri build --config src-tauri/tauri.tudou.json --features tudou-only --target x86_64-pc-windows-msvc --no-bundle --no-sign -- --locked",
     "tauri:build:duo": "tauri build --config src-tauri/tauri.duo.json --features duo --target x86_64-pc-windows-msvc --no-bundle --no-sign -- --locked",
     "tauri:build:duo:macos": "tauri build --config src-tauri/tauri.duo.json --config src-tauri/tauri.duo.macos.json --features duo --target universal-apple-darwin --bundles app --no-sign -- --locked",
+    "tauri:build:hachiware": "tauri build --config src-tauri/tauri.hachiware.json --features hachiware-only --target x86_64-pc-windows-msvc --no-bundle --no-sign -- --locked",
+    "tauri:build:hachiware:macos": "tauri build --config src-tauri/tauri.hachiware.json --features hachiware-only --target universal-apple-darwin --bundles app --no-sign -- --locked",
     "tauri:build": "tauri build"
   },
   "dependencies": {

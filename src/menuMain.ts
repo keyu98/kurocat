@@ -4,7 +4,7 @@ import { normalizeSwatChance } from './headPatSwat';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_EDITION, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
+import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DEFAULT_OBS_PORT, INTERACTION_MODES, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
 import { toggleFeatherWand } from './wandMenu';
 import type { KeyboardLayoutId } from './keyboardLayout';
 
@@ -83,7 +83,7 @@ let settings: AppSettings = {
   tailKeyMode: 'smart',
   tailKeyIds: [...DEFAULT_TAIL_KEY_IDS],
   obsEnabled: false,
-  obsPort: 27421,
+  obsPort: DEFAULT_OBS_PORT,
   obsHidePet: false,
   renderMode: '3d',
   collarColor: 'none',
@@ -203,7 +203,7 @@ function syncUI(): void {
   }
   const obsHint = document.getElementById('obs-copy-hint');
   if (obsHint && !obsHint.classList.contains('copied')) {
-    obsHint.textContent = settings.obsEnabled ? `:${settings.obsPort || 27421}` : '免抠像';
+    obsHint.textContent = settings.obsEnabled ? `:${settings.obsPort || DEFAULT_OBS_PORT}` : '免抠像';
   }
 
   if (!sliderDragging) {
@@ -331,7 +331,7 @@ async function copyObsUrl(): Promise<void> {
       hint.classList.add('copied');
       setTimeout(() => {
         hint.classList.remove('copied');
-        hint.textContent = settings.obsEnabled ? `:${settings.obsPort || 27421}` : '免抠像';
+        hint.textContent = settings.obsEnabled ? `:${settings.obsPort || DEFAULT_OBS_PORT}` : '免抠像';
       }, 2000);
     }
   } catch (err) {
@@ -418,7 +418,7 @@ async function bootstrap(): Promise<void> {
     const pickerLabel = document.querySelector('.cat-picker-label');
     if (pickerLabel) pickerLabel.textContent = '角色外观';
   }
-  if (SINGLE_CAT_SKIN) document.querySelectorAll('[data-update-menu]').forEach((element) => element.remove());
+  if (!APP_UPDATES) document.querySelectorAll('[data-update-menu]').forEach((element) => element.remove());
   if (isMacPlatform()) {
     const shortcutBtn = document.getElementById('btn-desktop-shortcut');
     if (shortcutBtn) shortcutBtn.classList.add('hidden');
@@ -456,7 +456,7 @@ async function bootstrap(): Promise<void> {
   if (isWin7) {
     document.documentElement.classList.add('win7-ulw-mode');
   }
-  if (DUO_EDITION && !isWin7) {
+  if (INTERACTION_MODES && !isWin7) {
     document.querySelector('[data-action="feather-wand"]')?.classList.remove('hidden');
     document.querySelector('[data-action="fishing"]')?.classList.remove('hidden');
     await listen<boolean>('kuro-fishing-active', ({ payload }) => syncFishingAction(payload));
@@ -568,10 +568,10 @@ async function bootstrap(): Promise<void> {
 
     switch (target.dataset.action) {
       case 'feather-wand':
-        if (target instanceof HTMLButtonElement && DUO_EDITION && !isWin7) void toggleFeatherWand(target);
+        if (target instanceof HTMLButtonElement && INTERACTION_MODES && !isWin7) void toggleFeatherWand(target);
         break;
       case 'fishing':
-        if (DUO_EDITION && !isWin7) void invoke('toggle_fishing').catch(console.error);
+        if (INTERACTION_MODES && !isWin7) void invoke('toggle_fishing').catch(console.error);
         break;
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });

@@ -183,7 +183,7 @@ export class FishingBoat3D {
     this.pond.material.uniforms.uBobber.value.set(this.floatAt.x / 191, this.floatAt.z / 110);
   }
 
-  tackle(loop: FishingLoop, paw: THREE.Vector3): void {
+  tackle(loop: FishingLoop, paw: THREE.Vector3, gripAtPaw = false): void {
     const { phase, age, time } = loop;
     const cast = phase === 'cast' ? ease((age - .46) / .66) : 1;
     const pull = phase === 'reel' ? Math.sin(Math.PI * unit(age / 1.53) / 2) * (1 - ease((age - 1.56) / .42)) : 0;
@@ -191,7 +191,8 @@ export class FishingBoat3D {
     this.rodTip.copy(paw).add(new THREE.Vector3(-114 * (.42 + cast * .58) + 107 * pull + 32 * windup,
       25 + 100 * pull + 56 * windup - (phase === 'bite' ? 13 * ease(age / .72) : 0), 16 - 19 * pull));
     if (phase === 'rest') this.rodTip.copy(paw).add(new THREE.Vector3(-101, -4, 5));
-    this.rodCurve.v0.copy(paw).add(new THREE.Vector3(11, -3, 0));
+    this.rodCurve.v0.copy(paw);
+    if (!gripAtPaw) this.rodCurve.v0.add(new THREE.Vector3(11, -3, 0));
     this.rodCurve.v2.copy(this.rodTip);
     this.rodCurve.v1.copy(paw).lerp(this.rodTip, .52);
     this.rodCurve.v1.y += phase === 'bite' ? 21 : 15 + 8 * pull;

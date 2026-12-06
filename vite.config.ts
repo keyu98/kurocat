@@ -2,25 +2,33 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 
 const EMPTY_TEXTURE = '\0pet-edition:empty-texture';
-const FACAI_ID_ONLY = '\0tudou:facai-id';
+const EMPTY_PROJECTION = '\0pet-edition:empty-projection';
+const SKIN_ID = '\0pet-edition:skin-id:';
 
 export default defineConfig(({ mode }) => ({
   clearScreen: false,
-  plugins: ['facai', 'tudou', 'duo'].includes(mode) ? [{
+  plugins: ['facai', 'tudou', 'duo', 'hachiware'].includes(mode) ? [{
     name: 'pet-edition-exclude-assets',
     enforce: 'pre',
     resolveId(source) {
-      if (source.startsWith('./assets/dafeiyu/') || (mode === 'facai' && source === './assets/tudou/reference.png')) {
+      if (source.startsWith('./assets/dafeiyu/') ||
+          (['facai', 'hachiware'].includes(mode) && source === './assets/tudou/reference.png')) {
         return EMPTY_TEXTURE;
       }
+      if (mode === 'hachiware' && source === './assets/tudou/reference-projection.json') {
+        return EMPTY_PROJECTION;
+      }
+      const unusedSkin = /^\.\/assets\/(tudou|orange-white-longhair|tudou-facai)\/skin\.json$/.exec(source);
+      if (mode === 'hachiware' && unusedSkin) return SKIN_ID + unusedSkin[1];
       if (mode === 'tudou' && source === './assets/orange-white-longhair/skin.json') {
-        return FACAI_ID_ONLY;
+        return SKIN_ID + 'orange-white-longhair';
       }
       return null;
     },
     load(id) {
       if (id === EMPTY_TEXTURE) return 'export default "";';
-      if (id === FACAI_ID_ONLY) return 'export default { id: "orange-white-longhair" };';
+      if (id === EMPTY_PROJECTION) return 'export default {};';
+      if (id.startsWith(SKIN_ID)) return `export default { id: ${JSON.stringify(id.slice(SKIN_ID.length))} };`;
       return null;
     },
   }] : [],
@@ -32,7 +40,7 @@ export default defineConfig(({ mode }) => ({
         main: path.resolve(__dirname, 'index.html'),
         menu: path.resolve(__dirname, 'menu.html'),
         obs: path.resolve(__dirname, 'obs.html'),
-        ...(mode === 'duo' ? {
+        ...(mode === 'duo' || mode === 'hachiware' ? {
           wand: path.resolve(__dirname, 'wand.html'),
           fishing: path.resolve(__dirname, 'fishing.html'),
           fishingJournal: path.resolve(__dirname, 'fishing-journal.html'),

@@ -10,8 +10,9 @@ const { FeatherWand } = await import(`data:text/javascript;base64,${Buffer.from(
 const step = 1 / 120;
 const tudou = 'tudou';
 const facai = 'orange-white-longhair';
+const hachiware = 'hachiware';
 
-for (const [appearance, ids] of [[tudou, [tudou]], [facai, [facai]], ['tudou-facai', [tudou, facai]]]) {
+for (const [appearance, ids] of [[tudou, [tudou]], [facai, [facai]], ['tudou-facai', [tudou, facai]], [hachiware, [hachiware]]]) {
   test(`${appearance} chases across the desktop, strikes, and turns back`, () => {
     const game = new FeatherWand();
     game.setAppearance(appearance, 1, { x: .18, y: .77 });
@@ -53,6 +54,7 @@ for (const [appearance, ids] of [[tudou, [tudou]], [facai, [facai]], ['tudou-fac
       assert.ok(cat.stride > 10);
       assert.ok(largestLift.get(cat.id) > 4);
       assert.equal(largestLift.get(cat.id) > 20, cat.id === facai);
+      if (cat.id === hachiware) assert.ok(largestLift.get(cat.id) > 14, 'Hachiware makes a short hop to strike');
     }
   });
 }

@@ -5,6 +5,7 @@ on:
     tags:
       - 'v*'
       - '!v*-duo'
+      - '!v*-hachiware'
   workflow_dispatch:
     inputs:
       linux_only:
