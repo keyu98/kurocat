@@ -4,6 +4,7 @@ dist-web/
 dist-facai/
 dist-tudou/
 dist-duo/
+dist-hachiware/
 src-tauri/target/
 src-tauri/target-win7/
 *.exe

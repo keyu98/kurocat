@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 
-const port = 1457;
+const hachiwareOnly = process.argv.includes('--hachiware');
+const mode = hachiwareOnly ? 'hachiware' : 'duo';
+const port = hachiwareOnly ? 1458 : 1457;
 const capture = process.argv.includes('--capture') || process.argv.includes('--capture-hachiware');
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'duo', '--host', '127.0.0.1', '--port', String(port)], {
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', mode, '--host', '127.0.0.1', '--port', String(port)], {
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 let browser;
@@ -25,12 +27,12 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (line) => { if (line.type() === 'error') errors.push(line.text()); });
-  await page.addInitScript(() => {
+  await page.addInitScript((hachiwareOnly) => {
     let next = 0;
     const callbacks = new Map();
     const listeners = new Map();
     let settings = {
-      catBreed: new URLSearchParams(location.search).get('appearance') || 'tudou',
+      catBreed: new URLSearchParams(location.search).get('appearance') || (hachiwareOnly ? 'hachiware' : 'tudou'),
       scale: 1, clickThroughLocked: false, alwaysOnTop: true, showKeyBubbles: true,
       soundEnabled: false, renderMode: '3d', keyboardLayout: '65', keyboardOrientation: 'viewer', tailKeyIds: [],
     };
@@ -44,8 +46,10 @@ try {
     };
     window.testUpdate = {
       currentVersion: '5.1.0', latestVersion: '5.1.2', hasUpdate: true,
-      releaseUrl: 'https://github.com/keyu98/kurocat/releases/tag/v5.1.2-duo',
-      downloadUrl: 'https://github.com/keyu98/kurocat/releases/download/v5.1.2-duo/TudouFacai-Windows-x64-v5.1.2.exe',
+      releaseUrl: hachiwareOnly ? 'https://github.com/keyu98/kurocat/releases/tag/v5.1.2-hachiware'
+        : 'https://github.com/keyu98/kurocat/releases/tag/v5.1.2-duo',
+      downloadUrl: hachiwareOnly ? 'https://github.com/keyu98/kurocat/releases/download/v5.1.2-hachiware/KuroCatHachiware-Windows-x64-v5.1.2.exe'
+        : 'https://github.com/keyu98/kurocat/releases/download/v5.1.2-duo/TudouFacai-Windows-x64-v5.1.2.exe',
     };
     window.installCalls = [];
     window.wandCalls = [];
@@ -83,12 +87,13 @@ try {
         if (cmd === 'attach_fishing') {
           return { settings, journal: { fish: [], history: [] }, insets: [0, 0, 0, 0] };
         }
+        if (cmd === 'get_fishing_journal') return { fish: [], history: [] };
         if (cmd === 'fishing_pulse') {
           const keystrokes = window.fishingKeystrokes ?? 0;
           window.fishingKeystrokes = 0;
           return { keystrokes, nearBasket: false };
         }
-        if (cmd === 'show_fishing' || cmd === 'add_fishing_catch' || cmd === 'open_fishing_journal') {
+        if (cmd === 'show_fishing' || cmd === 'toggle_fishing' || cmd === 'add_fishing_catch' || cmd === 'open_fishing_journal') {
           window.fishingCalls.push(cmd);
           return null;
         }
@@ -130,83 +135,85 @@ try {
         return null;
       },
     };
-  });
+  }, hachiwareOnly);
   const canvas = page.locator('#pet-canvas-3d');
-  await page.goto(`http://127.0.0.1:${port}/?appearance=tudou-facai`);
-  await canvas.waitFor({ state: 'visible' });
-  await page.waitForFunction(() => hasNativeListener('kuro-edge-peek'));
-  for (const [edge, axis, boundary] of [
-    ['left', 0, 0], ['top', 1, 0], ['right', 2, 1], ['bottom', 3, 1],
-  ]) {
-    await page.evaluate((edge) => { window.peekBounds = []; sendNative('kuro-edge-peek', edge); }, edge);
-    await page.locator(`#pet-canvas-3d[data-edge-peek="${edge}"]`).waitFor();
-    await page.waitForFunction(() => peekBounds.length === 2);
-    const side = edge === 'left' || edge === 'right';
-    const frame = await page.evaluate(({ side, boundary }) => {
-      const canvas = document.querySelector('#edge-peek-canvas');
-      const { width, height } = canvas;
-      const ctx = canvas.getContext('2d');
-      const pixels = ctx.getImageData(0, 0, width, height).data;
-      const pawElements = document.querySelectorAll('#edge-peek-paws > div:not([hidden]) > span');
-      return {
-        bounds: peekBounds,
-        silhouettes: peekBounds.map(([left, top, right, bottom]) => {
-          let opaque = 0;
-          let atEdge = 0;
-          for (let y = Math.floor(top * height); y < Math.ceil(bottom * height); y++) {
-            for (let x = Math.floor(left * width); x < Math.ceil(right * width); x++) {
-              if (pixels[(y * width + x) * 4 + 3] < 220) continue;
-              opaque++;
-              const depth = side ? (boundary ? width - x : x) : (boundary ? height - y : y);
-              if (depth <= 3) atEdge++;
+  if (!hachiwareOnly) {
+    await page.goto(`http://127.0.0.1:${port}/?appearance=tudou-facai`);
+    await canvas.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => hasNativeListener('kuro-edge-peek'));
+    for (const [edge, axis, boundary] of [
+      ['left', 0, 0], ['top', 1, 0], ['right', 2, 1], ['bottom', 3, 1],
+    ]) {
+      await page.evaluate((edge) => { window.peekBounds = []; sendNative('kuro-edge-peek', edge); }, edge);
+      await page.locator(`#pet-canvas-3d[data-edge-peek="${edge}"]`).waitFor();
+      await page.waitForFunction(() => peekBounds.length === 2);
+      const side = edge === 'left' || edge === 'right';
+      const frame = await page.evaluate(({ side, boundary }) => {
+        const canvas = document.querySelector('#edge-peek-canvas');
+        const { width, height } = canvas;
+        const ctx = canvas.getContext('2d');
+        const pixels = ctx.getImageData(0, 0, width, height).data;
+        const pawElements = document.querySelectorAll('#edge-peek-paws > div:not([hidden]) > span');
+        return {
+          bounds: peekBounds,
+          silhouettes: peekBounds.map(([left, top, right, bottom]) => {
+            let opaque = 0;
+            let atEdge = 0;
+            for (let y = Math.floor(top * height); y < Math.ceil(bottom * height); y++) {
+              for (let x = Math.floor(left * width); x < Math.ceil(right * width); x++) {
+                if (pixels[(y * width + x) * 4 + 3] < 220) continue;
+                opaque++;
+                const depth = side ? (boundary ? width - x : x) : (boundary ? height - y : y);
+                if (depth <= 3) atEdge++;
+              }
             }
-          }
-          return { opaque, atEdge };
-        }),
-        paws: [...pawElements].map((paw) => {
-          const { left, top, right, bottom } = paw.getBoundingClientRect();
-          return [left, top, right - innerWidth, bottom - innerHeight];
-        }),
+            return { opaque, atEdge };
+          }),
+          paws: [...pawElements].map((paw) => {
+            const { left, top, right, bottom } = paw.getBoundingClientRect();
+            return [left, top, right - innerWidth, bottom - innerHeight];
+          }),
+        };
+      }, { side, boundary });
+      assert.ok(frame.bounds.every((bounds) => Math.abs(bounds[axis] - boundary) < 0.01), JSON.stringify(frame));
+      const along = side ? 1 : 0;
+      assert.ok(frame.bounds[0][along + 2] < frame.bounds[1][along], JSON.stringify(frame));
+      assert.ok(frame.silhouettes.every(({ opaque, atEdge }) => opaque > 1200 && atEdge > 80), JSON.stringify(frame));
+      assert.equal(frame.paws.length, 4);
+      assert.ok(frame.paws.every((paw) => Math.abs(paw[axis]) < 5), JSON.stringify(frame.paws));
+      if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), `kurocat-duo-edge-${edge}.png`) });
+    }
+    await page.evaluate(() => sendNative('kuro-edge-peek', null));
+    await page.locator('#pet-canvas-3d:not([data-edge-peek])').waitFor();
+    await page.locator('#edge-peek-paws').waitFor({ state: 'hidden' });
+    await page.evaluate(() => sendNative('kuro-edge-peek', 'bottom'));
+    await page.locator('#pet-canvas-3d[data-edge-peek="bottom"]').waitFor();
+    for (const x of [126, 294]) {
+      await canvas.click({ position: { x, y: 412 } });
+      await page.waitForFunction((x) => {
+        const point = lastDragArgs?.normalGrab;
+        return point && point[1] < 230 && (x < 210 ? point[0] < 195 : point[0] > 245);
+      }, x);
+    }
+    await page.evaluate(() => sendNative('kuro-edge-peek', null));
+    await page.locator('#pet-canvas-3d:not([data-edge-peek])').waitFor();
+    const coldStart = await page.evaluate(async () => {
+      const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
+      let cat;
+      const resize = KuroCatEngine3D.prototype.resize;
+      KuroCatEngine3D.prototype.resize = function () { cat = this; resize.call(this); };
+      try { window.dispatchEvent(new Event('resize')); }
+      finally { KuroCatEngine3D.prototype.resize = resize; }
+      const visible = (mesh) => {
+        for (let part = mesh; part; part = part.parent) if (!part.visible) return false;
+        return true;
       };
-    }, { side, boundary });
-    assert.ok(frame.bounds.every((bounds) => Math.abs(bounds[axis] - boundary) < 0.01), JSON.stringify(frame));
-    const along = side ? 1 : 0;
-    assert.ok(frame.bounds[0][along + 2] < frame.bounds[1][along], JSON.stringify(frame));
-    assert.ok(frame.silhouettes.every(({ opaque, atEdge }) => opaque > 1200 && atEdge > 80), JSON.stringify(frame));
-    assert.equal(frame.paws.length, 4);
-    assert.ok(frame.paws.every((paw) => Math.abs(paw[axis]) < 5), JSON.stringify(frame.paws));
-    if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), `kurocat-duo-edge-${edge}.png`) });
+      const genericParts = [...cat.tailLimb.objects, ...cat.arms.flatMap((arm) => [...arm.limb.objects, arm.paw])];
+      return { duo: cat.isDuoCooperationActive, genericPartsVisible: genericParts.filter(visible).length };
+    });
+    if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), 'kurocat-duo-cold-start.png') });
+    assert.deepEqual(coldStart, { duo: true, genericPartsVisible: 0 }, 'Restoring the pair appearance must hide the default model');
   }
-  await page.evaluate(() => sendNative('kuro-edge-peek', null));
-  await page.locator('#pet-canvas-3d:not([data-edge-peek])').waitFor();
-  await page.locator('#edge-peek-paws').waitFor({ state: 'hidden' });
-  await page.evaluate(() => sendNative('kuro-edge-peek', 'bottom'));
-  await page.locator('#pet-canvas-3d[data-edge-peek="bottom"]').waitFor();
-  for (const x of [126, 294]) {
-    await canvas.click({ position: { x, y: 412 } });
-    await page.waitForFunction((x) => {
-      const point = lastDragArgs?.normalGrab;
-      return point && point[1] < 230 && (x < 210 ? point[0] < 195 : point[0] > 245);
-    }, x);
-  }
-  await page.evaluate(() => sendNative('kuro-edge-peek', null));
-  await page.locator('#pet-canvas-3d:not([data-edge-peek])').waitFor();
-  const coldStart = await page.evaluate(async () => {
-    const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
-    let cat;
-    const resize = KuroCatEngine3D.prototype.resize;
-    KuroCatEngine3D.prototype.resize = function () { cat = this; resize.call(this); };
-    try { window.dispatchEvent(new Event('resize')); }
-    finally { KuroCatEngine3D.prototype.resize = resize; }
-    const visible = (mesh) => {
-      for (let part = mesh; part; part = part.parent) if (!part.visible) return false;
-      return true;
-    };
-    const genericParts = [...cat.tailLimb.objects, ...cat.arms.flatMap((arm) => [...arm.limb.objects, arm.paw])];
-    return { duo: cat.isDuoCooperationActive, genericPartsVisible: genericParts.filter(visible).length };
-  });
-  if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), 'kurocat-duo-cold-start.png') });
-  assert.deepEqual(coldStart, { duo: true, genericPartsVisible: 0 }, 'Restoring the pair appearance must hide the default model');
   await page.goto(`http://127.0.0.1:${port}`);
   await canvas.waitFor({ state: 'visible' });
   await page.waitForFunction(() => hasNativeListener('kuro-edge-peek'));
@@ -257,244 +264,251 @@ try {
       throw new Error(`Unable to find head for ${side}`);
     };
   });
-  assert.equal(await page.evaluate(() => g.isDuoCooperationActive), false);
-  await canvas.click({ button: 'right' });
-  const pair = page.locator('[data-breed="tudou-facai"]');
-  assert.match(await pair.textContent(), /土豆&发财/);
-  assert.equal(await page.locator('[data-action="preview-paw-handoff"]').count(), 0);
-  await pair.click();
-  assert.match(await pair.getAttribute('class'), /\bactive\b/);
-  assert.equal(await page.evaluate(() => g.isDuoCooperationActive && !g.catRoot.visible), true);
-  assert.equal(await page.evaluate(() => { advance(0.85); return g.cooperation.isTransitioning && g.cooperation.flash.visible; }), true);
-  await page.evaluate(() => advance(0.8));
-  assert.equal(await page.evaluate(() => g.cooperation.isTransitioning), false);
+  if (!hachiwareOnly) {
+    assert.equal(await page.evaluate(() => g.isDuoCooperationActive), false);
+    await canvas.click({ button: 'right' });
+    const pair = page.locator('[data-breed="tudou-facai"]');
+    assert.match(await pair.textContent(), /土豆&发财/);
+    assert.equal(await page.locator('[data-action="preview-paw-handoff"]').count(), 0);
+    await pair.click();
+    assert.match(await pair.getAttribute('class'), /\bactive\b/);
+    assert.equal(await page.evaluate(() => g.isDuoCooperationActive && !g.catRoot.visible), true);
+    assert.equal(await page.evaluate(() => { advance(0.85); return g.cooperation.isTransitioning && g.cooperation.flash.visible; }), true);
+    await page.evaluate(() => advance(0.8));
+    assert.equal(await page.evaluate(() => g.cooperation.isTransitioning), false);
 
-  const cursorPoses = await page.evaluate(() => {
-    const readPoses = () => g.cooperation.cats.map((cat) => {
-      const { x, y } = cat.model.eyes[0].uniforms.uGaze.value;
-      return { x, y, yaw: cat.head.rotation.y, pitch: cat.head.rotation.x };
-    });
-    const move = (relX, relY) => {
-      sendNative('kuro-cursor', { relX, relY, insideWindow: false, overCat: false });
-      advance(0.35);
-      return readPoses();
-    };
-    const upperLeft = move(-0.2, -0.15);
-    const lowerRight = move(1.2, 1.15);
-    const between = move(0.5, -0.1);
-    advance(2.8);
-    return { upperLeft, lowerRight, between, resting: readPoses() };
-  });
-  for (const [index, left] of cursorPoses.upperLeft.entries()) {
-    const right = cursorPoses.lowerRight[index];
-    assert.ok(left.x < -0.07 && right.x > 0.07 && left.y > 0.04 && right.y < -0.04,
-      'Both cats track the pointer with their pupils, including outside the pet window');
-    assert.ok(left.yaw < -0.18 && right.yaw > 0.18 && right.pitch - left.pitch > 0.12,
-      'Both heads turn and tilt toward the pointer');
-  }
-  assert.ok(cursorPoses.between[0].x > 0.02 && cursorPoses.between[1].x < -0.02,
-    'Each cat tracks the same pointer relative to its own position');
-  assert.ok(cursorPoses.resting.every(({ x, y }) => Math.abs(x) < 0.02 && Math.abs(y) < 0.025),
-    'Both cats relax their gaze when the pointer stops moving');
-
-  for (const [edge, angle] of [['left', 56], ['right', -56], ['top', 180], ['bottom', 0]]) {
-    const gaze = await page.evaluate(({ edge, angle }) => {
-      const rotation = angle * Math.PI / 180;
-      const read = () => g.cooperation.cats.map((cat) => {
+    const cursorPoses = await page.evaluate(() => {
+      const readPoses = () => g.cooperation.cats.map((cat) => {
         const { x, y } = cat.model.eyes[0].uniforms.uGaze.value;
-        const u = x * innerWidth / 0.14;
-        const v = -y * innerHeight / 0.12;
-        return [u * Math.cos(rotation) - v * Math.sin(rotation), u * Math.sin(rotation) + v * Math.cos(rotation)];
+        return { x, y, yaw: cat.head.rotation.y, pitch: cat.head.rotation.x };
       });
-      sendNative('kuro-edge-peek', edge);
-      advance(0.3);
-      moveCursor(0.28, 0.28);
-      const before = read();
-      moveCursor(0.72, 0.28);
-      const right = read();
-      moveCursor(0.28, 0.72);
-      const down = read();
-      sendNative('kuro-edge-peek', null);
-      return before.map(([x, y], index) => [right[index][0] - x, down[index][1] - y]);
-    }, { edge, angle });
-    assert.ok(gaze.every(([right, down]) => right > 12 && down > 12),
-      `Both cats track right and down on the ${edge} edge: ${JSON.stringify(gaze)}`);
-  }
-
-  for (const [layout, keyboardOrientation, modifierSide, vk, partnerKey] of [
-    ['65', 'viewer', -1, 0x50, 'p'],
-    ['108', 'cat', 1, 0x69, 'np_9'],
-  ]) {
-    await page.setViewportSize({ width: layout === '108' ? 540 : 420, height: 440 });
-    await page.evaluate(({ layout, keyboardOrientation, vk }) => {
-      updateTestSettings({ keyboardLayout: layout, keyboardOrientation });
-      advance(0.2);
-      press(0xa0);
-      advance(0.17);
-      press(vk);
-      press(vk, true);
-      advance(0.35);
-    }, { layout, keyboardOrientation, vk });
-    const [modifier, partner, held] = await page.evaluate((id) => [keyState('lshift'), keyState(id), g.cooperation.held.size], partnerKey);
-    assert.equal(held, 2, 'Repeated events do not claim more paws');
-    assert.equal(modifier.side, modifierSide);
-    assert.equal(partner.side, -modifierSide);
-    assert.ok(modifier.down && modifier.distance < 0.08 && partner.down && partner.distance < 0.08, 'Both paws reach the shared keyboard');
-    if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), `kurocat-duo-cooperation-${layout}.png`) });
-    await page.evaluate((vk) => { release(vk); advance(0.4); press(0x20); advance(0.13); }, vk);
-    assert.deepEqual(await page.evaluate((id) => [keyState('lshift').down, keyState(id).down, keyState('space').side], partnerKey), [true, false, -modifierSide]);
-    await page.evaluate(() => { release(0x20); release(0xa0); advance(0.4); });
-    assert.equal(await page.evaluate(() => g.cooperation.held.size === 0 && !keyState('lshift').down && !keyState('space').down), true);
-  }
-
-  await page.evaluate(() => {
-    press(0xa0);
-    sendNative('kuro-privacy', true);
-    press(0x50);
-    advance(0.3);
-  });
-  assert.equal(await page.evaluate(() => g.cooperation.held.size === 0 && !keyState('lshift').down && !keyState('p').down &&
-    g.cooperation.cats.every((cat) => cat.model.eyes.every((eye) => eye.uniforms.uOpen.value === 0)) && g.popups.length === 0), true);
-  await page.evaluate(() => {
-    sendNative('kuro-privacy', false);
-    press(0x50);
-    release(0x50);
-    advance(0.10);
-  });
-  assert.equal(await page.evaluate(() => keyState('p').down && keyState('p').distance < 0.08), true, 'A quick tap still reaches a key');
-  await page.evaluate(() => { advance(0.35); });
-  assert.equal(await page.evaluate(() => keyState('p').side === 0 && !keyState('p').down), true);
-  await page.evaluate(() => { press(0xa0); press(0x10); release(0xa0); advance(0.3); });
-  assert.equal(await page.evaluate(() => keyState('lshift').down && g.cooperation.held.size === 1), true);
-  await page.evaluate(() => { release(0x10); advance(0.35); });
-  assert.equal(await page.evaluate(() => keyState('lshift').side === 0 && !keyState('lshift').down), true);
-  await page.setViewportSize({ width: 420, height: 440 });
-  await page.evaluate(() => {
-    updateTestSettings({ keyboardLayout: '65', keyboardOrientation: 'viewer', collarColor: 'red', headphoneMode: 'on' });
-    advance(0.15);
-    aimAtCat(-1);
-    advance(0.18);
-  });
-  assert.equal(await page.evaluate(() => g.cooperation.cats[0].isPetting(g.elapsed) &&
-    g.cooperation.cats[0].model.eyes[0].uniforms.uOpen.value < 0.22 && !g.cooperation.swat.isActive(g.elapsed * 1000)), true);
-  await page.evaluate(() => { aimAtCat(1); advance(0.25); });
-  assert.equal(await page.evaluate(() => g.cooperation.cats[1].model.swatPaw.root.visible && g.cooperation.swat.isWindingUp(g.elapsed * 1000)), true);
-  await page.evaluate(() => advance(0.93));
-  assert.equal(await page.evaluate(() => g.clawScratches.sprite.visible), true);
-  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.headset.visible && cat.collar.visible)), true);
-  await page.evaluate(() => { updateTestSettings({ collarColor: 'none', headphoneMode: 'off' }); window.holdDrag = true; });
-  await canvas.hover({ position: { x: 218, y: 215 } });
-  await page.mouse.down();
-  await page.waitForFunction(() => typeof window.reportDrag === 'function');
-  assert.equal(await page.evaluate(() => { advance(0.12); return g.cooperation.cats.every((cat) => cat.root.position.y === 0); }), true);
-  await page.evaluate(() => { reportDrag({ kind: 'move', dx: 35, dy: -6 }); advance(0.15); });
-  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.position.y > 0.23 && cat.root.rotation.z < -0.055)), true);
-  await page.evaluate(() => { reportDrag({ kind: 'move', dx: -40, dy: 7 }); advance(0.15); });
-  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.rotation.z > 0.04)), true);
-  await page.evaluate(() => { reportDrag({ kind: 'shake' }); advance(0.34); });
-  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.stars.every((star) => star.visible) &&
-    cat.model.eyes.every((eye) => eye.uniforms.uDizzy.value > 0.95))), true);
-  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.scale.y / cat.root.scale.x > 1.26 &&
-    cat.paws.every((paw) => paw.position.y < -0.035) &&
-    cat.arm.v1.distanceTo(cat.arm.v0.clone().lerp(cat.arm.v2, 0.48)) < 0.025 &&
-    [...cat.pads, ...cat.hindPaws].every((paw) => paw.position.clone().set(0, 0, 1).applyQuaternion(paw.quaternion).y < -0.85))),
-  true, 'Both lifted cats straighten their legs and point their toes down');
-  if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), 'kurocat-duo-appearance-dizzy.png') });
-  await page.mouse.up();
-  await page.evaluate(() => finishDrag());
-  await page.locator('.pet-dragging').waitFor({ state: 'detached' });
-  await page.evaluate(() => advance(0.65));
-  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => Math.abs(cat.root.position.y) < 0.008 &&
-    Math.abs(cat.root.rotation.z) < 0.008 && Math.abs(cat.root.scale.y - cat.root.scale.x) < 0.003 &&
-    [...cat.pads, ...cat.hindPaws].every((paw) => Math.abs(paw.rotation.x) < 0.008))), true);
-  await page.evaluate(() => { advance(2.4); g.elapsed += 20; advance(1.1); });
-  assert.deepEqual(await page.evaluate(() => g.cooperation.cats.map((cat) => cat.isAsleep && cat.zzz.visible)), [true, false]);
-  await page.evaluate(() => { g.elapsed += 8; advance(1.1); });
-  assert.equal(await page.evaluate(() => g.cooperation.isAsleep && g.cooperation.cats.every((cat) => cat.zzz.visible &&
-    cat.stars.every((star) => !star.visible) && cat.model.eyes.every((eye) => eye.uniforms.uOpen.value === 0))), true);
-  if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), 'kurocat-duo-appearance-sleep.png') });
-  await page.evaluate(() => { press(0x41); advance(0.28); });
-  assert.deepEqual(await page.evaluate(() => g.cooperation.cats.map((cat) => cat.isAsleep)), [false, true]);
-  await page.evaluate(() => {
-    sendNative('kuro-cursor', { relX: 1.15, relY: 0.35, insideWindow: false, overCat: false });
-    advance(0.32);
-  });
-  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => !cat.isAsleep)), true,
-    'Pointer movement also wakes the cat that was not typing');
-  await page.evaluate(() => {
-    release(0x41);
-    updateTestSettings({ tailKeyMode: 'custom', tailKeyIds: ['enter'] });
-    press(0x0d);
-    advance(0.14);
-  });
-  assert.equal(await page.evaluate(() => g.cooperation.cats.some((cat) => cat.tailStroke?.id === 'enter') && g.desk.getKeyById('enter').down), true);
-  await page.evaluate(() => { release(0x0d); advance(0.35); });
-  await canvas.click({ button: 'right' });
-  await page.locator('[data-breed="orange-white-longhair"]').click();
-  assert.equal(await page.evaluate(() => { advance(0.58); return g.cooperation.isTransitioning && g.cooperation.flash.visible; }), true);
-  await page.evaluate(() => advance(0.95));
-  assert.equal(await page.evaluate(() => !g.isDuoCooperationActive && g.currentSkin.id === 'orange-white-longhair' && g.catRoot.visible), true);
-  for (const id of ['orange-white-longhair', 'tudou']) {
-    await page.evaluate((id) => { if (g.currentSkin.id !== id) updateTestSettings({ catBreed: id }); advance(1.7); }, id);
-    const gazeDelta = await page.evaluate(() => {
-      sendNative('kuro-edge-peek', 'top');
-      advance(0.3);
-      moveCursor(0.28, 0.2);
-      const start = g.longhairModel.eyes[0].uniforms.uGaze.value.x;
-      moveCursor(0.72, 0.2);
-      const end = g.longhairModel.eyes[0].uniforms.uGaze.value.x;
-      sendNative('kuro-edge-peek', null);
-      advance(0.4);
-      return start - end;
+      const move = (relX, relY) => {
+        sendNative('kuro-cursor', { relX, relY, insideWindow: false, overCat: false });
+        advance(0.35);
+        return readPoses();
+      };
+      const upperLeft = move(-0.2, -0.15);
+      const lowerRight = move(1.2, 1.15);
+      const between = move(0.5, -0.1);
+      advance(2.8);
+      return { upperLeft, lowerRight, between, resting: readPoses() };
     });
-    assert.ok(gazeDelta > 0.05, `The ${id} top-edge pose tracks the screen pointer: ${gazeDelta}`);
-    const restingHeadScale = await page.evaluate(() => g.headMount.getWorldScale(g.tmpV1.clone()).y);
-    await canvas.hover({ position: { x: 215, y: 205 } });
+    for (const [index, left] of cursorPoses.upperLeft.entries()) {
+      const right = cursorPoses.lowerRight[index];
+      assert.ok(left.x < -0.07 && right.x > 0.07 && left.y > 0.04 && right.y < -0.04,
+        'Both cats track the pointer with their pupils, including outside the pet window');
+      assert.ok(left.yaw < -0.18 && right.yaw > 0.18 && right.pitch - left.pitch > 0.12,
+        'Both heads turn and tilt toward the pointer');
+    }
+    assert.ok(cursorPoses.between[0].x > 0.02 && cursorPoses.between[1].x < -0.02,
+      'Each cat tracks the same pointer relative to its own position');
+    assert.ok(cursorPoses.resting.every(({ x, y }) => Math.abs(x) < 0.02 && Math.abs(y) < 0.025),
+      'Both cats relax their gaze when the pointer stops moving');
+
+    for (const [edge, angle] of [['left', 56], ['right', -56], ['top', 180], ['bottom', 0]]) {
+      const gaze = await page.evaluate(({ edge, angle }) => {
+        const rotation = angle * Math.PI / 180;
+        const read = () => g.cooperation.cats.map((cat) => {
+          const { x, y } = cat.model.eyes[0].uniforms.uGaze.value;
+          const u = x * innerWidth / 0.14;
+          const v = -y * innerHeight / 0.12;
+          return [u * Math.cos(rotation) - v * Math.sin(rotation), u * Math.sin(rotation) + v * Math.cos(rotation)];
+        });
+        sendNative('kuro-edge-peek', edge);
+        advance(0.3);
+        moveCursor(0.28, 0.28);
+        const before = read();
+        moveCursor(0.72, 0.28);
+        const right = read();
+        moveCursor(0.28, 0.72);
+        const down = read();
+        sendNative('kuro-edge-peek', null);
+        return before.map(([x, y], index) => [right[index][0] - x, down[index][1] - y]);
+      }, { edge, angle });
+      assert.ok(gaze.every(([right, down]) => right > 12 && down > 12),
+        `Both cats track right and down on the ${edge} edge: ${JSON.stringify(gaze)}`);
+    }
+
+    for (const [layout, keyboardOrientation, modifierSide, vk, partnerKey] of [
+      ['65', 'viewer', -1, 0x50, 'p'],
+      ['108', 'cat', 1, 0x69, 'np_9'],
+    ]) {
+      await page.setViewportSize({ width: layout === '108' ? 540 : 420, height: 440 });
+      await page.evaluate(({ layout, keyboardOrientation, vk }) => {
+        updateTestSettings({ keyboardLayout: layout, keyboardOrientation });
+        advance(0.2);
+        press(0xa0);
+        advance(0.17);
+        press(vk);
+        press(vk, true);
+        advance(0.35);
+      }, { layout, keyboardOrientation, vk });
+      const [modifier, partner, held] = await page.evaluate((id) => [keyState('lshift'), keyState(id), g.cooperation.held.size], partnerKey);
+      assert.equal(held, 2, 'Repeated events do not claim more paws');
+      assert.equal(modifier.side, modifierSide);
+      assert.equal(partner.side, -modifierSide);
+      assert.ok(modifier.down && modifier.distance < 0.08 && partner.down && partner.distance < 0.08, 'Both paws reach the shared keyboard');
+      if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), `kurocat-duo-cooperation-${layout}.png`) });
+      await page.evaluate((vk) => { release(vk); advance(0.4); press(0x20); advance(0.13); }, vk);
+      assert.deepEqual(await page.evaluate((id) => [keyState('lshift').down, keyState(id).down, keyState('space').side], partnerKey), [true, false, -modifierSide]);
+      await page.evaluate(() => { release(0x20); release(0xa0); advance(0.4); });
+      assert.equal(await page.evaluate(() => g.cooperation.held.size === 0 && !keyState('lshift').down && !keyState('space').down), true);
+    }
+
+    await page.evaluate(() => {
+      press(0xa0);
+      sendNative('kuro-privacy', true);
+      press(0x50);
+      advance(0.3);
+    });
+    assert.equal(await page.evaluate(() => g.cooperation.held.size === 0 && !keyState('lshift').down && !keyState('p').down &&
+      g.cooperation.cats.every((cat) => cat.model.eyes.every((eye) => eye.uniforms.uOpen.value === 0)) && g.popups.length === 0), true);
+    await page.evaluate(() => {
+      sendNative('kuro-privacy', false);
+      press(0x50);
+      release(0x50);
+      advance(0.10);
+    });
+    assert.equal(await page.evaluate(() => keyState('p').down && keyState('p').distance < 0.08), true, 'A quick tap still reaches a key');
+    await page.evaluate(() => { advance(0.35); });
+    assert.equal(await page.evaluate(() => keyState('p').side === 0 && !keyState('p').down), true);
+    await page.evaluate(() => { press(0xa0); press(0x10); release(0xa0); advance(0.3); });
+    assert.equal(await page.evaluate(() => keyState('lshift').down && g.cooperation.held.size === 1), true);
+    await page.evaluate(() => { release(0x10); advance(0.35); });
+    assert.equal(await page.evaluate(() => keyState('lshift').side === 0 && !keyState('lshift').down), true);
+    await page.setViewportSize({ width: 420, height: 440 });
+    await page.evaluate(() => {
+      updateTestSettings({ keyboardLayout: '65', keyboardOrientation: 'viewer', collarColor: 'red', headphoneMode: 'on' });
+      advance(0.15);
+      aimAtCat(-1);
+      advance(0.18);
+    });
+    assert.equal(await page.evaluate(() => g.cooperation.cats[0].isPetting(g.elapsed) &&
+      g.cooperation.cats[0].model.eyes[0].uniforms.uOpen.value < 0.22 && !g.cooperation.swat.isActive(g.elapsed * 1000)), true);
+    await page.evaluate(() => { aimAtCat(1); advance(0.25); });
+    assert.equal(await page.evaluate(() => g.cooperation.cats[1].model.swatPaw.root.visible && g.cooperation.swat.isWindingUp(g.elapsed * 1000)), true);
+    await page.evaluate(() => advance(0.93));
+    assert.equal(await page.evaluate(() => g.clawScratches.sprite.visible), true);
+    assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.headset.visible && cat.collar.visible)), true);
+    await page.evaluate(() => { updateTestSettings({ collarColor: 'none', headphoneMode: 'off' }); window.holdDrag = true; });
+    await canvas.hover({ position: { x: 218, y: 215 } });
     await page.mouse.down();
     await page.waitForFunction(() => typeof window.reportDrag === 'function');
-    await page.evaluate(() => { reportDrag({ kind: 'move', dx: 42, dy: 4 }); advance(0.18); });
-    assert.equal(await page.evaluate(() => g.catRoot.position.y > 0.23 && g.catRoot.rotation.z < -0.04 &&
-      g.catShadow.getWorldPosition(g.tmpV1.clone()).y < 0.02 && g.paws.L.pos.y > 0.16), true);
-    await page.evaluate(() => { reportDrag({ kind: 'shake' }); advance(0.26); });
-    assert.equal(await page.evaluate(() => g.dizzyStars.every((star) => star.visible)), true);
-    if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), `kurocat-pickup-${id}.png`) });
-    const shape = await page.evaluate(() => ({
-      torsoRatio: g.catRoot.scale.y / g.catRoot.scale.x,
-      headScale: g.headMount.getWorldScale(g.tmpV1.clone()).y,
-      paws: [g.paws.L, g.paws.R].map((paw) => g.catRoot.worldToLocal(paw.pos.clone()).y),
-      armBend: g.arms.map(({ shoulder, hand, c1, c2 }) => Math.max(
-        c1.distanceTo(shoulder.clone().lerp(hand, 0.36)), c2.distanceTo(shoulder.clone().lerp(hand, 0.72)),
-      )),
-      toeDirection: [...g.hindPaws, ...(g.longhairModel.shorthair ? g.longhairModel.toeCaps : g.carriedFrontFeet)].map((foot) =>
-        foot.position.clone().set(0, 0, 1).applyQuaternion(foot.quaternion).y),
-    }));
-    assert.ok(shape.torsoRatio > 1.26 && Math.abs(shape.headScale - restingHeadScale) < 0.015 &&
-      shape.paws.every((height) => height < -0.025) && shape.armBend.every((bend) => bend < 0.025) &&
-      shape.toeDirection.every((y) => y < -0.85),
-    `The ${id} torso lengthens and legs straighten while the head keeps its proportions: ${JSON.stringify(shape)}`);
-    assert.equal(await page.evaluate(() => {
-      g.renderer.render(g.scene, g.camera);
-      const gl = g.renderer.getContext();
-      const row = new Uint8Array(gl.drawingBufferWidth * 4);
-      for (const y of [0, gl.drawingBufferHeight - 1]) {
-        gl.readPixels(0, y, gl.drawingBufferWidth, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
-        if (row.some((channel, i) => i % 4 === 3 && channel > 10)) return false;
-      }
-      return true;
-    }), true, 'The carried cat, dizzy stars and keyboard fit inside the window');
+    assert.equal(await page.evaluate(() => { advance(0.12); return g.cooperation.cats.every((cat) => cat.root.position.y === 0); }), true);
+    await page.evaluate(() => { reportDrag({ kind: 'move', dx: 35, dy: -6 }); advance(0.15); });
+    assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.position.y > 0.23 && cat.root.rotation.z < -0.055)), true);
+    await page.evaluate(() => { reportDrag({ kind: 'move', dx: -40, dy: 7 }); advance(0.15); });
+    assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.rotation.z > 0.04)), true);
+    await page.evaluate(() => { reportDrag({ kind: 'shake' }); advance(0.34); });
+    assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.stars.every((star) => star.visible) &&
+      cat.model.eyes.every((eye) => eye.uniforms.uDizzy.value > 0.95))), true);
+    assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.scale.y / cat.root.scale.x > 1.26 &&
+      cat.paws.every((paw) => paw.position.y < -0.035) &&
+      cat.arm.v1.distanceTo(cat.arm.v0.clone().lerp(cat.arm.v2, 0.48)) < 0.025 &&
+      [...cat.pads, ...cat.hindPaws].every((paw) => paw.position.clone().set(0, 0, 1).applyQuaternion(paw.quaternion).y < -0.85))),
+    true, 'Both lifted cats straighten their legs and point their toes down');
+    if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), 'kurocat-duo-appearance-dizzy.png') });
     await page.mouse.up();
     await page.evaluate(() => finishDrag());
     await page.locator('.pet-dragging').waitFor({ state: 'detached' });
     await page.evaluate(() => advance(0.65));
-    assert.equal(await page.evaluate(() => Math.abs(g.catRoot.position.y) < 0.008 && Math.abs(g.catRoot.rotation.z) < 0.008 &&
-      Math.abs(g.catRoot.scale.y - g.catRoot.scale.x) < 0.003 && g.carriedFrontFeet.every((foot) => !foot.visible) &&
-      [...g.hindPaws, ...g.longhairModel.toeCaps].every((foot) => Math.abs(foot.rotation.x) < 0.008)), true);
+    assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => Math.abs(cat.root.position.y) < 0.008 &&
+      Math.abs(cat.root.rotation.z) < 0.008 && Math.abs(cat.root.scale.y - cat.root.scale.x) < 0.003 &&
+      [...cat.pads, ...cat.hindPaws].every((paw) => Math.abs(paw.rotation.x) < 0.008))), true);
+    await page.evaluate(() => { advance(2.4); g.elapsed += 20; advance(1.1); });
+    assert.deepEqual(await page.evaluate(() => g.cooperation.cats.map((cat) => cat.isAsleep && cat.zzz.visible)), [true, false]);
+    await page.evaluate(() => { g.elapsed += 8; advance(1.1); });
+    assert.equal(await page.evaluate(() => g.cooperation.isAsleep && g.cooperation.cats.every((cat) => cat.zzz.visible &&
+      cat.stars.every((star) => !star.visible) && cat.model.eyes.every((eye) => eye.uniforms.uOpen.value === 0))), true);
+    if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), 'kurocat-duo-appearance-sleep.png') });
+    await page.evaluate(() => { press(0x41); advance(0.28); });
+    assert.deepEqual(await page.evaluate(() => g.cooperation.cats.map((cat) => cat.isAsleep)), [false, true]);
+    await page.evaluate(() => {
+      sendNative('kuro-cursor', { relX: 1.15, relY: 0.35, insideWindow: false, overCat: false });
+      advance(0.32);
+    });
+    assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => !cat.isAsleep)), true,
+      'Pointer movement also wakes the cat that was not typing');
+    await page.evaluate(() => {
+      release(0x41);
+      updateTestSettings({ tailKeyMode: 'custom', tailKeyIds: ['enter'] });
+      press(0x0d);
+      advance(0.14);
+    });
+    assert.equal(await page.evaluate(() => g.cooperation.cats.some((cat) => cat.tailStroke?.id === 'enter') && g.desk.getKeyById('enter').down), true);
+    await page.evaluate(() => { release(0x0d); advance(0.35); });
+    await canvas.click({ button: 'right' });
+    await page.locator('[data-breed="orange-white-longhair"]').click();
+    assert.equal(await page.evaluate(() => { advance(0.58); return g.cooperation.isTransitioning && g.cooperation.flash.visible; }), true);
+    await page.evaluate(() => advance(0.95));
+    assert.equal(await page.evaluate(() => !g.isDuoCooperationActive && g.currentSkin.id === 'orange-white-longhair' && g.catRoot.visible), true);
+    for (const id of ['orange-white-longhair', 'tudou']) {
+      await page.evaluate((id) => { if (g.currentSkin.id !== id) updateTestSettings({ catBreed: id }); advance(1.7); }, id);
+      const gazeDelta = await page.evaluate(() => {
+        sendNative('kuro-edge-peek', 'top');
+        advance(0.3);
+        moveCursor(0.28, 0.2);
+        const start = g.longhairModel.eyes[0].uniforms.uGaze.value.x;
+        moveCursor(0.72, 0.2);
+        const end = g.longhairModel.eyes[0].uniforms.uGaze.value.x;
+        sendNative('kuro-edge-peek', null);
+        advance(0.4);
+        return start - end;
+      });
+      assert.ok(gazeDelta > 0.05, `The ${id} top-edge pose tracks the screen pointer: ${gazeDelta}`);
+      const restingHeadScale = await page.evaluate(() => g.headMount.getWorldScale(g.tmpV1.clone()).y);
+      await canvas.hover({ position: { x: 215, y: 205 } });
+      await page.mouse.down();
+      await page.waitForFunction(() => typeof window.reportDrag === 'function');
+      await page.evaluate(() => { reportDrag({ kind: 'move', dx: 42, dy: 4 }); advance(0.18); });
+      assert.equal(await page.evaluate(() => g.catRoot.position.y > 0.23 && g.catRoot.rotation.z < -0.04 &&
+        g.catShadow.getWorldPosition(g.tmpV1.clone()).y < 0.02 && g.paws.L.pos.y > 0.16), true);
+      await page.evaluate(() => { reportDrag({ kind: 'shake' }); advance(0.26); });
+      assert.equal(await page.evaluate(() => g.dizzyStars.every((star) => star.visible)), true);
+      if (process.argv.includes('--capture')) await page.screenshot({ path: join(tmpdir(), `kurocat-pickup-${id}.png`) });
+      const shape = await page.evaluate(() => ({
+        torsoRatio: g.catRoot.scale.y / g.catRoot.scale.x,
+        headScale: g.headMount.getWorldScale(g.tmpV1.clone()).y,
+        paws: [g.paws.L, g.paws.R].map((paw) => g.catRoot.worldToLocal(paw.pos.clone()).y),
+        armBend: g.arms.map(({ shoulder, hand, c1, c2 }) => Math.max(
+          c1.distanceTo(shoulder.clone().lerp(hand, 0.36)), c2.distanceTo(shoulder.clone().lerp(hand, 0.72)),
+        )),
+        toeDirection: [...g.hindPaws, ...(g.longhairModel.shorthair ? g.longhairModel.toeCaps : g.carriedFrontFeet)].map((foot) =>
+          foot.position.clone().set(0, 0, 1).applyQuaternion(foot.quaternion).y),
+      }));
+      assert.ok(shape.torsoRatio > 1.26 && Math.abs(shape.headScale - restingHeadScale) < 0.015 &&
+        shape.paws.every((height) => height < -0.025) && shape.armBend.every((bend) => bend < 0.025) &&
+        shape.toeDirection.every((y) => y < -0.85),
+      `The ${id} torso lengthens and legs straighten while the head keeps its proportions: ${JSON.stringify(shape)}`);
+      assert.equal(await page.evaluate(() => {
+        g.renderer.render(g.scene, g.camera);
+        const gl = g.renderer.getContext();
+        const row = new Uint8Array(gl.drawingBufferWidth * 4);
+        for (const y of [0, gl.drawingBufferHeight - 1]) {
+          gl.readPixels(0, y, gl.drawingBufferWidth, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
+          if (row.some((channel, i) => i % 4 === 3 && channel > 10)) return false;
+        }
+        return true;
+      }), true, 'The carried cat, dizzy stars and keyboard fit inside the window');
+      await page.mouse.up();
+      await page.evaluate(() => finishDrag());
+      await page.locator('.pet-dragging').waitFor({ state: 'detached' });
+      await page.evaluate(() => advance(0.65));
+      assert.equal(await page.evaluate(() => Math.abs(g.catRoot.position.y) < 0.008 && Math.abs(g.catRoot.rotation.z) < 0.008 &&
+        Math.abs(g.catRoot.scale.y - g.catRoot.scale.x) < 0.003 && g.carriedFrontFeet.every((foot) => !foot.visible) &&
+        [...g.hindPaws, ...g.longhairModel.toeCaps].every((foot) => Math.abs(foot.rotation.x) < 0.008)), true);
+    }
   }
   await canvas.click({ button: 'right' });
   const hachiware = page.locator('[data-breed="hachiware"]');
   await page.evaluate(() => { sendNative('kuro-edge-peek', 'right'); advance(0.2); });
   await page.locator('#pet-canvas-3d[data-edge-peek="right"]').waitFor();
-  await hachiware.click();
+  if (hachiwareOnly) {
+    assert.equal(await page.title(), 'KuroCat 小八版');
+    assert.deepEqual(await page.locator('[data-breed]').evaluateAll((buttons) => buttons.map((button) => button.dataset.breed)), ['hachiware']);
+    await page.keyboard.press('Escape');
+    await page.locator('#context-menu').waitFor({ state: 'hidden' });
+  } else await hachiware.click();
   assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
   await page.evaluate(() => { advance(.42); });
   assert.equal(await page.locator('#edge-peek-paws .hachiware-peek:not([hidden]) > span').count(), 2);
@@ -611,21 +625,23 @@ try {
     'Privacy mode closes Hachiware’s eyes and clears key bubbles');
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-privacy.png'), omitBackground: true });
   await page.evaluate(() => { sendNative('kuro-privacy', false); advance(0.25); });
-  await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou' }); advance(0.15); });
-  assert.equal(await page.evaluate(() =>
-    g.longhairActive && !g.hachiware.root.visible && g.hindPaws.every((paw) => paw.visible)), true);
+  if (!hachiwareOnly) {
+    await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou' }); advance(0.15); });
+    assert.equal(await page.evaluate(() =>
+      g.longhairActive && !g.hachiware.root.visible && g.hindPaws.every((paw) => paw.visible)), true);
 
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou-facai' }); advance(0.15); });
-  assert.equal(await page.evaluate(() => g.isDuoCooperationActive && !g.cooperation.isTransitioning), true);
-  await canvas.hover({ position: { x: 218, y: 215 } });
-  await page.mouse.down();
-  await page.waitForFunction(() => typeof window.reportDrag === 'function');
-  await page.evaluate(() => { reportDrag({ kind: 'move', dx: 42, dy: 4 }); reportDrag({ kind: 'shake' }); advance(0.28); });
-  assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.position.y > 0.20 &&
-    Math.abs(cat.root.rotation.z) < 0.001 && cat.model.eyes[0].uniforms.uDizzyPhase.value === 0)), true);
-  await page.mouse.up();
-  await page.evaluate(() => finishDrag());
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou-facai' }); advance(0.15); });
+    assert.equal(await page.evaluate(() => g.isDuoCooperationActive && !g.cooperation.isTransitioning), true);
+    await canvas.hover({ position: { x: 218, y: 215 } });
+    await page.mouse.down();
+    await page.waitForFunction(() => typeof window.reportDrag === 'function');
+    await page.evaluate(() => { reportDrag({ kind: 'move', dx: 42, dy: 4 }); reportDrag({ kind: 'shake' }); advance(0.28); });
+    assert.equal(await page.evaluate(() => g.cooperation.cats.every((cat) => cat.root.position.y > 0.20 &&
+      Math.abs(cat.root.rotation.z) < 0.001 && cat.model.eyes[0].uniforms.uDizzyPhase.value === 0)), true);
+    await page.mouse.up();
+    await page.evaluate(() => finishDrag());
+  }
   await page.evaluate(() => sendNative('kuro-update-status', { stage: 'available', info: testUpdate }));
   await page.locator('#btn-toast-install').click();
   assert.deepEqual(await page.evaluate(() => installCalls), [{ version: '5.1.2' }]);
@@ -639,18 +655,27 @@ try {
   assert.match(await page.locator('#update-hint').textContent(), /更新 v5\.1\.2/);
   await page.locator('#btn-check-update').click();
   assert.deepEqual(await page.evaluate(() => installCalls), [{ version: '5.1.2' }]);
-  await page.locator('[data-breed="tudou-facai"]').click();
-  assert.match(await page.locator('[data-breed="tudou-facai"]').getAttribute('class'), /\bactive\b/);
+  if (hachiwareOnly) {
+    assert.deepEqual(await page.locator('[data-breed]').evaluateAll((buttons) => buttons.map((button) => button.dataset.breed)), ['hachiware']);
+  } else {
+    await page.locator('[data-breed="tudou-facai"]').click();
+    assert.match(await page.locator('[data-breed="tudou-facai"]').getAttribute('class'), /\bactive\b/);
+  }
   assert.equal(await page.locator('[data-action="preview-paw-handoff"]').count(), 0);
   await page.locator('[data-tab="system"]').click();
   const wandButton = page.getByRole('button', { name: '逗猫棒模式' });
   assert.ok((await wandButton.boundingBox()).y < (await page.locator('.menu-tabs').boundingBox()).y);
+  if (hachiwareOnly) {
+    await page.locator('[data-action="fishing"]').click();
+    assert.deepEqual(await page.evaluate(() => fishingCalls), ['toggle_fishing']);
+  }
   await wandButton.click();
   assert.deepEqual(await page.evaluate(() => wandCalls), ['toggle_feather_wand']);
   await page.setViewportSize({ width: 960, height: 540 });
-  for (const [appearance, names] of [
+  const wandAppearances = hachiwareOnly ? [['hachiware', '小八']] : [
     ['tudou', '土豆'], ['orange-white-longhair', '发财'], ['tudou-facai', '土豆和发财'], ['hachiware', '小八'],
-  ]) {
+  ];
+  for (const [appearance, names] of wandAppearances) {
     await page.goto(`http://127.0.0.1:${port}/wand.html?appearance=${appearance}`);
     await page.locator('#wand-status').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#wand-names').textContent(), `${names} · Esc 退出`);
@@ -710,30 +735,32 @@ try {
     await page.evaluate(() => sendNative('kuro-input', { kind: 'keyDown', vk: 27, repeat: false }));
     await page.waitForFunction(() => wandCalls.includes('stop_feather_wand'));
   }
-  const heights = [];
-  for (const [width, height] of [[960, 540], [1440, 810]]) {
-    await page.setViewportSize({ width, height });
-    await page.goto(`http://127.0.0.1:${port}/wand.html?appearance=tudou&size-check`);
-    await page.locator('#wand-status').waitFor({ state: 'visible' });
-    heights.push(await page.evaluate(() => new Promise((resolve) => {
-      const gl = document.querySelector('#wand-canvas').getContext('webgl2');
-      requestAnimationFrame(() => {
-        const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
-        const pixels = new Uint8Array(w * h * 4);
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        let bottom = h;
-        let top = -1;
-        for (let i = 3; i < pixels.length; i += 4) {
-          if (pixels[i] < 220) continue;
-          const y = Math.floor(i / (w * 4));
-          bottom = Math.min(bottom, y);
-          top = y;
-        }
-        resolve(top - bottom + 1);
-      });
-    })));
+  if (!hachiwareOnly) {
+    const heights = [];
+    for (const [width, height] of [[960, 540], [1440, 810]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`http://127.0.0.1:${port}/wand.html?appearance=tudou&size-check`);
+      await page.locator('#wand-status').waitFor({ state: 'visible' });
+      heights.push(await page.evaluate(() => new Promise((resolve) => {
+        const gl = document.querySelector('#wand-canvas').getContext('webgl2');
+        requestAnimationFrame(() => {
+          const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+          const pixels = new Uint8Array(w * h * 4);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          let bottom = h;
+          let top = -1;
+          for (let i = 3; i < pixels.length; i += 4) {
+            if (pixels[i] < 220) continue;
+            const y = Math.floor(i / (w * 4));
+            bottom = Math.min(bottom, y);
+            top = y;
+          }
+          resolve(top - bottom + 1);
+        });
+      })));
+    }
+    assert.ok(heights[0] > 100 && Math.abs(heights[0] - heights[1]) <= 2, JSON.stringify(heights));
   }
-  assert.ok(heights[0] > 100 && Math.abs(heights[0] - heights[1]) <= 2, JSON.stringify(heights));
 
   await page.setViewportSize({ width: 960, height: 540 });
   await page.goto(`http://127.0.0.1:${port}/fishing.html?appearance=hachiware`);
@@ -773,13 +800,18 @@ try {
   await page.waitForFunction(() => fishingCalls.includes('add_fishing_catch'));
   await page.locator('#basket').click();
   await page.waitForFunction(() => fishingCalls.includes('open_fishing_journal'));
-  await page.evaluate(() => updateTestSettings({ catBreed: 'tudou-facai' }));
-  await page.waitForFunction(() => fishingState.scene.pets.length === 2);
-  await page.evaluate(() => updateTestSettings({ catBreed: 'hachiware' }));
-  await page.waitForFunction(() => fishingState.scene.pets.length === 1 && fishingState.scene.pets[0].model.coat.isSkinnedMesh);
+  if (!hachiwareOnly) {
+    await page.evaluate(() => updateTestSettings({ catBreed: 'tudou-facai' }));
+    await page.waitForFunction(() => fishingState.scene.pets.length === 2);
+    await page.evaluate(() => updateTestSettings({ catBreed: 'hachiware' }));
+    await page.waitForFunction(() => fishingState.scene.pets.length === 1 && fishingState.scene.pets[0].model.coat.isSkinnedMesh);
+  } else {
+    await page.goto(`http://127.0.0.1:${port}/fishing-journal.html`);
+    await page.waitForFunction(() => document.querySelector('#guide-progress')?.textContent.startsWith('已发现 0/'));
+  }
 
   await page.setViewportSize({ width: 420, height: 440 });
-  await page.goto(`http://127.0.0.1:${port}/obs.html?breed=hachiware`);
+  await page.goto(`http://127.0.0.1:${port}/obs.html${hachiwareOnly ? '' : '?breed=hachiware'}`);
   await page.locator('#obs-canvas-3d').waitFor({ state: 'visible' });
   await page.evaluate(async () => {
     const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
@@ -797,7 +829,9 @@ try {
   await page.waitForFunction(() => obsEngine.privacyClose > .96 && obsEngine.hachiware.palette.uFace.value.x === 0 &&
     obsEngine.hachiware.palette.uTypingTuck.value === 0 && !obsEngine.desk.getKeyById('g').down && obsEngine.popups.length === 0);
   assert.deepEqual(errors, []);
-  console.log('Hachiware and pair appearances, typing, co-op, pickup, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed');
+  console.log(hachiwareOnly
+    ? 'Hachiware-only catalog, typing, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed'
+    : 'Hachiware and pair appearances, typing, co-op, pickup, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed');
 } finally {
   await browser?.close();
   server.kill();

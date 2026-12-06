@@ -504,7 +504,7 @@ pub fn start_global_hooks(app: AppHandle) {
                         if let Some(repeat) = dedup.on_key_down(vk, source, Instant::now()) {
                             if !repeat {
                                 KEY_EVENTS_RECEIVED.fetch_add(1, Ordering::Relaxed);
-                                if crate::config::DUO_EDITION {
+                                if crate::config::INTERACTION_MODES {
                                     crate::fishing::key_down(&app, vk);
                                 }
                             }

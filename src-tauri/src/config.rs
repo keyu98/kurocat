@@ -5,11 +5,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const FACAI_ONLY: bool = cfg!(feature = "facai-only");
 pub(crate) const TUDOU_ONLY: bool = cfg!(feature = "tudou-only");
-pub(crate) const SINGLE_CAT: bool = FACAI_ONLY || TUDOU_ONLY;
-pub(crate) const DUO_EDITION: bool = cfg!(feature = "duo");
+pub(crate) const HACHIWARE_ONLY: bool = cfg!(feature = "hachiware-only");
+pub(crate) const SINGLE_CAT: bool = FACAI_ONLY || TUDOU_ONLY || HACHIWARE_ONLY;
+pub(crate) const DUO_EDITION: bool = cfg!(feature = "duo") && !HACHIWARE_ONLY;
+pub(crate) const INTERACTION_MODES: bool = DUO_EDITION || HACHIWARE_ONLY;
 pub(crate) const DUO_CAT_ID: &str = "tudou-facai";
 pub(crate) const PET_EDITION: bool = SINGLE_CAT || DUO_EDITION;
-pub(crate) const APP_NAME: &str = if TUDOU_ONLY {
+pub(crate) const APP_NAME: &str = if HACHIWARE_ONLY {
+    "KuroCat 小八版"
+} else if TUDOU_ONLY {
     "土豆"
 } else if FACAI_ONLY {
     "发财"
@@ -18,7 +22,9 @@ pub(crate) const APP_NAME: &str = if TUDOU_ONLY {
 } else {
     "KuroCat"
 };
-const APP_DATA_FOLDER: &str = if TUDOU_ONLY {
+const APP_DATA_FOLDER: &str = if HACHIWARE_ONLY {
+    "kuro-cat-hachiware"
+} else if TUDOU_ONLY {
     "kuro-cat-tudou"
 } else if FACAI_ONLY {
     "kuro-cat-facai"
@@ -29,7 +35,9 @@ const APP_DATA_FOLDER: &str = if TUDOU_ONLY {
 };
 
 pub(crate) fn default_cat_breed() -> String {
-    if FACAI_ONLY && !TUDOU_ONLY {
+    if HACHIWARE_ONLY {
+        "hachiware"
+    } else if FACAI_ONLY && !TUDOU_ONLY {
         "orange-white-longhair"
     } else if TUDOU_ONLY || DUO_EDITION {
         "tudou"
@@ -55,8 +63,8 @@ fn default_obs_enabled() -> bool {
     false
 }
 
-fn default_obs_port() -> u16 {
-    27421
+pub(crate) fn default_obs_port() -> u16 {
+    if HACHIWARE_ONLY { 27422 } else { 27421 }
 }
 
 fn default_obs_hide_pet() -> bool {
@@ -387,7 +395,9 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
     }
 
     let subkey = to_wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-    let value_name = to_wide(if TUDOU_ONLY {
+    let value_name = to_wide(if HACHIWARE_ONLY {
+        "KuroCatHachiware"
+    } else if TUDOU_ONLY {
         "KuroCatTudou"
     } else if FACAI_ONLY {
         "KuroCatFacai"
@@ -451,7 +461,9 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
 pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
     let home = std::env::var("HOME").map_err(|e| e.to_string())?;
     let agents_dir = PathBuf::from(home).join("Library").join("LaunchAgents");
-    let identifier = if TUDOU_ONLY {
+    let identifier = if HACHIWARE_ONLY {
+        "com.kurocat.hachiware"
+    } else if TUDOU_ONLY {
         "com.kurocat.tudou"
     } else if FACAI_ONLY {
         "com.kurocat.facai"
@@ -506,7 +518,11 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
             PathBuf::from(home).join(".config")
         });
     let autostart_dir = config_root.join("autostart");
-    let desktop_path = autostart_dir.join("kurocat.desktop");
+    let desktop_path = autostart_dir.join(if HACHIWARE_ONLY {
+        "kurocat-hachiware.desktop"
+    } else {
+        "kurocat.desktop"
+    });
 
     if enabled {
         fs::create_dir_all(&autostart_dir).map_err(|e| e.to_string())?;
@@ -517,12 +533,13 @@ pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
         let entry = format!(
             "[Desktop Entry]\n\
              Type=Application\n\
-             Name=KuroCat\n\
+             Name={name}\n\
              Comment=Minimalist desktop cat typing & mouse companion\n\
              Exec=\"{exe}\"\n\
              Icon=KuroCat\n\
              Terminal=false\n\
              X-GNOME-Autostart-enabled=true\n",
+            name = if HACHIWARE_ONLY { APP_NAME } else { "KuroCat" },
             exe = exe.replace('"', "\\\"")
         );
         fs::write(desktop_path, entry).map_err(|e| e.to_string())
@@ -561,7 +578,9 @@ pub fn create_desktop_shortcut() -> Result<String, String> {
          Write-Output $lnk",
         exe = exe_str,
         wd = work_dir,
-        shortcut = if TUDOU_ONLY {
+        shortcut = if HACHIWARE_ONLY {
+            "KuroCat 小八版.lnk"
+        } else if TUDOU_ONLY {
             "Tudou.lnk"
         } else if FACAI_ONLY {
             "Facai.lnk"

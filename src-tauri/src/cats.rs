@@ -153,14 +153,21 @@ pub fn sanitize_cat_id(raw: &str) -> String {
     }
 }
 
+fn hachiware() -> CatSkinConfig {
+    serde_json::from_str(include_str!("../../src/assets/hachiware/skin.json"))
+        .expect("valid built-in Hachiware skin")
+}
+
+#[cfg(feature = "hachiware-only")]
+pub fn builtin_cats() -> Vec<CatSkinConfig> {
+    vec![hachiware()]
+}
+
+#[cfg(not(feature = "hachiware-only"))]
 pub fn builtin_cats() -> Vec<CatSkinConfig> {
     let tudou = || {
         serde_json::from_str(include_str!("../../src/assets/tudou/skin.json"))
             .expect("valid built-in Tudou skin")
-    };
-    let hachiware = || {
-        serde_json::from_str(include_str!("../../src/assets/hachiware/skin.json"))
-            .expect("valid built-in Hachiware skin")
     };
     if crate::config::TUDOU_ONLY {
         return vec![tudou()];
@@ -503,7 +510,7 @@ mod builtin_tests {
             );
             assert_eq!(ids[0], crate::config::default_cat_breed());
         }
-        if !crate::config::SINGLE_CAT || crate::config::TUDOU_ONLY {
+        if !crate::config::HACHIWARE_ONLY && (!crate::config::SINGLE_CAT || crate::config::TUDOU_ONLY) {
             let tudou = tudou.expect("Tudou is registered in the native cat selector");
             assert_eq!(tudou.name, "土豆");
             assert!(tudou.builtin);
@@ -513,10 +520,10 @@ mod builtin_tests {
     }
 
     #[test]
-    fn hachiware_is_available_outside_single_cat_editions() {
+    fn hachiware_is_available_in_its_own_and_shared_editions() {
         let cats = builtin_cats();
         let hachiware = cats.iter().find(|cat| cat.id == "hachiware");
-        if crate::config::SINGLE_CAT {
+        if crate::config::SINGLE_CAT && !crate::config::HACHIWARE_ONLY {
             assert!(hachiware.is_none());
             return;
         }
