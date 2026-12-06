@@ -284,6 +284,26 @@ function makeSoftShadowTex(): THREE.CanvasTexture {
   return tex;
 }
 
+function makeFlatShadowTex(): THREE.CanvasTexture {
+  const key = 'shadow:flat-oval';
+  const hit = spriteTexCache.get(key);
+  if (hit) return hit.tex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  // Comic-style ground contact: one flat warm-grey ellipse with only a hair of
+  // edge feathering, like the printed shadow under the character.
+  g.fillStyle = 'rgba(74, 63, 56, 0.34)';
+  g.beginPath();
+  g.ellipse(128, 128, 118, 112, 0, 0, Math.PI * 2);
+  g.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  spriteTexCache.set(key, { tex, aspect: 1 });
+  return tex;
+}
+
 function makeBlushTexture(): THREE.CanvasTexture {
   const key = 'blush:soft';
   const hit = spriteTexCache.get(key);
@@ -1935,6 +1955,19 @@ export class KuroCatEngine3D {
       } else this.hachiware.setSkin(skin);
     }
     if (this.hachiware) this.hachiware.root.visible = sculptedHachiware;
+    const shadowMat = this.catShadow.material as THREE.MeshBasicMaterial;
+    if (sculptedHachiware) {
+      shadowMat.map = makeFlatShadowTex();
+      shadowMat.opacity = 1;
+      this.catShadow.scale.set(0.58, 0.38, 1);
+      this.catShadow.position.z = 0.10;
+    } else {
+      shadowMat.map = makeSoftShadowTex();
+      shadowMat.opacity = 0.78;
+      this.catShadow.scale.set(1, 1, 1);
+      this.catShadow.position.z = 0.02;
+    }
+    shadowMat.needsUpdate = true;
     const showGeneric = !this.longhairActive && !sculptedHachiware;
     this.defaultLimbs.visible = showGeneric;
     for (const foot of this.carriedFrontFeet) foot.visible = false;

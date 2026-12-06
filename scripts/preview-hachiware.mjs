@@ -1,13 +1,18 @@
 // Renders the Hachiware (小八) appearance in the duo build and saves PNG captures
 // from the desktop engine. Usage: node scripts/preview-hachiware.mjs [outDir] [appearance...]
+// --typing  captures the prone typing pose instead of the standing views
+// --compare <reference.png>  also captures a clean no-keyboard view and writes
+//   hachiware-compare.png with the reference and the render side by side
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 const outDir = process.argv[2] || 'hachiware-preview';
 const typing = process.argv.includes('--typing');
+const compareIndex = process.argv.indexOf('--compare');
+const compareRef = compareIndex >= 0 ? process.argv[compareIndex + 1] : null;
 mkdirSync(outDir, { recursive: true });
 const port = 1461;
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'duo', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
@@ -66,7 +71,7 @@ try {
     };
   });
   const canvas = page.locator('#pet-canvas-3d');
-  const requested = process.argv.slice(3).filter((arg) => arg !== '--typing');
+  const requested = process.argv.slice(3).filter((arg, i, all) => arg !== '--typing' && arg !== '--compare' && all[i - 1] !== '--compare');
   const appearances = requested.length ? requested : typing ? ['hachiware'] : ['hachiware', 'tudou'];
   for (const appearance of appearances) {
     await page.goto(`http://127.0.0.1:${port}/?appearance=${appearance}`);
@@ -93,6 +98,7 @@ try {
           for (let i = 0; i < 60; i++) engine.update(1 / 60);
           engine.renderer.render(engine.scene, engine.camera);
         };
+        window.__hachiwareEngine = engine;
       }, typing);
       const angles = typing ? [
         ['front', 0, 0], ['three-quarter', 18, 8], ['side', 44, 4],
@@ -102,6 +108,45 @@ try {
       for (const [view, azimuthDelta, elevationDelta] of angles) {
         await page.evaluate(([azimuth, elevation]) => window.renderOrbit(azimuth, elevation), [azimuthDelta, elevationDelta]);
         await page.screenshot({ path: join(outDir, `hachiware-${typing ? 'prone-' : ''}${view}.png`), omitBackground: true });
+      }
+      if (compareRef && !typing) {
+        await page.evaluate(() => {
+          const engine = window.__hachiwareEngine;
+          engine.resetOrbit();
+          engine.desk.deskGroup.visible = false;
+          window.renderOrbit(0, 0);
+        });
+        await page.screenshot({ path: join(outDir, 'hachiware-clean.png'), omitBackground: true });
+        const reference64 = readFileSync(compareRef).toString('base64');
+        const render64 = readFileSync(join(outDir, 'hachiware-clean.png')).toString('base64');
+        const composed = await page.evaluate(async ([ref64, ren64]) => {
+          const load = (data) => new Promise((resolve) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.src = `data:image/png;base64,${data}`;
+          });
+          const [ref, ren] = await Promise.all([load(ref64), load(ren64)]);
+          const size = 536;
+          const c = document.createElement('canvas');
+          c.width = size * 2 + 24;
+          c.height = size + 56;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#f4efe4';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(ref, 8, 48, size, size);
+          const fit = Math.min(size / ren.width, size / ren.height);
+          const w = ren.width * fit;
+          const h = ren.height * fit;
+          ctx.drawImage(ren, size + 16 + (size - w) / 2, 48 + (size - h) / 2, w, h);
+          ctx.fillStyle = '#412521';
+          ctx.font = 'bold 26px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('官方参考图', 8 + size / 2, 34);
+          ctx.fillText('小八 3D 实渲染', size + 16 + size / 2, 34);
+          return c.toDataURL('image/png').split(',')[1];
+        }, [reference64, render64]);
+        const { writeFileSync } = await import('node:fs');
+        writeFileSync(join(outDir, 'hachiware-compare.png'), Buffer.from(composed, 'base64'));
       }
     } else {
       await page.waitForTimeout(2500);

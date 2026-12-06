@@ -7,9 +7,9 @@ const HEAD_PIVOT = 1.26;
 // The animation silhouette flows from the low belly into the widest part of
 // the cheeks, then rounds into the crown between the two small ears.
 const coatProfile = [
-  [0.09, 0, 0], [0.11, 0.28, 0.20], [0.18, 0.40, 0.26],
-  [0.32, 0.55, 0.34], [0.53, 0.64, 0.40], [0.68, 0.68, 0.44],
-  [0.82, 0.79, 0.51], [0.99, 0.90, 0.59], [1.18, 0.94, 0.65],
+  [0.09, 0, 0], [0.11, 0.33, 0.23], [0.18, 0.47, 0.30],
+  [0.32, 0.59, 0.37], [0.53, 0.67, 0.43], [0.68, 0.73, 0.47],
+  [0.82, 0.83, 0.54], [0.99, 0.91, 0.60], [1.18, 0.94, 0.65],
   [1.39, 0.91, 0.67], [1.59, 0.80, 0.62], [1.76, 0.67, 0.53],
   [1.89, 0.51, 0.40], [1.96, 0.31, 0.25], [1.99, 0, 0],
 ] as const;
@@ -95,7 +95,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
           #ifdef TUCK
             outlineNormal = normalize(mix(normal, tuckedNormal, uTypingTuck));
           #endif
-          transformed += outlineNormal * 0.018;
+          transformed += outlineNormal * 0.030;
         #endif
         #include <skinning_vertex>
         #include <project_vertex>
@@ -145,36 +145,37 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             float fringe = 1.60 + peak + 0.055 * smoothstep(0.48, 0.83, x);
             float band = mix(1.45, fringe, front);
             color = mix(color, uBlue, fill(band - p.y));
-            color = mix(color, uInk, 0.94 * fill(abs(p.y - band) - 0.010));
+            color = mix(color, uInk, fill(abs(p.y - band) - 0.016));
 
             float face = smoothstep(0.28, 0.47, vRest.z);
             vec2 cheek = vec2(x - 0.535, p.y - 1.105);
             color = mix(color, uBlush, face * oval(cheek, vec2(0.174, 0.103)));
+            // The comic hatch marks stay parallel on both cheeks, so they use
+            // the signed x axis instead of the mirrored one.
+            vec2 cheekSigned = vec2(p.x - sign(p.x) * 0.535, p.y - 1.105);
             float marks = 0.0;
             for (int i = 0; i < 4; ++i) {
-              vec2 q = cheek - vec2((float(i) - 1.5) * 0.062, 0.0);
-              marks = max(marks, line(q, vec2(-0.012, -0.045), vec2(0.012, 0.044), 0.012));
+              vec2 q = cheekSigned - vec2((float(i) - 1.5) * 0.062, 0.0);
+              marks = max(marks, line(q, vec2(0.014, -0.045), vec2(-0.014, 0.044), 0.012));
             }
             color = mix(color, uInk, face * marks * 0.90);
 
             float eyeSide = sign(p.x);
-            vec2 eye = p - vec2(eyeSide * 0.279 + uFace.y * 0.018, 1.298 + uFace.z * 0.010);
-            vec2 eyeSize = vec2(0.116, 0.109 * max(0.18, uFace.x));
+            vec2 eye = p - vec2(eyeSide * 0.300 + uFace.y * 0.018, 1.276 + uFace.z * 0.010);
+            vec2 eyeSize = vec2(0.088, 0.106 * max(0.18, uFace.x));
             float open = oval(eye, eyeSize);
             float closed = lowerArc(eye, vec2(0.085, 0.030), 0.014);
             color = mix(color, uEye, face * mix(closed, open, smoothstep(0.12, 0.36, uFace.x)));
             vec2 shine = eye / eyeSize;
-            float glint = max(oval(shine - vec2(-0.12, 0.29), vec2(0.49, 0.33)),
-              oval(shine - vec2(0.03, -0.39), vec2(0.40, 0.12)));
+            float glint = oval(shine - vec2(-0.08, 0.42), vec2(0.58, 0.26));
             color = mix(color, vec3(1.0), face * open * glint * smoothstep(0.24, 0.72, uFace.x));
-            vec2 brow = vec2(x, p.y) - vec2(0.258, 1.501 - uFace.w * 0.025);
-            color = mix(color, uInk, face * oval(brow, vec2(0.023, 0.014)));
+            vec2 brow = vec2(x, p.y) - vec2(0.284, 1.478 - uFace.w * 0.025);
+            color = mix(color, uInk, face * oval(brow, vec2(0.013, 0.033)));
 
             vec2 lip = vec2(x, p.y);
-            float smile = lowerArc(lip - vec2(0.060, 1.104), vec2(0.056, 0.037), 0.012);
-            smile = max(smile, line(lip, vec2(0.0, 1.106), vec2(0.0, 1.143), 0.013));
-            smile = max(smile, lowerArc(p - vec2(0.0, 1.066), vec2(0.043, 0.035), 0.011));
-            smile = max(smile, lowerArc(p - vec2(0.0, 0.997), vec2(0.024, 0.012), 0.009));
+            float smile = lowerArc(lip - vec2(0.062, 1.104), vec2(0.060, 0.041), 0.013);
+            smile = max(smile, line(lip, vec2(0.0, 1.106), vec2(0.0, 1.145), 0.013));
+            smile = max(smile, lowerArc(p - vec2(0.0, 1.048), vec2(0.038, 0.028), 0.011));
             color = mix(color, uMouth, face * smile);
           #endif
         #endif
@@ -267,6 +268,7 @@ export class HachiwareModel3D {
     this.ears = [-1, 1].map((side) => {
       const ear = new THREE.Mesh(earGeometry, blueEar);
       ear.position.set(side * 0.475, 1.61 - HEAD_PIVOT, 0.08);
+      ear.scale.set(1.10, 1.14, 1.06);
       addOutline(ear);
       this.head.add(ear);
       return ear;
