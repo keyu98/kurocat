@@ -651,7 +651,8 @@ export class KuroCatEngine3D {
     const hachiware = this.hachiware?.root.visible ? this.hachiware : null;
     if (hachiware) {
       const hits = this.raycaster.intersectObjects([hachiware.coat, ...hachiware.ears], false);
-      return hits.some((hit) => hit.point.y >= 0.90 * this.catRoot.scale.y);
+      const headBase = this.headMount.getWorldPosition(this.tmpV1).y - .32;
+      return hits.some((hit) => hit.point.y >= headBase);
     }
     const targets = this.longhairActive && this.longhairModel ? this.longhairModel.hitMeshes : this.petMeshes;
     const hits = this.raycaster.intersectObjects(targets, false);
@@ -890,6 +891,7 @@ export class KuroCatEngine3D {
   private headRot = { pitch: -0.04, yaw: 0, roll: 0 };
   private readonly sHachiwareStepX = new Spring1D(0, 7, .91);
   private readonly sHachiwareStepZ = new Spring1D(0, 7, .91);
+  private readonly sHachiwareProne = new Spring1D(0, 5.4, .95);
   private nextHachiwarePaw: 'L' | 'R' = 'L';
 
   private paws: { L: PawTrack3D; R: PawTrack3D };
@@ -1901,6 +1903,7 @@ export class KuroCatEngine3D {
       this.clearDragDizzy();
       this.sHachiwareStepX.set(0);
       this.sHachiwareStepZ.set(0);
+      this.sHachiwareProne.set(0);
       if (previousSkin?.id === HACHIWARE.id) this.clearHachiwarePaws();
     }
     this.currentSkin = skin;
@@ -2072,6 +2075,7 @@ export class KuroCatEngine3D {
       if (this.hachiware?.root.visible) {
         this.clearHachiwarePaws();
         this.clearKeyPopups();
+        this.sHachiwareProne.set(0);
       }
       this.tailTap.down = false;
       this.isCross = false;
@@ -2176,7 +2180,7 @@ export class KuroCatEngine3D {
     }
 
     const hachiware = this.hachiware?.root.visible;
-    const mousingNow = this.isMousing();
+    const mousingNow = this.isMousing() && (!hachiware || this.leftMouseDown || this.rightMouseDown);
     const keyWorld = this.desk.keyTopWorld(k.spec.id, this.tmpV1);
     const offset = hachiware ? keyWorld.x - this.homePos.x : k.x - .05;
     const central = hachiware && !mousingNow && Math.abs(offset) < .16;
@@ -2479,6 +2483,9 @@ export class KuroCatEngine3D {
   }
 
   private updateKeyPopups(dt: number): void {
+    const prone = !this.cooperation && this.hachiware?.root.visible
+      ? smoothstep(.12, .64, this.sHachiwareProne.x) : 0;
+    const crown = prone > 0 ? this.headMount.getWorldPosition(this.tmpV1).y + .94 : 0;
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const p = this.popups[i];
       const age = this.elapsed - p.t0;
@@ -2491,7 +2498,11 @@ export class KuroCatEngine3D {
       }
       const pop = smoothstep(0, 0.12, age);
       const fade = p.upAt !== null ? 1 - smoothstep(0.18, 0.55, tailAge) : 1;
-      p.sprite.position.y += dt * 0.20;
+      if (prone > 0) {
+        const keyY = this.desk.keyTopWorld(p.keyId, this.tmpV2).y;
+        // The low typing pose puts the face behind the key bubbles.
+        p.sprite.position.y = mix(keyY + .14, crown, prone) + age * .20;
+      } else p.sprite.position.y += dt * .20;
       const s = 0.72 + 0.28 * pop;
       p.sprite.scale.set(p.baseW * s, p.baseH * s, 1);
       p.sprite.material.opacity = fade;
@@ -2553,7 +2564,7 @@ export class KuroCatEngine3D {
     return paw.down ? 0 : smoothstep(0, .19, this.elapsed - liftAt);
   }
 
-  private stepHachiwareToKeys(dt: number, pickup: number): void {
+  private stepHachiwareToKeys(dt: number, pickup: number, catCanType: boolean): number {
     const sideStep = (keyX: number) => {
       const offset = keyX - this.homePos.x;
       return Math.sign(offset) * clamp((Math.abs(offset) - .32) * .71, 0, .42);
@@ -2567,24 +2578,28 @@ export class KuroCatEngine3D {
     if (lead.keyId && reach > 0) {
       const key = this.desk.keyTopWorld(lead.keyId, this.tmpV1);
       x = sideStep(key.x) * reach;
-      z = clamp(key.z - .55, .14, .82) * reach;
+      z = clamp(key.z - 1.04, 0, .25) * reach;
     }
     if (other.keyId && assist > 0) {
       const key = this.desk.keyTopWorld(other.keyId, this.tmpV1);
       x = mix(x, sideStep(key.x), assist);
-      z = Math.max(z, clamp(key.z - .55, .14, .82) * assist);
+      z = Math.max(z, clamp(key.z - 1.04, 0, .25) * assist);
     }
-    if (reach + assist === 0 && !this.edgePeek && this.isMousing() && !this.privacyMode) {
+    const atKeyboard = catCanType && !this.privacyMode && !this.edgePeek && !this.tailPickerActive && !this.asleep &&
+      (reach + assist > 0 || this.elapsed - lead.t0 < .50);
+    const prone = clamp(this.sHachiwareProne.step(atKeyboard ? 1 - pickup : 0, dt), 0, 1);
+    if (!atKeyboard && reach + assist === 0 && !this.edgePeek && this.isMousing() && !this.privacyMode) {
       const mouse = this.desk.mouseTopWorld(this.tmpV1);
       x = clamp(mouse.x + .48, -.64, 0);
       z = clamp(mouse.z - .61, 0, .54);
     }
     const motion = 1 - pickup;
-    const effort = Math.max(reach, assist) * motion;
-    this.catRoot.position.x += this.sHachiwareStepX.step(x * motion, dt);
-    this.catRoot.position.z += this.sHachiwareStepZ.step(z * motion, dt);
-    this.catRoot.scale.y *= 1 - .14 * effort;
-    this.catRoot.rotateX(.22 * effort);
+    this.catRoot.position.x += this.sHachiwareStepX.step(x * motion, dt) + .08 * prone;
+    this.catRoot.position.y -= .43 * prone;
+    this.catRoot.position.z += this.sHachiwareStepZ.step(z * motion, dt) + .23 * prone;
+    this.catRoot.scale.y *= 1 - .055 * prone;
+    this.catRoot.rotateX(.105 * prone);
+    return prone;
   }
 
   private update(dt: number, handoffDt = dt): void {
@@ -2659,7 +2674,8 @@ export class KuroCatEngine3D {
     this.catRoot.rotation.set(pickup.pitch, 0, pickup.roll, 'YXZ');
     this.catRoot.scale.setScalar(SOLO_CAT_SCALE);
     placePickedUpCat(this.catRoot, this.catShadow, pickup);
-    if (hachiware) this.stepHachiwareToKeys(dt, pickup.amount);
+    const hachiwareProne = hachiware ? this.stepHachiwareToKeys(dt, pickup.amount, !swatPose) : 0;
+    hachiware?.setTypingPose(hachiwareProne);
     poseCarriedHindPaws(this.hindPaws, Boolean(longhair?.shorthair), pickup.relax);
 
     // 2) Emotional state machine
@@ -2856,8 +2872,8 @@ export class KuroCatEngine3D {
     const hachiwareTap = hachiware && striking && !this.privacyMode && !this.edgePeek
       ? Math.sin(Math.PI * smoothstep(0, striking.dur + .055, t - striking.t0)) : 0;
     if (striking && hachiwareTap > 0) {
-      targetPitch += .15 * hachiwareTap;
-      targetRoll -= striking.side * .075 * hachiwareTap;
+      targetPitch += .085 * hachiwareTap;
+      targetRoll -= striking.side * .06 * hachiwareTap;
     }
     if (hachiware && this.edgePeek && !this.privacyMode) {
       const peek = 1 - smoothstep(0, .58, t - this.edgePeekAt);
@@ -2961,7 +2977,7 @@ export class KuroCatEngine3D {
     hachiware?.poseFace(showOpenEye ? 1 - blinkClose : 0, gazeX, gazeY, cross, earState + .32 * hachiwareTap);
     if (hachiware) {
       const shuffle = clamp(Math.hypot(this.sHachiwareStepX.v, this.sHachiwareStepZ.v) * .20, 0, .55);
-      hachiware.poseFeet(t * 39, shuffle * (1 - pickup.amount), pickup.relax);
+      hachiware.poseFeet(t * 39, shuffle * (1 - Math.max(pickup.amount, hachiwareProne)), pickup.relax);
     }
     const genericFace = !longhair && !hachiware;
     for (const e of this.eyes) {
@@ -3115,7 +3131,7 @@ export class KuroCatEngine3D {
         paw.last.copy(paw.pos);
         return;
       }
-      const activeForMouse = isLeft && mousing && !swatFreesMousePaw;
+      const activeForMouse = isLeft && mousing && !swatFreesMousePaw && hachiwareProne < .28;
       const release = hachiware ? this.hachiwarePawReturn(paw) : 1;
       const activeForKey = hachiware ? release < 1
         : Boolean(paw.keyId && (paw.down || t - paw.t0 < 0.52)) && !this.asleep && !this.privacyMode;
@@ -3132,6 +3148,10 @@ export class KuroCatEngine3D {
         this.tmpPawLocal.set(paw.side * 0.24, 0.16 - this.sleepAmt * 0.06, 0.54);
       }
       const tuckHome = this.attachLocal(this.tmpPawLocal, this.tmpV3);
+      if (hachiwareProne > 0) {
+        const rest = this.desk.typingPawRestWorld(paw.side * .37 - .16 + this.sHachiwareStepX.x * .76, this.tmpV2);
+        tuckHome.lerp(rest, hachiwareProne);
+      }
 
       if (activeForMouse && !(hachiware && activeForKey)) {
         const mt = this.desk.mouseTopWorld(this.tmpV1);
@@ -3146,7 +3166,8 @@ export class KuroCatEngine3D {
           const u = clamp((t - paw.t0) / paw.dur, 0, 1);
           kt.y += .013;
           paw.pos.lerpVectors(paw.from, kt, smoothstep(.06, 1, u)).lerp(tuckHome, release);
-          paw.pos.y += Math.sin(Math.PI * u) * .10 + Math.sin(Math.PI * release) * .12;
+          paw.pos.y += Math.sin(Math.PI * u) * mix(.10, .063, hachiwareProne) +
+            Math.sin(Math.PI * release) * mix(.12, .072, hachiwareProne);
           paw.spring.x.copy(paw.pos);
           paw.spring.v.set(0, 0, 0);
         } else if (paw.down) {
@@ -3173,8 +3194,12 @@ export class KuroCatEngine3D {
     for (const arm of this.arms) {
       const pawTrack = arm.s < 0 ? this.paws.L : this.paws.R;
       const tuck = pawTrack.tuckWeight;
-      const shoulderLocal = hachiware ? this.tmpV1.set(arm.s * mix(.38, .50, tuck),
-        mix(.52, .67, tuck), mix(.32, .15, tuck)) : longhair
+      const acrossChest = hachiwareProne * (1 - smoothstep(-.12, .16,
+        arm.s * (pawTrack.pos.x - this.catRoot.position.x)));
+      const shoulderLocal = hachiware ? this.tmpV1.set(
+        arm.s * (mix(mix(.38, .50, tuck), .43, hachiwareProne) - .14 * acrossChest),
+        mix(mix(.52, .67, tuck), .76, hachiwareProne),
+        mix(mix(.32, .15, tuck), .48, hachiwareProne)) : longhair
         ? this.tmpV1.set(arm.s * mix(0.37, 0.22, tuck), mix(0.78, 0.74, tuck), mix(0.29, 0.48, tuck))
         : arm.shoulderLocal;
       if (longhair?.shorthair) {
@@ -3202,8 +3227,9 @@ export class KuroCatEngine3D {
       );
       arm.c2.copy(arm.shoulder).lerp(arm.hand, 0.72).addScaledVector(this.tmpArmOff, 1 - pickup.relax);
       if (hachiware) {
-        arm.c1.lerp(this.tmpV2.copy(arm.shoulder).lerp(arm.hand, 0.36), tuck);
-        arm.c2.lerp(this.tmpV2.copy(arm.shoulder).lerp(arm.hand, 0.72), tuck);
+        const straighten = Math.max(tuck, hachiwareProne);
+        arm.c1.lerp(this.tmpV2.copy(arm.shoulder).lerp(arm.hand, 0.36), straighten);
+        arm.c2.lerp(this.tmpV2.copy(arm.shoulder).lerp(arm.hand, 0.72), straighten);
       }
 
       const traceArm = (u: number, out: THREE.Vector3) => {

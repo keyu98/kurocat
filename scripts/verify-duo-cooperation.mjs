@@ -530,15 +530,21 @@ try {
       const point = model.head.localToWorld(g.tmpV1.clone().set(side * 0.535, -0.155, 0.51));
       return hasColor(point, (r, green, b) => r - green > 32 && r - b > 22);
     });
+    const flatWhite = [-.13, .13].every((x) => {
+      const point = model.head.localToWorld(g.tmpV1.clone().set(x, .17, .65));
+      return hasColor(point, (r, green, b) =>
+        Math.abs(r - 250) <= 1 && Math.abs(green - 248) <= 1 && Math.abs(b - 247) <= 1);
+    });
     return {
       independentCoat: model.root.visible && model.coat.isSkinnedMesh && !g.bodyMesh.visible &&
         !g.defaultLimbs.visible && g.hindPaws.every((paw) => !paw.visible),
       wideHead: halfWidth(1.0, 1.5) > 1.4 * halfWidth(0.15, 0.52),
       tailTip: hasColor(tailTip, (r, _green, b) => b - r > 30),
       cheeks,
+      flatWhite,
     };
   });
-  assert.deepEqual(hachiwareDetails, { independentCoat: true, wideHead: true, tailTip: true, cheeks: [true, true] });
+  assert.deepEqual(hachiwareDetails, { independentCoat: true, wideHead: true, tailTip: true, cheeks: [true, true], flatWhite: true });
   if (process.argv.includes('--capture')) {
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-front.png'), omitBackground: true });
   }
@@ -565,14 +571,19 @@ try {
     advance(.23);
     const lead = [g.paws.L, g.paws.R].find((paw) => paw.keyId === id && paw.down);
     const arm = g.arms[lead.side === -1 ? 0 : 1];
+    const model = g.hachiware;
+    const rest = g.desk.typingPawRestWorld(quick.side * .37 - .16 + g.sHachiwareStepX.x * .76, g.tmpV1.clone());
     return { key: vk, touched, beforeContact, pressedAtContact, released, alternate: lead !== quick, reach: arm.shoulder.distanceTo(arm.hand),
       contact: lead.pos.distanceTo(g.desk.keyTopWorld(id)), advance: g.catRoot.position.z - g.homePos.z,
       faceInFrame: g.desktopHeads()[0].every((v) => v > .025 && v < .975),
+      lowered: g.catRoot.position.y < -.34 && model.palette.uTypingTuck.value > .86,
+      lowerBodyHidden: !model.tail.mesh.visible && model.feet.every((foot) => !foot.visible),
+      restError: quick.pos.distanceTo(rest),
       references: headReferences.map((ref) => ref.fraction ?? ref.headFractions[0]) };
   });
   assert.ok(typing.touched < .04 && typing.contact < .04 && typing.alternate && !typing.beforeContact &&
-    typing.pressedAtContact && typing.released && typing.faceInFrame &&
-    typing.reach < .82 && typing.advance > .18, JSON.stringify(typing));
+    typing.pressedAtContact && typing.released && typing.faceInFrame && typing.lowered &&
+    typing.lowerBodyHidden && typing.restError < .12 && typing.reach < .65 && typing.advance > .18, JSON.stringify(typing));
   assert.ok(typing.references.length === 2 && typing.references.every((fraction) => fraction > .28));
   if (capture) {
     await page.evaluate(() => { g.addOrbitDelta(18, 8); advance(.48); });
@@ -583,7 +594,8 @@ try {
     g.resetOrbit();
     advance(.60);
   }, typing.key);
-  assert.ok(await page.evaluate(() => Math.abs(g.catRoot.position.z - g.homePos.z) < .03));
+  assert.ok(await page.evaluate(() => Math.abs(g.catRoot.position.z - g.homePos.z) < .03 &&
+    g.hachiware.tail.mesh.visible && g.hachiware.feet.every((foot) => foot.visible)));
   await page.evaluate(() => {
     updateTestSettings({ tailKeyMode: 'custom', tailKeyIds: ['enter'] });
     press(0x41);
@@ -594,7 +606,8 @@ try {
     [g.paws.L, g.paws.R].some((paw) => paw.keyId === 'a' && paw.down) &&
     g.tailTap.keyId === 'enter' && g.tailTap.reach > 0.85), true);
   await page.evaluate(() => { release(0x41); release(0x0d); sendNative('kuro-privacy', true); advance(0.5); });
-  assert.ok(await page.evaluate(() => g.hachiware.palette.uFace.value.x === 0 && g.popups.length === 0),
+  assert.ok(await page.evaluate(() => g.hachiware.palette.uFace.value.x === 0 && g.popups.length === 0 &&
+    g.hachiware.palette.uTypingTuck.value === 0),
     'Privacy mode closes Hachiware’s eyes and clears key bubbles');
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-privacy.png'), omitBackground: true });
   await page.evaluate(() => { sendNative('kuro-privacy', false); advance(0.25); });
@@ -776,10 +789,13 @@ try {
     finally { KuroCatEngine3D.prototype.resize = resize; }
     emitObs('input', { kind: 'keyDown', vk: 0x47, repeat: false });
   });
-  await page.waitForFunction(() => obsEngine.hachiware.root.visible &&
+  await page.waitForFunction(() => obsEngine.hachiware.root.visible && !obsEngine.hachiware.tail.mesh.visible &&
     [obsEngine.paws.L, obsEngine.paws.R].some((paw) => paw.keyId === 'g' && paw.down &&
       paw.pos.distanceTo(obsEngine.desk.keyTopWorld('g')) < .04));
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-obs.png'), omitBackground: true });
+  await page.evaluate(() => emitObs('privacy', true));
+  await page.waitForFunction(() => obsEngine.privacyClose > .96 && obsEngine.hachiware.palette.uFace.value.x === 0 &&
+    obsEngine.hachiware.palette.uTypingTuck.value === 0 && !obsEngine.desk.getKeyById('g').down && obsEngine.popups.length === 0);
   assert.deepEqual(errors, []);
   console.log('Hachiware and pair appearances, typing, co-op, pickup, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed');
 } finally {

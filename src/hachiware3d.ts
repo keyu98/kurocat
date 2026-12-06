@@ -64,38 +64,47 @@ function loft(profile: readonly (readonly [number, number, number])[], heightSeg
   return geometry;
 }
 
-type Part = 'COAT' | 'EAR' | 'LIMB' | 'TAIL' | 'OUTLINE';
+type Part = 'COAT' | 'COAT_OUTLINE' | 'EAR' | 'LIMB' | 'TAIL' | 'OUTLINE';
 
 function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+  const outline = part === 'OUTLINE' || part === 'COAT_OUTLINE';
+  const coat = part === 'COAT' || part === 'COAT_OUTLINE';
   return new THREE.ShaderMaterial({
-    defines: { [part]: 1 },
+    defines: { [part]: 1, ...(outline ? { OUTLINE: 1 } : {}), ...(coat ? { TUCK: 1 } : {}) },
     uniforms: palette,
-    side: part === 'OUTLINE' ? THREE.BackSide : THREE.FrontSide,
+    side: outline ? THREE.BackSide : THREE.FrontSide,
     vertexShader: `
       #include <skinning_pars_vertex>
       attribute float along;
-      varying vec3 vRest, vNormal, vView;
+      #ifdef TUCK
+        attribute vec3 tuckedPosition, tuckedNormal;
+        uniform float uTypingTuck;
+      #endif
+      varying vec3 vRest;
       varying float vAlong;
       void main() {
         vRest = position;
         vAlong = along;
-        #include <beginnormal_vertex>
         #include <skinbase_vertex>
-        #include <skinnormal_vertex>
         #include <begin_vertex>
+        #ifdef TUCK
+          transformed = mix(position, tuckedPosition, uTypingTuck);
+        #endif
         #ifdef OUTLINE
-          transformed += normal * 0.023;
+          vec3 outlineNormal = normal;
+          #ifdef TUCK
+            outlineNormal = normalize(mix(normal, tuckedNormal, uTypingTuck));
+          #endif
+          transformed += outlineNormal * 0.018;
         #endif
         #include <skinning_vertex>
         #include <project_vertex>
-        vNormal = normalMatrix * objectNormal;
-        vView = -mvPosition.xyz;
       }
     `,
     fragmentShader: `
       uniform vec3 uWhite, uBlue, uTailTip, uInk, uEye, uMouth, uBlush;
       uniform vec4 uFace;
-      varying vec3 vRest, vNormal, vView;
+      varying vec3 vRest;
       varying float vAlong;
 
       float fill(float d) {
@@ -118,7 +127,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
       void main() {
         vec3 color = uWhite;
         #ifdef OUTLINE
-          color = uInk;
+          color = mix(uInk, uWhite, .022);
         #else
           #ifdef EAR
             color = uBlue;
@@ -168,11 +177,6 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             smile = max(smile, lowerArc(p - vec2(0.0, 0.997), vec2(0.024, 0.012), 0.009));
             color = mix(color, uMouth, face * smile);
           #endif
-          vec3 n = normalize(vNormal);
-          float lit = 0.5 + 0.5 * dot(n, vec3(-0.30, 0.68, 0.67));
-          // Keep the flat palette readable while showing the modeled depth.
-          color *= mix(0.82, 1.035, smoothstep(0.02, 0.96, lit));
-          color *= mix(0.91, 1.0, smoothstep(0.0, 0.48, dot(n, normalize(vView))));
         #endif
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
@@ -193,6 +197,8 @@ export class HachiwareModel3D {
   private readonly point = new THREE.Vector3();
   private readonly gestureArm = new THREE.QuadraticBezierCurve3();
   private readonly gestureTail = new THREE.CatmullRomCurve3(HACHIWARE_TAIL.rest.map((p) => p.clone()));
+  private readonly tailBase = new THREE.Vector3();
+  private typingTuck = 0;
   private readonly palette = {
     uWhite: { value: new THREE.Color() },
     uBlue: { value: new THREE.Color() },
@@ -202,6 +208,7 @@ export class HachiwareModel3D {
     uMouth: { value: new THREE.Color() },
     uBlush: { value: new THREE.Color() },
     uFace: { value: new THREE.Vector4(1, 0, 0, 0) },
+    uTypingTuck: { value: 0 },
   };
 
   constructor(skin: CatSkinConfig) {
@@ -210,11 +217,28 @@ export class HachiwareModel3D {
     const bones: number[] = [];
     const weights: number[] = [];
     const positions = coat.getAttribute('position');
+    const tuckedPositions = positions.clone();
+    const tucked = new THREE.BufferGeometry().setIndex(coat.index).setAttribute('position', tuckedPositions);
     for (let i = 0; i < positions.count; i++) {
-      const head = smoothstep(0.62, 0.94, positions.getY(i));
+      const y = positions.getY(i);
+      const head = smoothstep(0.62, 0.94, y);
       bones.push(0, 1, 0, 0);
       weights.push(1 - head, head, 0, 0);
+      // Keep a closed silhouette from the side, with the lower rings folded into the chest.
+      if (y < .83) {
+        const u = (y - .09) / .74;
+        const width = mix(.56, 1, smoothstep(.09, .83, y));
+        tuckedPositions.setXYZ(i, positions.getX(i) * width, .62 + .21 * (.1 * u + .9 * u ** 3), positions.getZ(i) * width);
+      }
     }
+    tucked.computeVertexNormals();
+    const tuckedNormals = tucked.getAttribute('normal');
+    for (let i = 0; i < 64; i++) {
+      tuckedNormals.setXYZ(i, 0, -1, 0);
+      tuckedNormals.setXYZ(positions.count - 1 - i, 0, 1, 0);
+    }
+    coat.setAttribute('tuckedPosition', tuckedPositions);
+    coat.setAttribute('tuckedNormal', tuckedNormals);
     coat.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(bones, 4));
     coat.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
 
@@ -226,7 +250,7 @@ export class HachiwareModel3D {
     this.coat.add(base);
     this.coat.frustumCulled = false;
     this.coat.bind(skeleton);
-    const coatOutline = new THREE.SkinnedMesh(coat, outline);
+    const coatOutline = new THREE.SkinnedMesh(coat, material('COAT_OUTLINE', this.palette));
     coatOutline.frustumCulled = false;
     coatOutline.bind(skeleton, this.coat.bindMatrix);
     this.root.add(this.coat, coatOutline);
@@ -282,7 +306,8 @@ export class HachiwareModel3D {
     rotation: { pitch: number; yaw: number; roll: number },
     sleep: number,
   ): void {
-    this.head.position.set(bend.x * 0.63, HEAD_PIVOT - sleep * 0.14 - bend.squash * 0.12, bend.z * 0.60);
+    this.head.position.set(bend.x * 0.63, HEAD_PIVOT - sleep * 0.14 - bend.squash * 0.12,
+      bend.z * 0.60 - .096 * this.palette.uTypingTuck.value);
     this.head.rotation.set(rotation.pitch, rotation.yaw, rotation.roll, 'YXZ');
   }
 
@@ -292,6 +317,16 @@ export class HachiwareModel3D {
       const side = index === 0 ? -1 : 1;
       ear.rotation.z = -side * (0.27 + cross * 0.25 - earState * 0.22);
     }
+  }
+
+  setTypingPose(amount: number): void {
+    this.palette.uTypingTuck.value = amount;
+    this.typingTuck = smoothstep(.04, .70, amount);
+    for (const foot of this.feet) {
+      foot.visible = this.typingTuck < 1;
+      foot.scale.setScalar(1 - this.typingTuck);
+    }
+    this.tail.mesh.visible = this.typingTuck < 1;
   }
 
   projectHead(camera: THREE.Camera): HeadBounds {
@@ -356,14 +391,17 @@ export class HachiwareModel3D {
   }
 
   updateTail(point: (u: number, out: THREE.Vector3) => void, worldSpace = true): void {
+    if (!this.tail.mesh.visible) return;
     if (worldSpace) {
       this.root.updateWorldMatrix(true, false);
       this.fromWorld.copy(this.root.matrixWorld).invert();
     }
+    if (this.typingTuck > 0) point(0, this.tailBase);
     this.tail.update((u, out) => {
       point(u, out);
+      out.lerp(this.tailBase, this.typingTuck);
       if (worldSpace) out.applyMatrix4(this.fromWorld);
-    }, (u) => mix(0.069, 0.061, u) * roundedEnd(u, 0.88));
+    }, (u) => mix(0.069, 0.061, u) * roundedEnd(u, 0.88) * (1 - this.typingTuck));
     this.tail.mesh.geometry.computeVertexNormals();
   }
 }

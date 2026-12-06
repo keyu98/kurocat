@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 
 const outDir = process.argv[2] || 'hachiware-preview';
+const typing = process.argv.includes('--typing');
 mkdirSync(outDir, { recursive: true });
 const port = 1461;
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'duo', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
@@ -65,12 +66,13 @@ try {
     };
   });
   const canvas = page.locator('#pet-canvas-3d');
-  const appearances = process.argv.slice(3).length ? process.argv.slice(3) : ['hachiware', 'tudou'];
+  const requested = process.argv.slice(3).filter((arg) => arg !== '--typing');
+  const appearances = requested.length ? requested : typing ? ['hachiware'] : ['hachiware', 'tudou'];
   for (const appearance of appearances) {
     await page.goto(`http://127.0.0.1:${port}/?appearance=${appearance}`);
     await canvas.waitFor({ state: 'visible' });
     if (appearance === 'hachiware') {
-      await page.evaluate(async () => {
+      await page.evaluate(async (typing) => {
         const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
         const resize = KuroCatEngine3D.prototype.resize;
         let engine;
@@ -82,31 +84,40 @@ try {
         clearTimeout(engine.idleTimer);
         engine.rafId = engine.idleTimer = null;
         engine.nextIdleAct = engine.nextBlink = Infinity;
+        if (typing) {
+          window.sendNative('kuro-input', { kind: 'keyDown', vk: 0x46 });
+          window.sendNative('kuro-input', { kind: 'keyDown', vk: 0x4b });
+        }
         window.renderOrbit = (azimuthDelta, elevationDelta) => {
           engine.addOrbitDelta(azimuthDelta, elevationDelta);
           for (let i = 0; i < 60; i++) engine.update(1 / 60);
           engine.renderer.render(engine.scene, engine.camera);
         };
-      });
-      for (const [view, azimuthDelta, elevationDelta] of [
+      }, typing);
+      const angles = typing ? [
+        ['front', 0, 0], ['three-quarter', 18, 8], ['side', 44, 4],
+      ] : [
         ['idle', 0, 0], ['three-quarter', 40, 4], ['profile', 50, 0], ['rear', 75, 0],
-      ]) {
+      ];
+      for (const [view, azimuthDelta, elevationDelta] of angles) {
         await page.evaluate(([azimuth, elevation]) => window.renderOrbit(azimuth, elevation), [azimuthDelta, elevationDelta]);
-        await page.screenshot({ path: join(outDir, `hachiware-${view}.png`), omitBackground: true });
+        await page.screenshot({ path: join(outDir, `hachiware-${typing ? 'prone-' : ''}${view}.png`), omitBackground: true });
       }
     } else {
       await page.waitForTimeout(2500);
       await page.screenshot({ path: join(outDir, `${appearance}-idle.png`), omitBackground: true });
     }
   }
-  // Capture the inline skin selector with the new entry highlighted.
-  await page.goto(`http://127.0.0.1:${port}/?appearance=hachiware`);
-  await canvas.waitFor({ state: 'visible' });
-  await page.waitForTimeout(1500);
-  await canvas.click({ button: 'right' });
-  await page.locator('[data-breed="hachiware"]').waitFor({ state: 'visible' });
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: join(outDir, 'hachiware-menu.png'), omitBackground: true });
+  if (!typing) {
+    // Capture the inline skin selector with the new entry highlighted.
+    await page.goto(`http://127.0.0.1:${port}/?appearance=hachiware`);
+    await canvas.waitFor({ state: 'visible' });
+    await page.waitForTimeout(1500);
+    await canvas.click({ button: 'right' });
+    await page.locator('[data-breed="hachiware"]').waitFor({ state: 'visible' });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(outDir, 'hachiware-menu.png'), omitBackground: true });
+  }
   assert.deepEqual(errors, []);
   console.log(`Saved captures to ${outDir}`);
 } finally {

@@ -544,6 +544,7 @@ export class KeyboardAndMouse3D {
   private boardH = 0.115;
   private capH = 0.056;
   private boardWidth = 2.4;
+  private boardDepth = .8;
 
   // Scratch objects (zero per-frame GC allocations)
   private readonly tmpPos = new THREE.Vector3();
@@ -814,6 +815,7 @@ export class KeyboardAndMouse3D {
     const W = layout.totalUnits * U + 0.14;
     const D = layout.totalRows * U + 0.14;
     this.boardWidth = W;
+    this.boardDepth = D;
     this.boardH = 0.112;
     this.capH = is108 ? 0.048 : 0.056;
 
@@ -1003,6 +1005,10 @@ export class KeyboardAndMouse3D {
     return out
       .set(k.x, this.boardH + 0.008 + this.capH - k.depth, k.z)
       .applyMatrix4(this.boardGroup.matrixWorld);
+  }
+
+  public typingPawRestWorld(x: number, out: THREE.Vector3): THREE.Vector3 {
+    return this.boardGroup.localToWorld(out.set(x, this.boardH + .008 + this.capH + .014, -this.boardDepth / 2 + .27));
   }
 
   public isRightEdgeTailKey(id: string): boolean {
