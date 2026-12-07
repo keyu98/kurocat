@@ -585,13 +585,16 @@ try {
       const dispatchMouse = (kind, args) => sendNative('kuro-input', { kind, ...args });
       advance(1.5);
       sendNative('kuro-cursor', { relX: .03, relY: .78, insideWindow: true, overCat: false });
-      dispatchMouse('mouseMove', { x: 0, y: 0, nx: .03, ny: .78 });
-      dispatchMouse('mouseDown', { button: 'left' });
       let margin = 1;
-      for (let frame = 0; frame < 24; frame++) {
-        g.update(1 / 60);
-        const [left, top, right, bottom] = g.desktopHeads()[0];
-        margin = Math.min(margin, left, top, 1 - right, 1 - bottom);
+      let tuck = 1;
+      for (const nx of [.03, .12, .06, .12, .06]) {
+        dispatchMouse('mouseMove', { x: 0, y: 0, nx, ny: .78 });
+        for (let frame = 0; frame < 24; frame++) {
+          g.update(1 / 60);
+          const [left, top, right, bottom] = g.desktopHeads()[0];
+          margin = Math.min(margin, left, top, 1 - right, 1 - bottom);
+        }
+        tuck = Math.min(tuck, g.hachiware.palette.uTypingTuck.value);
       }
       g.renderer.render(g.scene, g.camera);
       const gl = g.renderer.getContext();
@@ -599,17 +602,45 @@ try {
       gl.readPixels(0, 0, 1, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, leftEdge);
       const clipped = leftEdge.some((value, index) => index % 4 === 3 && value > 240);
       const touch = g.paws.L.pos.distanceTo(g.desk.mouseTopWorld());
-      dispatchMouse('mouseUp', { button: 'left' });
-      return { margin, clipped, touch };
+      const lowerBodyHidden = !g.hachiware.tail.mesh.visible && g.hachiware.feet.every((foot) => !foot.visible);
+      return { margin, clipped, touch, tuck, lowerBodyHidden };
     }, layout);
-    assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04, JSON.stringify({ layout, ...mouse }));
+    assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04 &&
+      mouse.tuck > .86 && mouse.lowerBodyHidden, JSON.stringify({ layout, ...mouse }));
     if (capture && layout === '65') {
       await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-mouse.png'), omitBackground: true });
+    }
+    assert.ok(await page.evaluate(() => {
+      advance(1.85);
+      return Math.abs(g.catRoot.position.y - g.homePos.y) < .02 &&
+        Math.abs(g.catRoot.position.z - g.homePos.z) < .03 &&
+        g.hachiware.tail.mesh.visible && g.hachiware.feet.every((foot) => foot.visible && foot.scale.x > .98);
+    }), `Hachiware stands with both feet and tail visible after mouse input stops (${layout} keys)`);
+    if (capture && layout === '65') {
+      await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-standing.png'), omitBackground: true });
     }
   }
   await page.setViewportSize({ width: 420, height: 440 });
   await page.evaluate(() => {
     updateTestSettings({ keyboardLayout: '65' });
+    sendNative('kuro-input', { kind: 'mouseMove', x: 0, y: 0, nx: .45, ny: .60 });
+    advance(.42);
+    window.holdDrag = true;
+  });
+  await canvas.hover({ position: { x: 218, y: 215 } });
+  await page.mouse.down();
+  await page.waitForFunction(() => typeof window.reportDrag === 'function');
+  assert.ok(await page.evaluate(() => {
+    reportDrag({ kind: 'move', dx: 42, dy: 4 });
+    sendNative('kuro-input', { kind: 'mouseMove', x: 0, y: 0, nx: .51, ny: .66 });
+    advance(.30);
+    return g.catRoot.position.y > .20 && g.hachiware.feet.every((foot) => foot.visible) &&
+      g.hachiware.palette.uTypingTuck.value < .08;
+  }), 'Dragging lifts Hachiware out of the desk pose even while the pointer moves');
+  await page.mouse.up();
+  await page.evaluate(() => finishDrag());
+  await page.locator('.pet-dragging').waitFor({ state: 'detached' });
+  await page.evaluate(() => {
     advance(1.7);
   });
   const typing = await page.evaluate(() => {
