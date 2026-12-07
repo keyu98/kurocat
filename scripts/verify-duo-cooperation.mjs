@@ -501,6 +501,7 @@ try {
   }
   await canvas.click({ button: 'right' });
   const hachiware = page.locator('[data-breed="hachiware"]');
+  await page.evaluate(() => updateTestSettings({ collarColor: 'red', headPatSwatChance: 1 }));
   await page.evaluate(() => { sendNative('kuro-edge-peek', 'right'); advance(0.2); });
   await page.locator('#pet-canvas-3d[data-edge-peek="right"]').waitFor();
   if (hachiwareOnly) {
@@ -510,6 +511,8 @@ try {
     await page.locator('#context-menu').waitFor({ state: 'hidden' });
   } else await hachiware.click();
   assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
+  assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
+  assert.match(await page.locator('#swat-chance-row').getAttribute('class'), /\bhidden\b/);
   await page.evaluate(() => { advance(.42); });
   assert.equal(await page.locator('#edge-peek-paws .hachiware-peek:not([hidden]) > span').count(), 2);
   await page.waitForFunction(() => peekBounds?.length === 1);
@@ -575,6 +578,40 @@ try {
   if (process.argv.includes('--capture')) {
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-turn.png'), omitBackground: true });
   }
+  for (const [layout, width] of [['65', 420], ['108', 540]]) {
+    await page.setViewportSize({ width, height: 440 });
+    const mouse = await page.evaluate((layout) => {
+      updateTestSettings({ keyboardLayout: layout });
+      const dispatchMouse = (kind, args) => sendNative('kuro-input', { kind, ...args });
+      advance(1.5);
+      sendNative('kuro-cursor', { relX: .03, relY: .78, insideWindow: true, overCat: false });
+      dispatchMouse('mouseMove', { x: 0, y: 0, nx: .03, ny: .78 });
+      dispatchMouse('mouseDown', { button: 'left' });
+      let margin = 1;
+      for (let frame = 0; frame < 24; frame++) {
+        g.update(1 / 60);
+        const [left, top, right, bottom] = g.desktopHeads()[0];
+        margin = Math.min(margin, left, top, 1 - right, 1 - bottom);
+      }
+      g.renderer.render(g.scene, g.camera);
+      const gl = g.renderer.getContext();
+      const leftEdge = new Uint8Array(4 * gl.drawingBufferHeight);
+      gl.readPixels(0, 0, 1, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, leftEdge);
+      const clipped = leftEdge.some((value, index) => index % 4 === 3 && value > 240);
+      const touch = g.paws.L.pos.distanceTo(g.desk.mouseTopWorld());
+      dispatchMouse('mouseUp', { button: 'left' });
+      return { margin, clipped, touch };
+    }, layout);
+    assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04, JSON.stringify({ layout, ...mouse }));
+    if (capture && layout === '65') {
+      await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-mouse.png'), omitBackground: true });
+    }
+  }
+  await page.setViewportSize({ width: 420, height: 440 });
+  await page.evaluate(() => {
+    updateTestSettings({ keyboardLayout: '65' });
+    advance(1.7);
+  });
   const typing = await page.evaluate(() => {
     sendNative('kuro-feather-wand-reference', null);
     sendNative('kuro-measure-fishing-cats', null);
@@ -610,6 +647,25 @@ try {
     typing.lowerBodyHidden && typing.restError < .12 && typing.reach < .65 && typing.advance > .18, JSON.stringify(typing));
   assert.ok(typing.references.length === 2 && typing.references.every((fraction) => fraction > .28));
   assert.equal(typing.expression, 'focused');
+  assert.deepEqual(await page.evaluate(() => {
+    const atlas = g.desk.topInstanced.material.uniforms.uAtlas.value.image;
+    const popup = g.popups.at(-1).sprite.material.map.image;
+    const pixel = (canvas, x, y) => Array.from(canvas.getContext('2d').getImageData(x, y, 1, 1).data);
+    // Sample the first tile away from its legend, and the inset of the visible bubble.
+    return {
+      keyInk: pixel(atlas, 12, 64),
+      keyFill: pixel(atlas, 30, 32),
+      flatFill: pixel(atlas, 30, 94),
+      bubbleInk: pixel(popup, 4, 55),
+      bubbleFill: pixel(popup, 14, 55),
+    };
+  }), {
+    keyInk: [65, 37, 33, 255],
+    keyFill: [250, 248, 247, 255],
+    flatFill: [250, 248, 247, 255],
+    bubbleInk: [65, 37, 33, 255],
+    bubbleFill: [228, 244, 251, 255],
+  });
   if (capture) {
     await page.evaluate(() => { g.addOrbitDelta(18, 8); advance(.48); });
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-typing.png'), omitBackground: true });
@@ -636,8 +692,25 @@ try {
     'Privacy mode closes Hachiware’s eyes and clears key bubbles');
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-privacy.png'), omitBackground: true });
   await page.evaluate(() => { sendNative('kuro-privacy', false); advance(0.25); });
-  await page.evaluate(() => { g.petHead(0, .8); advance(.24); });
-  assert.equal(await page.evaluate(() => hachiwareFace()), 'smile');
+  assert.deepEqual(await page.evaluate(async () => {
+    const { catAudio } = await import('/src/audio.ts');
+    const purr = catAudio.setPurrIntensity;
+    const purrCalls = [];
+    catAudio.setPurrIntensity = (intensity) => purrCalls.push(intensity);
+    try {
+      const head = g.hachiware.head.localToWorld(g.tmpV1.clone().set(0, .28, 0)).project(g.camera);
+      const center = (1 + head.x) / 2;
+      for (const offset of [-.03, .03, -.03, .03]) {
+        sendNative('kuro-cursor', { relX: center + offset, relY: (1 - head.y) / 2, insideWindow: true, overCat: true });
+        advance(.05);
+      }
+      advance(.12);
+      return { expression: hachiwareFace(), swat: g.headPatSwat.isActive(g.elapsed * 1000),
+        purr: Math.max(...purrCalls), collar: g.collarGroup.visible || g.tudouCollar?.mesh.visible === true };
+    } finally {
+      catAudio.setPurrIntensity = purr;
+    }
+  }), { expression: 'smile', swat: false, purr: 0, collar: false });
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-pet.png'), omitBackground: true });
   assert.deepEqual(await page.evaluate(() => {
     g.playDragDizzy();
@@ -660,7 +733,8 @@ try {
   if (!hachiwareOnly) {
     await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou' }); advance(0.15); });
     assert.equal(await page.evaluate(() =>
-      g.longhairActive && !g.hachiware.root.visible && g.hindPaws.every((paw) => paw.visible)), true);
+      g.longhairActive && !g.hachiware.root.visible && !g.desk.comicKeyboard &&
+      g.tudouCollar.mesh.visible && g.hindPaws.every((paw) => paw.visible)), true);
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou-facai' }); advance(0.15); });
@@ -690,8 +764,15 @@ try {
   if (hachiwareOnly) {
     assert.deepEqual(await page.locator('[data-breed]').evaluateAll((buttons) => buttons.map((button) => button.dataset.breed)), ['hachiware']);
   } else {
+    await page.locator('[data-breed="hachiware"]').click();
+    assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
+    assert.match(await page.locator('#swat-chance-row').getAttribute('class'), /\bhidden\b/);
     await page.locator('[data-breed="tudou-facai"]').click();
     assert.match(await page.locator('[data-breed="tudou-facai"]').getAttribute('class'), /\bactive\b/);
+  }
+  if (hachiwareOnly) {
+    assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
+    assert.match(await page.locator('#swat-chance-row').getAttribute('class'), /\bhidden\b/);
   }
   assert.equal(await page.locator('[data-action="preview-paw-handoff"]').count(), 0);
   await page.locator('[data-tab="system"]').click();
@@ -797,11 +878,17 @@ try {
   await page.setViewportSize({ width: 960, height: 540 });
   await page.goto(`http://127.0.0.1:${port}/fishing.html?appearance=hachiware`);
   await page.evaluate(async (capture) => {
+    const { FishingLoop } = await import('/src/fishing.ts');
     const { FishingScene3D } = await import('/src/fishingScene3d.ts');
     const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
+    const step = FishingLoop.prototype.step;
     const draw = FishingScene3D.prototype.draw;
     window.fishingSnapshot = capture ? 'cast' : null;
     window.fishingFaces = {};
+    // Keep the loop in the captured pose until the screenshot completes.
+    FishingLoop.prototype.step = function (dt) {
+      if (!window.fishingStill) return step.call(this, dt);
+    };
     FishingScene3D.prototype.draw = function (loop, dt) {
       window.fishingState = { scene: this, loop };
       if (!window.fishingStill && loop.phase === window.fishingSnapshot && loop.age > .56) {
@@ -810,7 +897,7 @@ try {
       const rendered = window.fishingStill ?? loop;
       draw.call(this, rendered, window.fishingStill ? 0 : dt);
       const model = this.actors.get('hachiware')?.model;
-      if (model) window.fishingFaces[rendered.phase] =
+      if (model && !(rendered.phase in window.fishingFaces)) window.fishingFaces[rendered.phase] =
         Object.keys(HACHIWARE_EXPRESSIONS).find((name) => HACHIWARE_EXPRESSIONS[name] === model.palette.uExpression.value);
     };
   }, capture);
@@ -851,7 +938,7 @@ try {
   }
 
   await page.setViewportSize({ width: 420, height: 440 });
-  await page.goto(`http://127.0.0.1:${port}/obs.html${hachiwareOnly ? '' : '?breed=hachiware'}`);
+  await page.goto(`http://127.0.0.1:${port}/obs.html?collar=red${hachiwareOnly ? '' : '&breed=hachiware'}`);
   await page.locator('#obs-canvas-3d').waitFor({ state: 'visible' });
   await page.evaluate(async () => {
     const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
@@ -867,6 +954,7 @@ try {
     obsEngine.hachiware.palette.uExpression.value === obsExpressions.focused &&
     [obsEngine.paws.L, obsEngine.paws.R].some((paw) => paw.keyId === 'g' && paw.down &&
       paw.pos.distanceTo(obsEngine.desk.keyTopWorld('g')) < .04));
+  assert.equal(await page.evaluate(() => obsEngine.desk.comicKeyboard && !obsEngine.collarGroup.visible), true);
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-obs.png'), omitBackground: true });
   await page.evaluate(() => emitObs('privacy', true));
   await page.waitForFunction(() => obsEngine.privacyClose > .96 && obsEngine.hachiware.palette.uFace.value.x === 0 &&

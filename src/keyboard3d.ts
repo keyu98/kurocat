@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HACHIWARE } from './catSkins';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -277,6 +278,7 @@ interface KeyAtlasData {
 
 const keyAtlasCache = new Map<string, KeyAtlasData>();
 const miscTextureCache = new Map<string, THREE.CanvasTexture>();
+const comicInk = HACHIWARE.outlineColor ?? '#412521';
 
 /**
  * Packs all unique keycap legends for a layout + orientation into ONE single crisp power-of-2
@@ -287,8 +289,9 @@ function getKeycapAtlas(
   layoutId: KeyboardLayoutId,
   keys: readonly KeySpec[],
   rotated180: boolean,
+  comic: boolean,
 ): KeyAtlasData {
-  const cacheKey = `${layoutId}|${rotated180 ? 1 : 0}`;
+  const cacheKey = `${layoutId}|${rotated180}|${comic}`;
   const cached = keyAtlasCache.get(cacheKey);
   if (cached) return cached;
 
@@ -334,16 +337,31 @@ function getKeycapAtlas(
     const ox = col * CELL;
     const oy = row * CELL;
 
-    g.fillStyle =
-      item.accent === 'orange' ? '#f59b2e' : item.accent === 'mod' ? '#e6e4db' : '#f9f8f3';
-    g.fillRect(ox, oy, CELL, CELL);
-
-    // Sculpted concave PBT keycap sheen
-    const grad = g.createLinearGradient(0, oy + PAD, 0, oy + CELL - PAD);
-    grad.addColorStop(0, 'rgba(255,255,255,0.28)');
-    grad.addColorStop(1, 'rgba(0,0,0,0.08)');
-    g.fillStyle = grad;
-    g.fillRect(ox, oy, CELL, CELL);
+    if (comic) {
+      g.fillStyle = comicInk;
+      g.fillRect(ox, oy, CELL, CELL);
+      g.fillStyle = item.accent === 'orange' ? '#ffc2ca' : item.accent === 'mod' ? '#c4e1f1' : '#faf8f7';
+      const left = ox + PAD + 6;
+      const right = ox + CELL - PAD - 6;
+      const top = oy + PAD + 6;
+      const bottom = oy + CELL - PAD - 6;
+      g.beginPath();
+      g.moveTo(left + 10, top);
+      g.arcTo(right, top, right, bottom, 10);
+      g.arcTo(right, bottom, left, bottom, 10);
+      g.arcTo(left, bottom, left, top, 10);
+      g.arcTo(left, top, right, top, 10);
+      g.closePath();
+      g.fill();
+    } else {
+      g.fillStyle = item.accent === 'orange' ? '#f59b2e' : item.accent === 'mod' ? '#e6e4db' : '#f9f8f3';
+      g.fillRect(ox, oy, CELL, CELL);
+      const grad = g.createLinearGradient(0, oy + PAD, 0, oy + CELL - PAD);
+      grad.addColorStop(0, 'rgba(255,255,255,0.28)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.08)');
+      g.fillStyle = grad;
+      g.fillRect(ox, oy, CELL, CELL);
+    }
 
     if (item.label) {
       g.save();
@@ -352,7 +370,7 @@ function getKeycapAtlas(
       const len = item.label.length;
       const fontSize = len >= 4 ? 29 : len === 3 ? 35 : len === 2 ? 42 : 52;
       g.font = `700 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
-      g.fillStyle = item.accent === 'orange' ? '#ffffff' : '#2b2d34';
+      g.fillStyle = comic ? comicInk : item.accent === 'orange' ? '#ffffff' : '#2b2d34';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillText(item.label, 0, 2);
@@ -373,7 +391,7 @@ function getKeycapAtlas(
   if (orangeOnly.length > 0) {
     // Place orange tiles on the bottom-most atlas row for a full-row mipmap buffer + 10px per-tile padding!
     const orangeRow = Math.floor(atlasH / CELL) - 1;
-    g.fillStyle = '#f59b2e';
+    g.fillStyle = comic ? comicInk : '#f59b2e';
     g.fillRect(0, orangeRow * CELL, atlasW, CELL);
     for (let i = 0; i < orangeOnly.length; i++) {
       paintTile(orangeOnly[i], i % cols, orangeRow);
@@ -527,6 +545,7 @@ export class KeyboardAndMouse3D {
   private readonly sideColorBase = new THREE.Color('#dad7cd');
   private readonly sideColorMod = new THREE.Color('#c4c0b4');
   private readonly sideColorOrange = new THREE.Color('#c4741a');
+  private readonly comicSideColor = new THREE.Color(comicInk);
   private readonly whiteColor = new THREE.Color('#ffffff');
 
   private keys = new Map<string, KeyEntry3D>();
@@ -539,6 +558,7 @@ export class KeyboardAndMouse3D {
 
   private layoutId: KeyboardLayoutId = '65';
   private orientation: KeyboardOrientation = 'cat';
+  private comicKeyboard = false;
   private hitColor = new THREE.Color('#d4f044');
   private rightBtnColor = new THREE.Color('#ff7b3b');
   private boardH = 0.115;
@@ -780,14 +800,19 @@ export class KeyboardAndMouse3D {
     this.mouseBodyMat.needsUpdate = true;
   }
 
-  public rebuildBoard(layoutId: KeyboardLayoutId, orientation: KeyboardOrientation): void {
+  public setComicKeyboard(comic: boolean): void {
+    this.rebuildBoard(this.layoutId, this.orientation, comic);
+  }
+
+  public rebuildBoard(layoutId: KeyboardLayoutId, orientation: KeyboardOrientation, comic = this.comicKeyboard): void {
     // Skip redundant rebuild if nothing changed and meshes already exist
-    if (this.sideInstanced && this.layoutId === layoutId && this.orientation === orientation) {
+    if (this.sideInstanced && this.layoutId === layoutId && this.orientation === orientation && this.comicKeyboard === comic) {
       return;
     }
 
     this.layoutId = layoutId;
     this.orientation = orientation;
+    this.comicKeyboard = comic;
     this.keys.clear();
     this.activeKeys.clear();
 
@@ -822,32 +847,34 @@ export class KeyboardAndMouse3D {
     this.boardGroup.position.set(0.24, 0.015, 1.08);
     this.mouseHome.set(is108 ? -1.46 : -1.16, 0.015, 0.96);
 
-    // Soft grounded desk shadow under keyboard
-    const kbShadowGeo = new THREE.PlaneGeometry(W * 1.18, D * 1.38);
-    const kbShadow = new THREE.Mesh(kbShadowGeo, this.kbShadowMat);
-    kbShadow.rotation.x = -Math.PI / 2;
-    kbShadow.position.set(0, 0.002, 0.025);
-    this.boardDisposables.push(kbShadowGeo);
+    if (!comic) {
+      const kbShadowGeo = new THREE.PlaneGeometry(W * 1.18, D * 1.38);
+      const kbShadow = new THREE.Mesh(kbShadowGeo, this.kbShadowMat);
+      kbShadow.rotation.x = -Math.PI / 2;
+      kbShadow.position.set(0, 0.002, 0.025);
+      this.boardDisposables.push(kbShadowGeo);
+      this.boardGroup.add(kbShadow);
+    }
 
-    // Merge baseChassis + topBezel + plate into 1 single vertex-colored draw call!
-    const baseGeo = makeRoundedSlabGeo(W, D, this.boardH, 0.068, 0);
-    const bezelGeo = makeRoundedSlabGeo(W - 0.014, D - 0.014, 0.014, 0.060, this.boardH - 0.008);
-    const plateGeo = makeRoundedSlabGeo(W - 0.062, D - 0.062, 0.008, 0.044, this.boardH + 0.004);
-    const chassisGeo = mergeStaticGeometries([
-      { geo: baseGeo, color: '#202229' },
-      { geo: bezelGeo, color: '#2c2f38' },
-      { geo: plateGeo, color: '#181a20' },
-    ]);
-    baseGeo.dispose();
-    bezelGeo.dispose();
-    plateGeo.dispose();
+    const slabs = comic ? [
+      { geo: makeRoundedSlabGeo(W, D, .026, .068, 0), color: comicInk },
+      { geo: makeRoundedSlabGeo(W - .024, D - .024, this.boardH - .032, .056, .025), color: '#7ba6c4' },
+      { geo: makeRoundedSlabGeo(W, D, .024, .068, this.boardH - .018), color: comicInk },
+      { geo: makeRoundedSlabGeo(W - .065, D - .065, .008, .045, this.boardH + .004), color: '#aed0e4' },
+    ] : [
+      { geo: makeRoundedSlabGeo(W, D, this.boardH, .068, 0), color: '#202229' },
+      { geo: makeRoundedSlabGeo(W - .014, D - .014, .014, .060, this.boardH - .008), color: '#2c2f38' },
+      { geo: makeRoundedSlabGeo(W - .062, D - .062, .008, .044, this.boardH + .004), color: '#181a20' },
+    ];
+    const chassisGeo = mergeStaticGeometries(slabs);
+    for (const { geo } of slabs) geo.dispose();
     const chassisMesh = new THREE.Mesh(chassisGeo, this.chassisMat);
     this.boardDisposables.push(chassisGeo);
-    this.boardGroup.add(kbShadow, chassisMesh);
+    this.boardGroup.add(chassisMesh);
 
     // Single Texture Atlas + 2 InstancedMeshes for ALL 67 or 108 keycaps (2 draw calls total!)
     const keyCount = layout.keys.length;
-    const atlas = getKeycapAtlas(layoutId, layout.keys, isCatFacing);
+    const atlas = getKeycapAtlas(layoutId, layout.keys, isCatFacing, comic);
 
     const sideInst = new THREE.InstancedMesh(this.capSideGeo, this.capSideMat, keyCount);
     sideInst.frustumCulled = false;
@@ -864,7 +891,7 @@ export class KeyboardAndMouse3D {
     const topMat = createInstancedKeyTopMaterial(atlas.tex);
     const topInst = new THREE.InstancedMesh(topGeo, topMat, keyCount);
     topInst.frustumCulled = false;
-    this.boardDisposables.push(topGeo, topMat);
+    this.boardDisposables.push(topGeo, topMat, topInst, sideInst);
 
     const baseY = this.boardH + 0.008;
     for (let i = 0; i < keyCount; i++) {
@@ -893,7 +920,7 @@ export class KeyboardAndMouse3D {
         spec.accent === 'orange' ? 'orange' : spec.accent === 'mod' ? 'mod' : 'base';
       sideInst.setColorAt(
         i,
-        accent === 'orange'
+        comic ? this.comicSideColor : accent === 'orange'
           ? this.sideColorOrange
           : accent === 'mod'
             ? this.sideColorMod

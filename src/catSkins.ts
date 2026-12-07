@@ -203,7 +203,7 @@ export function pawHandoffPartner(catId: string | undefined): string | undefined
 
 export function supportsHeadPatSwat(catId: string | undefined): boolean {
   // Tudou always nuzzles when petted, regardless of the saved swat chance.
-  return catId !== TUDOU.id && catId !== 'dafeiyu';
+  return catId !== TUDOU.id && catId !== HACHIWARE.id && catId !== 'dafeiyu';
 }
 
 export function usesLonghairRig(catId: string | undefined): boolean {

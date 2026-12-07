@@ -482,8 +482,7 @@ function syncMenuUI(): void {
   });
   const collarRowEl = document.getElementById('collar-row');
   if (collarRowEl) {
-    syncCollarMenu(collarRowEl, activeCat?.id ?? settings.catBreed, settings.collarColor);
-    collarRowEl.classList.toggle('hidden', renderMode === '2d' || settings.catBreed === 'dafeiyu');
+    syncCollarMenu(collarRowEl, activeCat?.id ?? settings.catBreed, settings.collarColor, renderMode !== '2d');
   }
 
   document.querySelectorAll<HTMLButtonElement>('[data-swatchance]').forEach((btn) => {
