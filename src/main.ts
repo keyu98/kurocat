@@ -10,7 +10,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
-import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, DUO_EDITION, PET_EDITION_NAME, SINGLE_CAT_SKIN, duoCooperationSkins, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesSculptedModel, type CatSkinConfig } from './catSkins';
+import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, INTERACTION_MODES, HACHIWARE, PET_EDITION_NAME, SINGLE_CAT_SKIN, duoCooperationSkins, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -225,7 +225,9 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
       ctx.restore();
 
       const skin = skins?.[index];
-      group.style.setProperty('--peek-paw-width', `${frame.pawWidth}px`);
+      const hachiware = skin?.id === HACHIWARE.id;
+      group.classList.toggle('hachiware-peek', hachiware);
+      group.style.setProperty('--peek-paw-width', `${frame.pawWidth * (hachiware ? .82 : 1)}px`);
       group.style.setProperty('--peek-paw-fill', skin?.pawColor ?? '#f3f0e9');
       group.style.setProperty('--peek-paw-shadow', skin?.pawOutlineColor ?? '#b6a3a3');
       for (const [side, paw] of frame.paws.entries()) {
@@ -314,6 +316,10 @@ function syncEngine3DState(): void {
   const collar = resolveCollarColor(activeCat?.id, settings.collarColor);
   const duoSkins = settings.catBreed === DUO_CAT_ID && !isWin7Ulw ? duoCooperationSkins(catList) : null;
   const animateAppearance = active3d && !privacyActive && !tailPickerOpen && !peekEdge;
+  if (peekEdge && activeCat && !duoSkins && activeCat.id !== HACHIWARE.id && !usesLonghairRig(activeCat.id)) {
+    applyEdgePeek(null);
+    void invoke('clear_edge_peek').catch(console.error);
+  }
 
   engine3d.setHeadPatSwatChance(settings.headPatSwatChance);
   engine3d.showKeyBubbles = settings.showKeyBubbles;
@@ -959,7 +965,7 @@ async function bootstrap(): Promise<void> {
     const pickerLabel = document.querySelector('.cat-picker-label');
     if (pickerLabel) pickerLabel.textContent = '角色外观';
   }
-  if (SINGLE_CAT_SKIN) document.querySelectorAll('[data-update-menu]').forEach((element) => element.remove());
+  if (!APP_UPDATES) document.querySelectorAll('[data-update-menu]').forEach((element) => element.remove());
   if (!requires3D(settings.catBreed)) engine.start();
   else canvas.classList.add('hidden');
 
@@ -1200,7 +1206,7 @@ async function bootstrap(): Promise<void> {
   let lastPetHover = false;
   let petDragInProgress = false;
   let dragChannel: Channel<PetDragFeedback> | undefined;
-  if (DUO_EDITION) {
+  if (INTERACTION_MODES) {
     await listen<ScreenEdge | null>('kuro-edge-peek', (event) => applyEdgePeek(event.payload));
     await listen('kuro-feather-wand-reference', () => {
       const fraction = active3d ? engine3d?.featherWandHeadFraction() : null;
@@ -1258,8 +1264,9 @@ async function bootstrap(): Promise<void> {
       }
       if (settings.clickThroughLocked && !altOverride && !e.altKey) return;
       const catId = settings.catBreed;
-      const dragEngine = active3d && (catId === DUO_CAT_ID || usesSculptedModel(catId)) && !tailPickerOpen && !privacyActive ? engine3d : null;
-      const canPeek = DUO_EDITION && dragEngine !== null && !isWin7Ulw;
+      const supportsPeek = catId === DUO_CAT_ID || catId === HACHIWARE.id || usesLonghairRig(catId);
+      const dragEngine = active3d && supportsPeek && !tailPickerOpen && !privacyActive ? engine3d : null;
+      const canPeek = INTERACTION_MODES && dragEngine !== null && !isWin7Ulw;
       const normalGrab = peekEdge ? peekGrabPoint(e.clientX, e.clientY) : undefined;
       let onDrag: Channel<PetDragFeedback> | undefined;
       if (dragEngine) {
@@ -1388,10 +1395,10 @@ async function bootstrap(): Promise<void> {
 
     switch (target.dataset.action) {
       case 'feather-wand':
-        if (target instanceof HTMLButtonElement && DUO_EDITION && !isWin7Ulw) void toggleFeatherWand(target);
+        if (target instanceof HTMLButtonElement && INTERACTION_MODES && !isWin7Ulw) void toggleFeatherWand(target);
         break;
       case 'fishing':
-        if (DUO_EDITION && !isWin7Ulw) void invoke('toggle_fishing').catch(console.error);
+        if (INTERACTION_MODES && !isWin7Ulw) void invoke('toggle_fishing').catch(console.error);
         break;
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
@@ -1443,7 +1450,7 @@ async function bootstrap(): Promise<void> {
   // transparency (zero white box, zero jagged edges) on both Aero and Win7 Basic desktops.
   try {
     const useWin7Ulw = await invoke<boolean>('is_win7_ulw_mode');
-    if (DUO_EDITION && !useWin7Ulw) {
+    if (INTERACTION_MODES && !useWin7Ulw) {
       document.querySelector('[data-action="feather-wand"]')?.classList.remove('hidden');
       document.querySelector('[data-action="fishing"]')?.classList.remove('hidden');
     }

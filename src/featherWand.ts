@@ -1,4 +1,4 @@
-export type WandCatId = 'tudou' | 'orange-white-longhair';
+export type WandCatId = 'tudou' | 'orange-white-longhair' | 'hachiware';
 
 interface Point {
   x: number;
@@ -67,7 +67,7 @@ export class FeatherWand {
     this.spawn = spawn;
     this.size = clamp(scale, .12, Math.min(2.8, this.height / 173));
     const ids: WandCatId[] = appearance === 'tudou-facai' ? ['tudou', 'orange-white-longhair']
-      : [appearance === 'orange-white-longhair' ? appearance : 'tudou'];
+      : [appearance === 'orange-white-longhair' || appearance === 'hachiware' ? appearance : 'tudou'];
     const previous = this.cats.slice();
     this.cats.length = 0;
     for (const id of ids) {
@@ -138,7 +138,12 @@ export class FeatherWand {
   private stepCat(cat: WandCat, dt: number, active: boolean): void {
     const { feather, size } = this;
     const facai = cat.id === 'orange-white-longhair';
+    const hachiware = cat.id === 'hachiware';
     const pair = this.cats.length === 2;
+    const pawOffsetX = (hachiware ? 53 : facai ? 63 : 70) * size;
+    const pawOffsetY = (hachiware ? 63 : facai ? 72 : 73) * size;
+    const windupReach = hachiware ? .24 : facai ? .08 : .50;
+    const crouch = hachiware ? .57 : facai ? 1 : .18;
     const dx = feather.x - cat.x;
     const level = Math.abs(cat.y - feather.y);
     const featherX = feather.x - Math.sin(feather.angle) * 13;
@@ -159,12 +164,12 @@ export class FeatherWand {
     cat.turn = lerp(cat.turn, cat.facing, 1 - Math.exp(-dt * 18));
 
     if (cat.action === 'windup') {
-      const duration = facai ? 0.36 : 0.31;
+      const duration = hachiware ? .25 : facai ? .36 : .31;
       const anticipation = ease(clamp(cat.age / duration, 0, 1));
-      cat.crouch = (facai ? 1 : 0.18) * anticipation;
-      cat.reach = (facai ? 0.08 : 0.5) * anticipation;
-      cat.pawX = cat.x + (facai ? 63 : 70) * size * cat.facing;
-      cat.pawY = cat.y - (facai ? 72 : 73) * size;
+      cat.crouch = crouch * anticipation;
+      cat.reach = windupReach * anticipation;
+      cat.pawX = cat.x + pawOffsetX * cat.facing;
+      cat.pawY = cat.y - pawOffsetY;
       if (!active || Math.abs(dx) > (facai ? 200 : 145) * size) {
         this.recover(cat);
       } else if (cat.age >= duration) {
@@ -174,18 +179,20 @@ export class FeatherWand {
       return;
     }
     if (cat.action === 'strike') {
-      const duration = facai ? 0.30 : 0.19;
+      const duration = hachiware ? .27 : facai ? .30 : .19;
       const t = clamp(cat.age / duration, 0, 1);
-      cat.crouch = (facai ? 1 : 0.18) * (1 - ease(clamp(t / 0.28, 0, 1)));
-      cat.reach = lerp(facai ? 0.08 : 0.50, 1, ease(clamp(t / 0.24, 0, 1))) *
+      cat.crouch = crouch * (1 - ease(clamp(t / 0.28, 0, 1)));
+      cat.reach = lerp(windupReach, 1, ease(clamp(t / 0.24, 0, 1))) *
         (1 - 0.52 * ease(clamp((t - 0.68) / 0.32, 0, 1)));
-      cat.lift = facai ? 31 * size * Math.sin(Math.PI * Math.sqrt(t)) : 2 * size;
-      cat.tilt = facai ? size * (0.09 - 0.20 * t) * cat.facing : cat.tilt;
-      const travel = facai ? (pair ? 81 : 67) : 8;
+      cat.lift = hachiware ? 18 * size * Math.sin(Math.PI * t) :
+        facai ? 31 * size * Math.sin(Math.PI * Math.sqrt(t)) : 2 * size;
+      cat.tilt = hachiware ? (.06 - .19 * t) * cat.facing :
+        facai ? size * (0.09 - 0.20 * t) * cat.facing : cat.tilt;
+      const travel = hachiware ? 25 : facai ? (pair ? 81 : 67) : 8;
       const velocity = 6 * t * (1 - t) * travel * size / duration;
       cat.x = clamp(cat.x + velocity * cat.facing * dt, 80 * size, this.width - 80 * size);
-      const pawX = cat.x + (facai ? 63 : 70) * size * cat.facing;
-      const pawY = cat.y - (facai ? 72 : 73) * size - cat.lift;
+      const pawX = cat.x + pawOffsetX * cat.facing;
+      const pawY = cat.y - pawOffsetY - cat.lift;
       const aim = cat.cooldown === 0
         ? Math.min(1, 19 * size / Math.max(1, Math.hypot(pawX - featherX, pawY - featherY))) : 0;
       cat.pawX = lerp(pawX, featherX, aim);
@@ -202,13 +209,14 @@ export class FeatherWand {
       if (t === 1) this.recover(cat);
       return;
     }
-    if (cat.action === 'recover' && cat.age < (facai ? 0.24 : 0.16)) {
+    if (cat.action === 'recover' && cat.age < (hachiware ? .26 : facai ? .24 : .16)) {
+      if (hachiware) cat.crouch = .43 * Math.sin(Math.PI * cat.age / .26);
       if (facai) cat.crouch = Math.max(cat.crouch, 0.45 * Math.sin(Math.PI * cat.age / 0.24));
       return;
     }
 
-    const reach = (facai ? (pair ? 127 : 101) : 68) * size;
-    const restY = (facai ? (pair ? 94 : 115) : (pair ? 116 : 91)) * size;
+    const reach = (hachiware ? 66 : facai ? (pair ? 127 : 101) : 68) * size;
+    const restY = (hachiware ? 98 : facai ? (pair ? 94 : 115) : (pair ? 116 : 91)) * size;
     const goalX = clamp(feather.x - cat.facing * reach, 86 * size, this.width - 86 * size);
     const goalY = clamp(feather.y + restY, 139 * size, this.height - 16 * size);
     const partnerPlaying = this.cats.some((other) =>
@@ -227,7 +235,7 @@ export class FeatherWand {
 
     // Two lanes and different stopping distances keep both cats visible.
     const desktopPace = clamp(Math.sqrt(this.width / 960), .75, 1.75);
-    const speed = (facai ? 336 : 290) * Math.sqrt(size) * desktopPace;
+    const speed = (hachiware ? 316 : facai ? 336 : 290) * Math.sqrt(size) * desktopPace;
     const distance = Math.hypot(goalX - cat.x, goalY - cat.y);
     const pace = active ? Math.min(speed, Math.max(0, (distance - 10 * size) * 5.7)) : 0;
     const drag = 1 - Math.exp(-dt * (active ? 7.5 : 10));
@@ -237,9 +245,9 @@ export class FeatherWand {
     cat.y += cat.vy * dt;
     if (catSpeed > 32 * size) {
       cat.action = 'run';
-      cat.stride += dt * (7.5 + catSpeed / 90);
+      cat.stride += dt * ((hachiware ? 9.4 : 7.5) + catSpeed / 90);
       const rebound = 0.5 - 0.5 * Math.cos(cat.stride * 2 * Math.PI);
-      cat.lift = size * cat.gait * (0.7 + 4.2 * rebound);
+      cat.lift = size * cat.gait * (0.7 + (hachiware ? 6.5 : 4.2) * rebound);
       cat.tilt += 0.028 * cat.gait * Math.sin(cat.stride * Math.PI);
     } else {
       cat.action = 'watch';

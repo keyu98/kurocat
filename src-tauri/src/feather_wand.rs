@@ -59,7 +59,7 @@ pub(crate) fn supported() -> bool {
     if crate::win_needs_win7_ulw() {
         return false;
     }
-    crate::config::DUO_EDITION
+    crate::config::INTERACTION_MODES
 }
 
 pub(crate) fn is_visible(app: &AppHandle) -> bool {

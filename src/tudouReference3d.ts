@@ -7,7 +7,7 @@ import projection from './assets/tudou/reference-projection.json';
 let reference: { texture: THREE.Texture; ready: Promise<void> } | undefined;
 
 export function attachTudouReference(material: THREE.ShaderMaterial): void {
-  if (import.meta.env.MODE === 'facai') return;
+  if (import.meta.env.MODE === 'facai' || import.meta.env.MODE === 'hachiware') return;
   if (!reference) {
     let texture!: THREE.Texture;
     const ready = new Promise<void>((resolve, reject) => {
@@ -32,7 +32,7 @@ export function attachTudouReference(material: THREE.ShaderMaterial): void {
 // Align the original muzzle paint to the actual nose on the shortened face.
 // The outer coat and the already accepted eyes keep their existing projection.
 export function alignTudouMuzzle(material: THREE.ShaderMaterial, restNose: THREE.Vector3): void {
-  if (import.meta.env.MODE === 'facai') return;
+  if (import.meta.env.MODE === 'facai' || import.meta.env.MODE === 'hachiware') return;
   for (const [view, target] of [['front', [425, 358]], ['quarter', [1080, 346]]] as const) {
     const calibration = projection[view];
     const clip = new THREE.Vector4(restNose.x, restNose.y, restNose.z, 1)

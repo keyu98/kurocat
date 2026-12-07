@@ -46,7 +46,7 @@ impl Drop for ClientGuard {
 }
 
 pub fn obs_url(port: u16) -> String {
-    let p = if port == 0 { 27421 } else { port };
+    let p = if port == 0 { crate::config::default_obs_port() } else { port };
     format!("http://127.0.0.1:{}/obs", p)
 }
 
@@ -122,7 +122,7 @@ fn stop_locked(slot: &mut Option<ObsServerControl>) {
 
 /// Starts, stops, or restarts the local OBS Browser Source server to match `enabled` & `port`.
 pub fn sync_obs_server(app: &AppHandle, enabled: bool, port: u16) {
-    let actual_port = if port == 0 { 27421 } else { port };
+    let actual_port = if port == 0 { crate::config::default_obs_port() } else { port };
     let mut slot = control_slot().lock().unwrap();
 
     if !enabled {
@@ -217,10 +217,11 @@ fn load_asset(app: &AppHandle, rel_path: &str) -> Option<(Vec<u8>, String)> {
     if let Some(asset) = app.asset_resolver().get(rel_path.to_string()) {
         return Some((asset.bytes, asset.mime_type));
     }
-    // Development fallback when running `cargo run` / `tauri dev` against built `../dist`
+    // Development fallback when running without embedded assets.
+    let dist_folder = if crate::config::HACHIWARE_ONLY { "dist-hachiware" } else { "dist" };
     let dev_dist = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
-        .join("dist")
+        .join(dist_folder)
         .join(rel_path);
     if let Ok(bytes) = std::fs::read(&dev_dist) {
         return Some((bytes, guess_mime(rel_path).to_string()));

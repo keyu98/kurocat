@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ORANGE_WHITE_LONGHAIR, TUDOU } from './catSkins';
+import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU } from './catSkins';
+import { hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
 import type { FeatherWand, WandCat, WandCatId } from './featherWand';
 import { WandToy3D } from './featherWandToy3d';
 import { TaperTube3D, clamp, mix, smoothstep } from './keyboard3d';
@@ -11,7 +12,14 @@ import {
 
 const catUnits = 62;
 
-class WandActor3D {
+interface WandActor {
+  addTo(scene: THREE.Scene): void;
+  visible: boolean;
+  headHeight(camera: THREE.Camera, viewportHeight: number): number;
+  pose(cat: WandCat, game: FeatherWand, layer: number, trackToy?: boolean): void;
+}
+
+class WandActor3D implements WandActor {
   readonly root = new THREE.Group();
   private readonly head = new THREE.Group();
   private readonly model: LonghairModel3D;
@@ -177,6 +185,66 @@ class WandActor3D {
   }
 }
 
+class HachiwareWandActor implements WandActor {
+  private readonly model = new HachiwareModel3D(HACHIWARE);
+  private readonly wrist = new THREE.Vector3();
+  private readonly target = new THREE.Vector3();
+
+  addTo(scene: THREE.Scene): void {
+    this.model.shadow.rotation.x = 0;
+    scene.add(this.model.shadow, this.model.root);
+  }
+
+  set visible(value: boolean) {
+    this.model.root.visible = this.model.shadow.visible = value;
+  }
+
+  headHeight(camera: THREE.Camera, viewportHeight: number): number {
+    const [, top, , bottom] = this.model.projectHead(camera);
+    return (bottom - top) * viewportHeight;
+  }
+
+  pose(cat: WandCat, game: FeatherWand, layer: number, trackToy = game.hasToy): void {
+    const { root, shadow } = this.model;
+    const { gait, crouch, lift, reach, facing } = cat;
+    const phase = cat.stride * Math.PI * 2;
+    const hop = cat.action === 'strike' ? lift / (18 * game.size) : 0;
+    const scale = game.size * catUnits;
+    const gaze = trackToy ? clamp((game.feather.x - cat.x) / (100 * game.size), -1, 1) : 0;
+    const gazeY = trackToy ? clamp((cat.y - game.feather.y - 66 * game.size) / (85 * game.size), -.85, .85) : 0;
+    root.position.set(cat.x, game.height - cat.y + lift + scale * .04, layer);
+    root.scale.set(scale * (1 + .07 * crouch), scale * (1 - .11 * crouch + .04 * hop), scale);
+    root.rotation.set(.06 * crouch - .10 * hop, .57 * cat.turn, cat.tilt - .10 * gaze * gait, 'YXZ');
+    this.model.poseHead(
+      { x: .07 * gaze * gait, z: .12 * crouch + .10 * hop, squash: .28 * crouch },
+      { pitch: -.18 * gazeY - .17 * hop, yaw: .24 * gaze, roll: -.11 * gaze + .045 * gait * Math.sin(phase) }, 0);
+    const blink = game.time % 3.6;
+    const open = blink < .14 ? 1 - Math.sin(blink / .14 * Math.PI) : 1;
+    const expression = reach > .62 ? 'smile' : hop > .12 ? 'surprise' : trackToy ? 'focused' : 'neutral';
+    this.model.poseFace(expression, open, gaze * .45, gazeY, 0, .65 * crouch + .45 * hop);
+    this.model.poseFeet(phase, gait, hop);
+    for (const i of [0, 1]) {
+      const side = i === 0 ? -1 : 1;
+      hachiwarePawRest(side, this.wrist);
+      this.wrist.x -= side * .15 * crouch;
+      this.wrist.y += .09 * crouch;
+      this.wrist.z += .16 * crouch + .15 * gait * Math.sin(phase + i * Math.PI);
+      if (side === facing && reach > .001) {
+        // In the hop the leading paw follows the same projected point that hits the toy.
+        root.localToWorld(this.target.copy(this.wrist));
+        this.target.set(cat.pawX, game.height - cat.pawY, this.target.z + 20 * game.size);
+        root.worldToLocal(this.target);
+        this.wrist.lerp(this.target, reach);
+      }
+      this.model.reachArm(i, this.wrist, .05 + .09 * hop);
+    }
+    this.model.wagTail(game.time, .24 + gait * .65 + hop * .45, crouch);
+    shadow.position.set(cat.x, game.height - cat.y + 2, layer - 35);
+    shadow.scale.set(scale, scale * .22, 1);
+    shadow.material.opacity = .45 - .20 * hop;
+  }
+}
+
 function makeShadow(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
@@ -197,7 +265,7 @@ export class FeatherWandScene3D {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(0, 960, 540, 0, .1, 1800);
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly actors = new Map<WandCatId, WandActor3D>();
+  private readonly actors = new Map<WandCatId, WandActor>();
   private readonly ear = createCatEarGeometry();
   private readonly foot = makePlushPawGeo();
   private readonly shadow = makeShadow();
@@ -247,10 +315,11 @@ export class FeatherWandScene3D {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private actorFor(id: WandCatId): WandActor3D {
+  private actorFor(id: WandCatId): WandActor {
     let actor = this.actors.get(id);
     if (!actor) {
-      actor = new WandActor3D(id, this.shadow, this.ear, this.foot);
+      actor = id === HACHIWARE.id ? new HachiwareWandActor()
+        : new WandActor3D(id, this.shadow, this.ear, this.foot);
       actor.addTo(this.scene);
       this.actors.set(id, actor);
     }

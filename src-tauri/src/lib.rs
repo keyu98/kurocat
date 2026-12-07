@@ -353,7 +353,7 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
         patch.mcp_port = 27420;
     }
     if patch.obs_port == 0 {
-        patch.obs_port = 27421;
+        patch.obs_port = config::default_obs_port();
     }
     if !patch.obs_enabled {
         patch.obs_hide_pet = false;
@@ -746,7 +746,7 @@ fn set_dragging(state: State<'_, AppState>, dragging: bool) {
 }
 
 fn set_edge_peek(app: &AppHandle, edge: Option<ScreenEdge>) {
-    if !config::DUO_EDITION {
+    if !config::INTERACTION_MODES {
         return;
     }
     let state = app.state::<AppState>();
@@ -897,7 +897,7 @@ async fn start_pet_drag(
         state.dragging.store(true, Ordering::Relaxed);
         let dragging_flag = state.dragging.clone();
 
-        let can_peek = config::DUO_EDITION && !is_win7 && edge_peek.unwrap_or(false);
+        let can_peek = config::INTERACTION_MODES && !is_win7 && edge_peek.unwrap_or(false);
         let drag_app = app.clone();
         let moved = tauri::async_runtime::spawn_blocking(move || {
             let mut last_x = start_wx;
@@ -1008,7 +1008,7 @@ async fn start_pet_drag(
             return false;
         }
 
-        let can_peek = config::DUO_EDITION && edge_peek.unwrap_or(false);
+        let can_peek = config::INTERACTION_MODES && edge_peek.unwrap_or(false);
         let moved = tauri::async_runtime::spawn_blocking(move || {
             let mut moved = false;
             while left_mouse_pressed() {
@@ -2081,7 +2081,7 @@ fn start_hit_test_loop(
             let pet_ry = (ry - pet_y0) / pet_h_frac;
             let inside_pet = pet_rx >= 0.0 && pet_rx <= 1.0 && pet_ry >= 0.0 && pet_ry <= 1.0;
 
-            let (peek_edge, peek_hit) = if config::DUO_EDITION {
+            let (peek_edge, peek_hit) = if config::INTERACTION_MODES {
                 let peek = edge_peek.lock().unwrap();
                 (peek.edge, peek.edge.map(|_| peek.contains(rx, ry)))
             } else {

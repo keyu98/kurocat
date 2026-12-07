@@ -1,0 +1,135 @@
+name: Build KuroCat Hachiware
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*-hachiware'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hachiware-release-${{ github.ref }}
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            script: tauri:build:hachiware
+            artifact: KuroCatHachiware-Windows-x64
+          - os: macos-15-intel
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            script: tauri:build:hachiware:macos
+            artifact: KuroCatHachiware-macOS-universal
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - name: Validate the version and prepare artifact names
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          cargo_version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' src-tauri/Cargo.toml)"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$version" = "$cargo_version"
+          if [[ "$GITHUB_REF_TYPE" = tag ]]; then
+            test "$GITHUB_REF_NAME" = "v${version}-hachiware"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm run "${{ matrix.script }}"
+      - name: Stage the Windows portable EXE
+        if: runner.os == 'Windows'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          cp src-tauri/target/x86_64-pc-windows-msvc/release/KuroCatHachiware.exe "artifacts/KuroCatHachiware-Windows-x64-v${VERSION}.exe"
+          sha256sum artifacts/*.exe
+      - name: Sign and package the Universal macOS app
+        if: runner.os == 'macOS'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          MACOS_SIGNING_CERT_P12_BASE64: ${{ secrets.MACOS_SIGNING_CERT_P12_BASE64 }}
+          MACOS_SIGNING_CERT_PASSWORD: ${{ secrets.MACOS_SIGNING_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          app_name="$(node -p 'require("./src-tauri/tauri.hachiware.json").productName')"
+          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/${app_name}.app"
+          plist="$app/Contents/Info.plist"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = 'com.kurocat.hachiware'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$VERSION"
+          lipo "$app/Contents/MacOS/$executable" -verify_arch arm64 x86_64
+          scripts/macos-codesign.sh sign "$app"
+          requirement="$(scripts/macos-codesign.sh requirement "$app")"
+          staging="$(mktemp -d)"
+          ditto "$app" "$staging/${app_name}.app"
+          mkdir -p artifacts
+          artifact="artifacts/KuroCatHachiware-macOS-universal-v${VERSION}"
+          tar -czf "$artifact.app.tar.gz" -C "$staging" "${app_name}.app"
+          ln -s /Applications "$staging/Applications"
+          hdiutil create -volname "$app_name" -srcfolder "$staging" -format UDZO "$artifact.dmg"
+          scripts/macos-codesign.sh verify-artifact "$artifact.app.tar.gz" "$requirement"
+          scripts/macos-codesign.sh verify-artifact "$artifact.dmg" "$requirement"
+          shasum -a 256 "$artifact.app.tar.gz" "$artifact.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: artifacts/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'keyu98/kurocat'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: KuroCatHachiware-*
+          path: artifacts
+          merge-multiple: true
+      - name: Publish a separate release after verifying both packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME%-hachiware}"
+          windows="artifacts/KuroCatHachiware-Windows-x64-${version}.exe"
+          app="artifacts/KuroCatHachiware-macOS-universal-${version}.app.tar.gz"
+          dmg="artifacts/KuroCatHachiware-macOS-universal-${version}.dmg"
+          if ! gh release view "$GITHUB_REF_NAME" --json isDraft >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --latest=false --title "KuroCat 小八版 ${version}" --generate-notes
+          fi
+          if [[ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft')" == 'true' ]]; then
+            gh release upload "$GITHUB_REF_NAME" "$windows" "$app" "$dmg" --clobber
+            gh release edit "$GITHUB_REF_NAME" --draft=false --latest=false
+          fi
+          assets="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
+          for file in "$windows" "$app" "$dmg"; do
+            grep -Fx "${file##*/}" <<< "$assets"
+          done

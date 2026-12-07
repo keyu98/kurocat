@@ -1,0 +1,35 @@
+{
+  "productName": "KuroCat 小八版",
+  "mainBinaryName": "KuroCatHachiware",
+  "identifier": "com.kurocat.hachiware",
+  "version": "../package.json",
+  "build": {
+    "beforeDevCommand": "npm run dev -- --mode hachiware",
+    "beforeBuildCommand": "npm run build:hachiware",
+    "frontendDist": "../dist-hachiware"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "KuroCat 小八版",
+        "width": 420,
+        "height": 440,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false,
+        "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required"
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": ["icons/hachiware.png", "icons/hachiware.ico", "icons/hachiware.icns"],
+    "shortDescription": "KuroCat 小八版桌面宠物"
+  }
+}

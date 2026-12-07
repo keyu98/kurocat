@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { FeatherWand } from './featherWand';
 import { FeatherWandScene3D } from './featherWand3d';
+import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU } from './catSkins';
 
 interface Appearance { catBreed: string; scale: number; keyboardLayout?: string }
 interface Session extends Appearance { spawnX: number; spawnY: number; headHeight?: number | null }
@@ -37,10 +38,12 @@ function setAppearance(settings: Appearance, spawn?: { x: number; y: number }): 
     initial.keyboardLayout === settings.keyboardLayout ? initial.headHeight * settings.scale / initial.scale : null;
   const isFullKeyboard = settings.keyboardLayout === '108';
   const windowHeight = isFullKeyboard ? 456 : 440;
-  const headFraction = settings.catBreed === 'tudou' ? .32 : settings.catBreed === 'orange-white-longhair' ? .24 : .25;
+  const headFraction = settings.catBreed === HACHIWARE.id ? .38 :
+    settings.catBreed === TUDOU.id ? .32 : settings.catBreed === ORANGE_WHITE_LONGHAIR.id ? .24 : .25;
   const targetHeight = measured ?? Math.max(100, windowHeight * settings.scale) * headFraction * (isFullKeyboard ? .84 : 1);
   if (height > 0) game.setAppearance(settings.catBreed, game.size * targetHeight / height);
-  const name = game.cats.length === 2 ? '土豆和发财' : game.cats[0].id === 'tudou' ? '土豆' : '发财';
+  const name = game.cats.length === 2 ? '土豆和发财'
+    : [TUDOU, ORANGE_WHITE_LONGHAIR, HACHIWARE].find((cat) => cat.id === game.cats[0].id)?.name ?? TUDOU.name;
   names.textContent = `${name} · Esc 退出`;
 }
 

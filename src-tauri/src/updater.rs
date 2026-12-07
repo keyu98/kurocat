@@ -9,14 +9,51 @@ use tauri::{AppHandle, Emitter};
 const QIANYI_API_LATEST: &str = "https://qianyi.one/kurocat/releases/latest.json";
 const REPO_API_LATEST: &str = "https://api.github.com/repos/qianyiai/kurocat/releases/latest";
 const REPO_RELEASES_PAGE: &str = "https://github.com/qianyiai/kurocat/releases/latest";
-const DUO_RELEASES_API: &str = "https://api.github.com/repos/keyu98/kurocat/releases?per_page=30";
+const PET_RELEASES_API: &str = "https://api.github.com/repos/keyu98/kurocat/releases?per_page=30";
 const DUO_UPDATE_MANIFEST: &str =
     "https://github.com/keyu98/kurocat/releases/latest/download/TudouFacai-update.json";
-const DUO_RELEASE_TAG_URL: &str = "https://github.com/keyu98/kurocat/releases/tag/";
-const DUO_DOWNLOAD_URL: &str = "https://github.com/keyu98/kurocat/releases/download/";
+const PET_RELEASE_TAG_URL: &str = "https://github.com/keyu98/kurocat/releases/tag/";
+const PET_DOWNLOAD_URL: &str = "https://github.com/keyu98/kurocat/releases/download/";
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const ENABLED: bool = !crate::config::SINGLE_CAT;
+pub const ENABLED: bool = !crate::config::SINGLE_CAT || crate::config::HACHIWARE_ONLY;
+
+struct ReleaseChannel {
+    tag_suffix: &'static str,
+    asset_prefix: &'static str,
+    product_name: &'static str,
+    #[cfg(target_os = "macos")]
+    bundle_id: &'static str,
+    manifest_url: Option<&'static str>,
+}
+
+const DUO_CHANNEL: ReleaseChannel = ReleaseChannel {
+    tag_suffix: "-duo",
+    asset_prefix: "TudouFacai",
+    product_name: "土豆和发财",
+    #[cfg(target_os = "macos")]
+    bundle_id: "com.kurocat.duo",
+    manifest_url: Some(DUO_UPDATE_MANIFEST),
+};
+
+const HACHIWARE_CHANNEL: ReleaseChannel = ReleaseChannel {
+    tag_suffix: "-hachiware",
+    asset_prefix: "KuroCatHachiware",
+    product_name: "KuroCat 小八版",
+    #[cfg(target_os = "macos")]
+    bundle_id: "com.kurocat.hachiware",
+    manifest_url: None,
+};
+
+fn release_channel() -> Option<&'static ReleaseChannel> {
+    if crate::config::HACHIWARE_ONLY {
+        Some(&HACHIWARE_CHANNEL)
+    } else if crate::config::DUO_EDITION {
+        Some(&DUO_CHANNEL)
+    } else {
+        None
+    }
+}
 
 static LATEST_UPDATE_CACHE: OnceLock<Mutex<Option<UpdateInfo>>> = OnceLock::new();
 // Held during checks and installation. A successful replacement keeps updates locked until exit.
@@ -105,7 +142,7 @@ fn extract_sha256(digest: &Option<String>) -> Option<String> {
 }
 
 fn detect_install_kind() -> &'static str {
-    if crate::config::DUO_EDITION && cfg!(windows) {
+    if release_channel().is_some() && cfg!(windows) {
         return "windows-portable";
     }
     #[cfg(all(windows, feature = "win7"))]
@@ -231,13 +268,14 @@ fn summarize_notes(body: Option<&str>) -> String {
         .collect()
 }
 
-fn duo_version(tag: &str) -> Option<(&str, (u64, u64, u64))> {
-    let version = tag.strip_prefix('v')?.strip_suffix("-duo")?;
+fn edition_version<'a>(tag: &'a str, tag_suffix: &str) -> Option<(&'a str, (u64, u64, u64))> {
+    let version = tag.strip_prefix('v')?.strip_suffix(tag_suffix)?;
     let (major, minor, patch) = parse_semver(version);
     (version == format!("{major}.{minor}.{patch}")).then_some((version, (major, minor, patch)))
 }
 
-fn duo_update_info(
+fn edition_update_info(
+    channel: &ReleaseChannel,
     releases: &[GhRelease],
     current: &str,
     install_kind: &str,
@@ -246,21 +284,22 @@ fn duo_update_info(
         .iter()
         .filter(|release| !release.draft && !release.prerelease)
         .filter_map(|release| {
-            let (version, order) = duo_version(&release.tag_name)?;
+            let (version, order) = edition_version(&release.tag_name, channel.tag_suffix)?;
             Some((release, version, order))
         })
         .max_by_key(|(_, _, order)| *order)
-        .ok_or_else(|| "未找到土豆和发财的正式发布版本".to_string())?;
+        .ok_or_else(|| format!("未找到{}的正式发布版本", channel.product_name))?;
 
+    let prefix = channel.asset_prefix;
     let asset_name = match install_kind {
         "windows-portable" if cfg!(target_arch = "x86_64") => {
-            Some(format!("TudouFacai-Windows-x64-v{version}.exe"))
+            Some(format!("{prefix}-Windows-x64-v{version}.exe"))
         }
-        "macos-app" => Some(format!("TudouFacai-macOS-universal-v{version}.app.tar.gz")),
+        "macos-app" => Some(format!("{prefix}-macOS-universal-v{version}.app.tar.gz")),
         _ => None,
     };
     let verified_asset = asset_name.and_then(|name| {
-        let url = format!("{DUO_DOWNLOAD_URL}{}/{name}", release.tag_name);
+        let url = format!("{PET_DOWNLOAD_URL}{}/{name}", release.tag_name);
         let asset = release
             .assets
             .iter()
@@ -271,7 +310,7 @@ fn duo_update_info(
         current_version: current.to_string(),
         latest_version: version.to_string(),
         has_update: is_newer_version(version, current),
-        release_url: format!("{DUO_RELEASE_TAG_URL}{}", release.tag_name),
+        release_url: format!("{PET_RELEASE_TAG_URL}{}", release.tag_name),
         asset_name: verified_asset.as_ref().map(|(asset, _)| asset.name.clone()),
         download_url: verified_asset
             .as_ref()
@@ -691,18 +730,18 @@ fn fetch_latest_release_json() -> Result<String, String> {
 }
 
 #[cfg(windows)]
-fn fetch_duo_releases_json() -> Result<String, String> {
+fn fetch_pet_releases_json() -> Result<String, String> {
     fetch_json_from_url(
-        DUO_RELEASES_API,
+        PET_RELEASES_API,
         Some("Accept: application/vnd.github+json\r\n"),
         20_000,
     )
 }
 
 #[cfg(windows)]
-fn fetch_duo_manifest_json() -> Result<String, String> {
+fn fetch_pet_manifest_json(url: &str) -> Result<String, String> {
     fetch_json_from_url(
-        DUO_UPDATE_MANIFEST,
+        url,
         Some("Accept: application/json\r\n"),
         20_000,
     )
@@ -762,9 +801,9 @@ fn fetch_latest_release_json() -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-fn fetch_duo_releases_json() -> Result<String, String> {
+fn fetch_pet_releases_json() -> Result<String, String> {
     fetch_json_from_url(
-        DUO_RELEASES_API,
+        PET_RELEASES_API,
         "Accept: application/vnd.github+json",
         "10",
         "20",
@@ -772,22 +811,23 @@ fn fetch_duo_releases_json() -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-fn fetch_duo_manifest_json() -> Result<String, String> {
-    fetch_json_from_url(DUO_UPDATE_MANIFEST, "Accept: application/json", "10", "20")
+fn fetch_pet_manifest_json(url: &str) -> Result<String, String> {
+    fetch_json_from_url(url, "Accept: application/json", "10", "20")
 }
 
-fn fetch_duo_update(install_kind: &str) -> Result<UpdateInfo, String> {
-    let parse_error = |e| format!("解析双猫版发布信息失败: {e}");
-    let releases = fetch_duo_releases_json()
+fn fetch_edition_update(channel: &ReleaseChannel, install_kind: &str) -> Result<UpdateInfo, String> {
+    let parse_error = |e| format!("解析{}发布信息失败: {e}", channel.product_name);
+    let releases = fetch_pet_releases_json()
         .and_then(|json| serde_json::from_str::<Vec<GhRelease>>(&json).map_err(parse_error))
-        .and_then(|releases| duo_update_info(&releases, CURRENT_VERSION, install_kind));
+        .and_then(|releases| edition_update_info(channel, &releases, CURRENT_VERSION, install_kind));
     match releases {
         Ok(info) => Ok(info),
         Err(api_error) => {
             // The release asset also works when the public GitHub API is rate-limited.
-            let manifest = fetch_duo_manifest_json().map_err(|_| api_error)?;
+            let Some(url) = channel.manifest_url else { return Err(api_error) };
+            let manifest = fetch_pet_manifest_json(url).map_err(|_| api_error)?;
             let release: GhRelease = serde_json::from_str(&manifest).map_err(parse_error)?;
-            duo_update_info(&[release], CURRENT_VERSION, install_kind)
+            edition_update_info(channel, &[release], CURRENT_VERSION, install_kind)
         }
     }
 }
@@ -800,8 +840,8 @@ pub fn check_latest_update() -> Result<UpdateInfo, String> {
         return Err("正在安装更新".to_string());
     }
 
-    if crate::config::DUO_EDITION {
-        let info = fetch_duo_update(detect_install_kind())?;
+    if let Some(channel) = release_channel() {
+        let info = fetch_edition_update(channel, detect_install_kind())?;
         store_cached_update_info(&info);
         return Ok(info);
     }
@@ -849,7 +889,7 @@ fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, info:
 }
 
 pub fn open_release_page() {
-    let fallback = if crate::config::DUO_EDITION {
+    let fallback = if release_channel().is_some() {
         "https://github.com/keyu98/kurocat/releases"
     } else {
         REPO_RELEASES_PAGE
@@ -1073,12 +1113,12 @@ fn find_current_macos_app_bundle() -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-fn verify_duo_macos_bundle(bundle: &Path, version: &str) -> Result<(), String> {
+fn verify_edition_macos_bundle(bundle: &Path, bundle_id: &str, version: &str) -> Result<(), String> {
     use std::process::Command;
 
     let plist = bundle.join("Contents/Info.plist");
     for (key, expected) in [
-        ("CFBundleIdentifier", "com.kurocat.duo"),
+        ("CFBundleIdentifier", bundle_id),
         ("CFBundleShortVersionString", version),
     ] {
         let output = Command::new("/usr/libexec/PlistBuddy")
@@ -1213,9 +1253,9 @@ fn stage_macos_update(
         return Err("解压更新包失败".to_string());
     }
 
-    let new_app = if crate::config::DUO_EDITION {
-        let bundle = extracted.join("土豆和发财.app");
-        verify_duo_macos_bundle(&bundle, &info.latest_version)?;
+    let new_app = if let Some(channel) = release_channel() {
+        let bundle = extracted.join(format!("{}.app", channel.product_name));
+        verify_edition_macos_bundle(&bundle, channel.bundle_id, &info.latest_version)?;
         bundle
     } else {
         let bundle = fs::read_dir(&extracted)
@@ -1331,7 +1371,7 @@ pub fn perform_update_install(app: &AppHandle, version: &str) -> Result<(), Stri
 }
 
 pub fn check_or_install_from_tray(app: &AppHandle) {
-    if crate::config::DUO_EDITION {
+    if release_channel().is_some() {
         if let Some(info) =
             get_cached_update_info().filter(|info| info.has_update && info.download_url.is_some())
         {
@@ -1457,7 +1497,7 @@ mod tests {
 
         #[cfg(target_arch = "x86_64")]
         {
-            let windows = duo_update_info(&releases, "5.9.0", "windows-portable").unwrap();
+            let windows = edition_update_info(&DUO_CHANNEL, &releases, "5.9.0", "windows-portable").unwrap();
             assert_eq!(
                 windows.asset_name.as_deref(),
                 Some("TudouFacai-Windows-x64-v5.10.0.exe")
@@ -1465,24 +1505,55 @@ mod tests {
             assert_eq!(windows.asset_sha256.as_deref(), Some(DUO_TEST_SHA));
             assert!(windows.has_update);
         }
-        let macos = duo_update_info(&releases, "5.10.0", "macos-app").unwrap();
+        let macos = edition_update_info(&DUO_CHANNEL, &releases, "5.10.0", "macos-app").unwrap();
         assert_eq!(
             macos.asset_name.as_deref(),
             Some("TudouFacai-macOS-universal-v5.10.0.app.tar.gz")
         );
         assert_eq!(
             macos.release_url,
-            format!("{DUO_RELEASE_TAG_URL}v5.10.0-duo")
+            format!("{PET_RELEASE_TAG_URL}v5.10.0-duo")
         );
         assert!(!macos.has_update);
     }
 
     const DUO_TEST_SHA: &str = "05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950";
 
+    #[test]
+    fn hachiware_updates_stay_on_the_standalone_release_channel() {
+        let tag = "v5.10.0-hachiware";
+        let app = "KuroCatHachiware-macOS-universal-v5.10.0.app.tar.gz";
+        let windows = "KuroCatHachiware-Windows-x64-v5.10.0.exe";
+        let asset = |name, tag| serde_json::json!({
+            "name": name,
+            "browser_download_url": format!("{PET_DOWNLOAD_URL}{tag}/{name}"),
+            "digest": format!("sha256:{DUO_TEST_SHA}"),
+        });
+        let releases: Vec<GhRelease> = serde_json::from_value(serde_json::json!([
+            {"tag_name": "v10.0.0"},
+            {"tag_name": "v9.0.0-duo"},
+            {"tag_name": "v8.0.0-hachiware", "draft": true},
+            {"tag_name": "v7.0.0-hachiware", "prerelease": true},
+            {"tag_name": "v5.9.0-hachiware"},
+            {"tag_name": tag, "assets": [asset(app, "v5.10.0-duo"), asset(app, tag), asset(windows, tag)]}
+        ]))
+        .unwrap();
+        assert!(edition_update_info(&HACHIWARE_CHANNEL, &releases[..2], "5.9.0", "macos-app").is_err());
+        let macos = edition_update_info(&HACHIWARE_CHANNEL, &releases, "5.9.0", "macos-app").unwrap();
+        assert!(macos.has_update);
+        assert_eq!(macos.release_url, format!("{PET_RELEASE_TAG_URL}{tag}"));
+        assert_eq!(macos.download_url, Some(format!("{PET_DOWNLOAD_URL}{tag}/{app}")));
+        assert_eq!(macos.asset_sha256.as_deref(), Some(DUO_TEST_SHA));
+        if cfg!(target_arch = "x86_64") {
+            let info = edition_update_info(&HACHIWARE_CHANNEL, &releases, "5.9.0", "windows-portable").unwrap();
+            assert_eq!(info.asset_name.as_deref(), Some(windows));
+        }
+    }
+
     fn duo_asset_fixture(name: &str) -> serde_json::Value {
         serde_json::json!({
             "name": name,
-            "browser_download_url": format!("{DUO_DOWNLOAD_URL}v5.10.0-duo/{name}"),
+            "browser_download_url": format!("{PET_DOWNLOAD_URL}v5.10.0-duo/{name}"),
             "digest": format!("sha256:{DUO_TEST_SHA}"),
         })
     }
@@ -1505,7 +1576,7 @@ mod tests {
                 {"tag_name": "v5.10.0-duo", "assets": [candidate]},
             ]))
             .unwrap();
-            let info = duo_update_info(&releases, "5.9.0", "macos-app").unwrap();
+            let info = edition_update_info(&DUO_CHANNEL, &releases, "5.9.0", "macos-app").unwrap();
             assert!(info.has_update);
             assert!(info.download_url.is_none());
             assert!(info.asset_sha256.is_none());

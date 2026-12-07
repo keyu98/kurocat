@@ -1,3 +1,4 @@
+import hachiware from './assets/hachiware/skin.json';
 import orangeWhiteLonghair from './assets/orange-white-longhair/skin.json';
 import tudou from './assets/tudou/skin.json';
 import tudouFacai from './assets/tudou-facai/skin.json';
@@ -192,6 +193,7 @@ export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
 
 export const ORANGE_WHITE_LONGHAIR = orangeWhiteLonghair as CatSkinConfig;
 export const TUDOU = tudou as CatSkinConfig;
+export const HACHIWARE = hachiware as CatSkinConfig;
 
 export function pawHandoffPartner(catId: string | undefined): string | undefined {
   if (catId === TUDOU.id) return ORANGE_WHITE_LONGHAIR.id;
@@ -204,14 +206,19 @@ export function supportsHeadPatSwat(catId: string | undefined): boolean {
   return catId !== TUDOU.id && catId !== 'dafeiyu';
 }
 
-export function usesSculptedModel(catId: string | undefined): boolean {
+export function usesLonghairRig(catId: string | undefined): boolean {
   return catId === ORANGE_WHITE_LONGHAIR.id || catId === TUDOU.id;
 }
 
-export const SINGLE_CAT_SKIN = import.meta.env.MODE === 'tudou' ? TUDOU
+export const HACHIWARE_EDITION = import.meta.env.MODE === 'hachiware';
+export const SINGLE_CAT_SKIN = HACHIWARE_EDITION ? HACHIWARE
+  : import.meta.env.MODE === 'tudou' ? TUDOU
   : import.meta.env.MODE === 'facai' ? ORANGE_WHITE_LONGHAIR
   : null;
 export const DUO_EDITION = import.meta.env.MODE === 'duo';
+export const INTERACTION_MODES = DUO_EDITION || HACHIWARE_EDITION;
+export const APP_UPDATES = !SINGLE_CAT_SKIN || HACHIWARE_EDITION;
+export const DEFAULT_OBS_PORT = HACHIWARE_EDITION ? 27422 : 27421;
 export const DUO_CAT_ID = tudouFacai.id;
 
 export function duoCooperationSkins(cats: readonly CatSkinConfig[]): [CatSkinConfig, CatSkinConfig] | null {
@@ -220,10 +227,10 @@ export function duoCooperationSkins(cats: readonly CatSkinConfig[]): [CatSkinCon
   const facai = cats.find((cat) => cat.id === ORANGE_WHITE_LONGHAIR.id);
   return tudou && facai ? [tudou, facai] : null;
 }
-export const PET_EDITION_NAME = DUO_EDITION ? '土豆和发财' : SINGLE_CAT_SKIN?.name;
+export const PET_EDITION_NAME = HACHIWARE_EDITION ? 'KuroCat 小八版' : DUO_EDITION ? '土豆和发财' : SINGLE_CAT_SKIN?.name;
 
 export function requires3D(catId: string | undefined): boolean {
-  return Boolean(PET_EDITION_NAME) || usesSculptedModel(catId);
+  return Boolean(PET_EDITION_NAME) || catId === HACHIWARE.id || usesLonghairRig(catId);
 }
 
 export function resolveCatRenderMode(catId: string | undefined, requested: string | undefined): '2d' | '3d' {
@@ -232,7 +239,8 @@ export function resolveCatRenderMode(catId: string | undefined, requested: strin
 
 export const DEFAULT_CAT_ID = DUO_EDITION ? TUDOU.id : SINGLE_CAT_SKIN?.id ?? 'black';
 
-export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = DUO_EDITION ? [TUDOU, ORANGE_WHITE_LONGHAIR, tudouFacai]
+export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = import.meta.env.MODE === 'hachiware' ? [HACHIWARE]
+  : DUO_EDITION ? [TUDOU, ORANGE_WHITE_LONGHAIR, tudouFacai, HACHIWARE]
   : SINGLE_CAT_SKIN ? [SINGLE_CAT_SKIN] : [
   {
     id: 'black',
@@ -266,4 +274,5 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = DUO_EDITION ? [TUDOU, ORANG
   },
   ORANGE_WHITE_LONGHAIR,
   TUDOU,
+  HACHIWARE,
 ];
