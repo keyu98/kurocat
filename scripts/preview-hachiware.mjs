@@ -5,6 +5,7 @@
 // --expressions  captures the face presets and two small-size proofs
 // --compare <reference.png>  also captures a clean no-keyboard view and writes
 //   hachiware-compare.png with the reference and the render side by side
+// --headphones  puts the manga-styled headset on 小八 and captures front / three-quarter views
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -15,6 +16,7 @@ const outDir = process.argv[2] || 'hachiware-preview';
 const typing = process.argv.includes('--typing');
 const turntable = process.argv.includes('--turntable');
 const expressions = process.argv.includes('--expressions');
+const headphones = process.argv.includes('--headphones');
 const compareIndex = process.argv.indexOf('--compare');
 const compareRef = compareIndex >= 0 ? process.argv[compareIndex + 1] : null;
 mkdirSync(outDir, { recursive: true });
@@ -81,7 +83,7 @@ try {
     await page.goto(`http://127.0.0.1:${port}/?appearance=${appearance}`);
     await canvas.waitFor({ state: 'visible' });
     if (appearance === 'hachiware') {
-      const facePresets = await page.evaluate(async ({ typing, study }) => {
+      const facePresets = await page.evaluate(async ({ typing, study, headphones }) => {
         const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
         const resize = KuroCatEngine3D.prototype.resize;
         let engine;
@@ -103,6 +105,7 @@ try {
           engine.renderer.render(engine.scene, engine.camera);
         };
         window.__hachiwareEngine = engine;
+        if (headphones) engine.setHeadphones(true);
         if (study) {
           const { hachiwarePawRest } = await import('/src/hachiware3d.ts');
           const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
@@ -134,7 +137,7 @@ try {
           return Object.keys(HACHIWARE_EXPRESSIONS);
         }
         return [];
-      }, { typing, study: turntable || expressions });
+      }, { typing, study: turntable || expressions, headphones });
       if (expressions) {
         for (const face of facePresets) {
           await page.evaluate((id) => window.renderExpression(id), face);
@@ -158,12 +161,14 @@ try {
       }
       const angles = typing ? [
         ['front', 0, 0], ['three-quarter', 18, 8], ['side', 44, 4],
+      ] : headphones ? [
+        ['front', 0, 0], ['three-quarter', 30, 4], ['profile', 55, 0],
       ] : [
         ['idle', 0, 0], ['three-quarter', 40, 4], ['profile', 50, 0], ['rear', 75, 0],
       ];
       for (const [view, azimuthDelta, elevationDelta] of angles) {
         await page.evaluate(([azimuth, elevation]) => window.renderOrbit(azimuth, elevation), [azimuthDelta, elevationDelta]);
-        await page.screenshot({ path: join(outDir, `hachiware-${typing ? 'prone-' : ''}${view}.png`), omitBackground: true });
+        await page.screenshot({ path: join(outDir, `hachiware-${typing ? 'prone-' : ''}${headphones ? 'headphones-' : ''}${view}.png`), omitBackground: true });
       }
       if (compareRef && !typing) {
         await page.evaluate(() => {
@@ -205,6 +210,16 @@ try {
         writeFileSync(join(outDir, 'hachiware-compare.png'), Buffer.from(composed, 'base64'));
       }
     } else {
+      if (headphones) {
+        await page.evaluate(async () => {
+          const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
+          const resize = KuroCatEngine3D.prototype.resize;
+          KuroCatEngine3D.prototype.resize = function () { window.__engine3d = this; resize.call(this); };
+          try { window.dispatchEvent(new Event('resize')); }
+          finally { KuroCatEngine3D.prototype.resize = resize; }
+          window.__engine3d.setHeadphones(true);
+        });
+      }
       await page.waitForTimeout(2500);
       await page.screenshot({ path: join(outDir, `${appearance}-idle.png`), omitBackground: true });
     }

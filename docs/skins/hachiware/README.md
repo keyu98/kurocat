@@ -8,6 +8,7 @@
 - 耳尖从同一片头身网格抬起，拥有各自的变形骨骼。正面蓝帽在额头分出「八」字白缝，色界绕过耳根延伸到后脑。短手的位置也对照了趴低、举手和捧物姿态。[ナガノ LINE 表情](https://store.line.me/stickershop/product/29118925/ja) · [富士电视台第 335 话](https://mezamashi.media/articles/-/284910)
 - 毛色使用平涂色块，头身、四肢和刘海分色线分别控制线宽。刘海两侧用连续曲线过渡到耳根。站姿脚下是一块椭圆接触影，趴姿把脚、尾巴和接触影一同收起。
 - 普通脸保留 ω 嘴，摸头和钓到鱼时使用闭眼笑，探头、受到惊吓和鱼咬钩时使用惊讶脸。用力甩动后出现眼下泪滴，连续按键惹恼或拍爪时出现折眉。打字和收线时用专注脸，睡觉与隐私模式分别处理。[ナガノ LINE「ちいかわ４」](https://store.line.me/stickershop/product/17622207/ja) · [富士电视台第 188 话](https://mezamashi.media/articles/-/4279) · [原作「パピコ」篇](https://x.com/ngnchiikawa/status/2119790294732517880)
+- 戴上耳机时整体为天蓝色（取自 `skin.json` 的 `accentColor`）＋黑色粗描边的漫画造型：耳罩、头梁、cushions 与金属件统一为 shell 蓝平涂，外加 inverted-hull 黑色轮廓（`showOutline` 开关，仅漫画风开启）；不发光的 LED 灯环与麦克风指示灯隐藏，麦克风为单根深色杆；耳机紧贴头部但保留清晰轮廓（缩放 1.48/1.20/1.10，x 向保持 ~1.5 避免耳罩穿入脸颊）；两侧耳罩外侧各有一条挎包同款蓝色小鱼图案（程序按参考图 1:1 绘制，`getFishTexture`）。土豆/发财仍为原电竞风。
 
 ## 预览与验收
 
@@ -21,6 +22,7 @@
 - `npm run preview:hachiware -- <输出目录> hachiware` 输出桌宠实渲染正面、斜侧、侧面、后侧和菜单截图。安装 Playwright Chromium 后可直接运行，也可通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定本机 Chromium。
 - `npm run preview:hachiware -- <输出目录> --typing` 输出趴姿打字的正面、斜侧和侧面截图。
 - `npm run preview:hachiware -- <输出目录> --turntable` 输出同尺度、无道具的正面、斜侧、侧面和背面实渲染。
+- `npm run preview:hachiware -- <输出目录> hachiware --headphones` 输出小八戴漫画风耳机的正面、斜侧和侧面截图；对其他外观（如 `tudou`）同样生效，可回归原电竞风耳机。
 - `npm run preview:hachiware -- <输出目录> --expressions` 输出各表情正面和 126 像素宽的缩小样张。
 - `npm run preview:hachiware -- <输出目录> hachiware --compare <参考图.png>` 额外输出无键盘的干净站姿图，并生成与参考图左右并排对比的 `hachiware-compare.png`。
 - `npm run test:duo:browser -- --capture-hachiware` 验证小八各交互入口及土豆、发财和双猫同屏回归，并把小八交互截图保存到系统临时目录。

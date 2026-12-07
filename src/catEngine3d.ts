@@ -497,6 +497,126 @@ function createHeadsetMaterial(
 }
 
 /**
+ * Skin-aware paint job for the shared 3D gaming headset.
+ * `GAMING_HEADSET_PALETTE` preserves the original charcoal / titanium / RGB-LED look;
+ * `mangaHeadsetPalette` re-derives every color from a Chiikawa-style skin so the
+ * headphones read as part of the flat comic character instead of a realistic prop.
+ */
+interface HeadsetPartStyle {
+  base: string;
+  spec: number;
+  rim: string;
+  rimAmt: number;
+}
+
+interface HeadsetPalette {
+  shell: HeadsetPartStyle;
+  pad: HeadsetPartStyle;
+  metal: HeadsetPartStyle;
+  boom: HeadsetPartStyle;
+  ledA: THREE.Color;
+  ledB: THREE.Color;
+  micLed: THREE.Color;
+  /** Gaming look only — the manga headset keeps LEDs switched off for a clean silhouette. */
+  showLed: boolean;
+  /** Manga look only — show the 小八挎包小鱼 earcup decal. */
+  showDecal: boolean;
+  /** Manga look only — chunky inverted-hull comic outline around every headset part. */
+  showOutline: boolean;
+}
+
+const GAMING_HEADSET_PALETTE: HeadsetPalette = {
+  shell: { base: '#242934', spec: 0.28, rim: '#8da4c9', rimAmt: 0.28 },
+  pad: { base: '#384050', spec: 0.12, rim: '#7f8da6', rimAmt: 0.16 },
+  metal: { base: '#a2afc4', spec: 0.58, rim: '#e6f0ff', rimAmt: 0.34 },
+  boom: { base: '#202530', spec: 0.20, rim: '#7889a6', rimAmt: 0.20 },
+  // Raw working-space floats keep the original lime ↔ cyan breathing exactly as tuned.
+  ledA: new THREE.Color().setRGB(0.83, 0.96, 0.24),
+  ledB: new THREE.Color().setRGB(0.24, 0.95, 0.92),
+  micLed: new THREE.Color().setRGB(0.22, 0.97, 0.82),
+  showLed: true,
+  showDecal: false,
+  showOutline: false,
+};
+
+function scaleHexColor(hex: string, factor: number): string {
+  return `#${new THREE.Color(hex).multiplyScalar(factor).getHexString()}`;
+}
+
+function shiftHexColor(hex: string, h: number, s: number, l: number): string {
+  return `#${new THREE.Color(hex).offsetHSL(h, s, l).getHexString()}`;
+}
+
+let fishTextureCache: THREE.CanvasTexture | null = null;
+
+/**
+ * The little blue fish from 小八's crossbody bag, traced 1:1 from the owner's reference
+ * (issue DEV-168 attachment): plump body facing left, crescent tail, single dot eye,
+ * flat comic fill with a chunky dark outline.
+ */
+function getFishTexture(): THREE.CanvasTexture {
+  if (fishTextureCache) return fishTextureCache;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+
+  // Body + tail as one chunky outline stroke, drawn on a 128px canvas.
+  g.beginPath();
+  g.moveTo(12, 70); // mouth (front, left)
+  g.quadraticCurveTo(2, 50, 19, 34); // rounded head
+  g.quadraticCurveTo(46, 14, 78, 24); // back dome
+  g.quadraticCurveTo(92, 28, 98, 39); // shoulder into tail
+  g.lineTo(122, 22); // tail top edge
+  g.quadraticCurveTo(110, 58, 122, 92); // concave trailing edge
+  g.lineTo(98, 81); // tail bottom edge back to body
+  g.quadraticCurveTo(82, 100, 52, 97); // belly
+  g.quadraticCurveTo(24, 95, 12, 70); // belly front to mouth
+  g.closePath();
+  g.fillStyle = '#b0d0e8';
+  g.fill();
+  g.strokeStyle = '#33363f';
+  g.lineWidth = 6.5;
+  g.stroke();
+
+  // Dot eye near the front-top, like the reference.
+  g.fillStyle = '#33363f';
+  g.beginPath();
+  g.arc(31, 46, 5.2, 0, Math.PI * 2);
+  g.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  fishTextureCache = tex;
+  return tex;
+}
+
+function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
+  const outline = skin.outlineColor ?? '#412521';
+  // 小八's headphones are a sky-blue comic prop with chunky black outline: every trim
+  // part melts into the shell blue, the glowing LED ring stays switched off, and each
+  // earcup carries the little blue fish from the crossbody bag (see getFishTexture).
+  const sky = skin.accentColor ?? '#7fb3e0';
+  return {
+    // Sky-blue plush shells with a dark comic rim instead of glossy charcoal.
+    shell: { base: sky, spec: 0.06, rim: outline, rimAmt: 0.22 },
+    pad: { base: scaleHexColor(sky, 0.90), spec: 0.05, rim: outline, rimAmt: 0.12 },
+    // Rims, caps, yokes and sliders share the shell sky blue for a minimal two-tone look.
+    metal: { base: sky, spec: 0.08, rim: outline, rimAmt: 0.12 },
+    boom: { base: outline, spec: 0.10, rim: outline, rimAmt: 0.14 },
+    ledA: new THREE.Color(sky),
+    ledB: new THREE.Color(sky),
+    micLed: new THREE.Color(sky),
+    showLed: false,
+    showDecal: true,
+    showOutline: true,
+  };
+}
+
+/**
  * Original KuroCat 3D Engine:
  * Sculpted directly from KuroCat's iconic continuous BODY_SLICES mochi-pear silhouette
  * (NO KeyCat white sticker rim, NO bobblehead neck seam, NO tall KeyCat ears, NO wired mouse).
@@ -728,6 +848,20 @@ export class KuroCatEngine3D {
   private hachiware: HachiwareModel3D | null = null;
   private readonly headsetGroup = new THREE.Group();
   private readonly headsetShaderMats: THREE.ShaderMaterial[] = [];
+  private readonly headsetMats: {
+    shell?: THREE.ShaderMaterial;
+    pad?: THREE.ShaderMaterial;
+    metal?: THREE.ShaderMaterial;
+    boom?: THREE.ShaderMaterial;
+  } = {};
+  private readonly headsetLedA = new THREE.Color().setRGB(0.83, 0.96, 0.24);
+  private readonly headsetLedB = new THREE.Color().setRGB(0.24, 0.95, 0.92);
+  private readonly headsetMicLedColor = new THREE.Color().setRGB(0.22, 0.97, 0.82);
+  private headsetLedMesh: THREE.Mesh | null = null;
+  private headsetMicLedMesh: THREE.Mesh | null = null;
+  private headsetLedOn = true;
+  private readonly headsetDecalMeshes: THREE.Mesh[] = [];
+  private readonly headsetOutlineMeshes: THREE.Mesh[] = [];
   private readonly headsetLedMat = new THREE.MeshBasicMaterial({ color: '#d4f53d' });
   private readonly headsetMicLedMat = new THREE.MeshBasicMaterial({ color: '#52f7d4' });
   private readonly sHeadset = new Spring1D(0, 5.4, 0.70);
@@ -1325,6 +1459,8 @@ export class KuroCatEngine3D {
    * - Arched padded headband curves cleanly behind the cat's ears (zero ear clipping!)
    * - Plush memory-foam cushions hug the chubby cheeks with brushed-titanium yokes
    * - Luminous KuroCat-lime / cyan-RGB breathing LED rings + curved boom microphone
+   * Colors start as the classic gaming look; `setCatSkin` re-paints them per skin
+   * (漫画风 manga palette for 小八, unchanged for 土豆/发财).
    */
   private buildGamingHeadset(): void {
     const shellMat = createHeadsetMaterial('#242934', 0.28, 0.28, '#8da4c9');
@@ -1332,6 +1468,10 @@ export class KuroCatEngine3D {
     const metalMat = createHeadsetMaterial('#a2afc4', 0.58, 0.34, '#e6f0ff');
     const boomMat = createHeadsetMaterial('#202530', 0.20, 0.20, '#7889a6');
     this.headsetShaderMats.push(shellMat, padMat, metalMat, boomMat);
+    this.headsetMats.shell = shellMat;
+    this.headsetMats.pad = padMat;
+    this.headsetMats.metal = metalMat;
+    this.headsetMats.boom = boomMat;
 
     // Collect static headset meshes by material and merge into 6 single draw calls (was 23 draw calls / 10.2k tris!)
     const shellParts: Array<{ geo: THREE.BufferGeometry; matrix?: THREE.Matrix4 }> = [];
@@ -1475,20 +1615,76 @@ export class KuroCatEngine3D {
     });
     disposeLater.push(micTipGeo);
 
-    this.headsetGroup.add(
-      new THREE.Mesh(mergeStaticGeometries(shellParts), shellMat),
-      new THREE.Mesh(mergeStaticGeometries(padParts), padMat),
-      new THREE.Mesh(mergeStaticGeometries(metalParts), metalMat),
-      new THREE.Mesh(mergeStaticGeometries(ledParts), this.headsetLedMat),
-    );
+    this.headsetLedMesh = new THREE.Mesh(mergeStaticGeometries(ledParts), this.headsetLedMat);
+    const shellMesh = new THREE.Mesh(mergeStaticGeometries(shellParts), shellMat);
+    const padMesh = new THREE.Mesh(mergeStaticGeometries(padParts), padMat);
+    const metalMesh = new THREE.Mesh(mergeStaticGeometries(metalParts), metalMat);
+    this.headsetGroup.add(shellMesh, padMesh, metalMesh, this.headsetLedMesh);
     for (const g of disposeLater) g.dispose();
+
+    // Chunky comic outline: BackSide hull clones slightly larger than the source
+    // meshes, shown only for the manga palette (inverted-hull toon outline).
+    const outlineMat = new THREE.MeshBasicMaterial({ color: '#26211f', side: THREE.BackSide });
+    const addOutline = (source: THREE.Mesh, k: number) => {
+      const hull = new THREE.Mesh(source.geometry, outlineMat);
+      hull.scale.setScalar(k);
+      hull.visible = false;
+      this.headsetOutlineMeshes.push(hull);
+      this.headsetGroup.add(hull);
+    };
+    addOutline(shellMesh, 1.045);
+    addOutline(padMesh, 1.06);
+    addOutline(metalMesh, 1.045);
+    // The boom stays a single slim dark rod — no outline hull, so it reads as one line.
 
     const micLed = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), this.headsetMicLedMat);
     micLed.position.set(-0.172, -0.118, 0.588);
+    this.headsetMicLedMesh = micLed;
     this.headsetGroup.add(micLed);
+
+    // Earcup decals: the crossbody-bag fish sits on the flat center-cap face of each
+    // cup (hidden for gaming, whose titanium cap stays bare).
+    const fishTex = getFishTexture();
+    for (const s of [-1, 1] as const) {
+      const decal = new THREE.Mesh(
+        new THREE.CircleGeometry(0.08, 24),
+        new THREE.MeshBasicMaterial({ map: fishTex, transparent: true, depthWrite: false }),
+      );
+      decal.position.set(s * 0.851, 0.045, 0.012);
+      decal.rotation.y = s * Math.PI / 2;
+      decal.renderOrder = 4;
+      this.headsetDecalMeshes.push(decal);
+      this.headsetGroup.add(decal);
+    }
 
     this.headsetGroup.visible = false;
     this.headMount.add(this.headsetGroup);
+  }
+
+  /** Re-paints the shared headset for the active skin (manga palette for 小八). */
+  private applyHeadsetPalette(palette: HeadsetPalette): void {
+    const parts: Array<['shell' | 'pad' | 'metal' | 'boom', HeadsetPartStyle]> = [
+      ['shell', palette.shell],
+      ['pad', palette.pad],
+      ['metal', palette.metal],
+      ['boom', palette.boom],
+    ];
+    for (const [role, style] of parts) {
+      const mat = this.headsetMats[role];
+      if (!mat) continue;
+      (mat.uniforms.uBase.value as THREE.Color).set(style.base);
+      mat.uniforms.uSpec.value = style.spec;
+      (mat.uniforms.uRim.value as THREE.Color).set(style.rim);
+      mat.uniforms.uRimAmt.value = style.rimAmt;
+    }
+    this.headsetLedA.copy(palette.ledA);
+    this.headsetLedB.copy(palette.ledB);
+    this.headsetMicLedColor.copy(palette.micLed);
+    this.headsetLedOn = palette.showLed;
+    if (this.headsetLedMesh) this.headsetLedMesh.visible = palette.showLed;
+    if (this.headsetMicLedMesh) this.headsetMicLedMesh.visible = palette.showLed;
+    for (const decal of this.headsetDecalMeshes) decal.visible = palette.showDecal;
+    for (const hull of this.headsetOutlineMeshes) hull.visible = palette.showOutline;
   }
 
   private radiusAtY(y: number): number {
@@ -1609,19 +1805,28 @@ export class KuroCatEngine3D {
     const sc = mix(0.84, 1.0, settled) + Math.max(0, hsVal - 1) * 0.14;
     this.headsetGroup.position.set(0, dropOffset, 0);
     if (this.hachiware?.root.visible && !this.cooperation) {
-      this.headsetGroup.position.y += 0.16;
-      this.headsetGroup.scale.set(sc * 1.60, sc * 1.38, sc * 1.30);
+      // Fitted but readable: the headset wraps 小八's chibi head closely while the
+      // band and cups still silhouette clearly. The x-scale must stay ~1.5 so the
+      // earcup cushions graze the cheeks instead of sinking into them (穿模).
+      this.headsetGroup.position.y += 0.12;
+      this.headsetGroup.scale.set(sc * 1.48, sc * 1.20, sc * 1.10);
     } else {
       this.headsetGroup.scale.set(sc * (sculpted ? 1.16 : 1), sc * (sculpted ? 1.20 : 1), sc);
     }
+    if (!this.headsetLedOn) return;
     const rgbMix = 0.5 + 0.5 * Math.sin(t * 2.3 + this.excite * 2.0);
     const pulse = 0.88 + 0.12 * Math.sin(t * 5.2) + this.excite * 0.16;
-    const r = clamp(mix(0.83, 0.24, rgbMix * 0.58) * pulse, 0, 1);
-    const g = clamp(mix(0.96, 0.95, rgbMix * 0.58) * pulse, 0, 1);
-    const b = clamp(mix(0.24, 0.92, rgbMix * 0.58) * pulse, 0, 1);
+    const mixv = rgbMix * 0.58;
+    const r = clamp(mix(this.headsetLedA.r, this.headsetLedB.r, mixv) * pulse, 0, 1);
+    const g = clamp(mix(this.headsetLedA.g, this.headsetLedB.g, mixv) * pulse, 0, 1);
+    const b = clamp(mix(this.headsetLedA.b, this.headsetLedB.b, mixv) * pulse, 0, 1);
     this.headsetLedMat.color.setRGB(r, g, b);
     const micPulse = 0.78 + 0.22 * Math.sin(t * 3.8);
-    this.headsetMicLedMat.color.setRGB(0.22 * micPulse, 0.97 * micPulse, 0.82 * micPulse);
+    this.headsetMicLedMat.color.setRGB(
+      clamp(this.headsetMicLedColor.r * micPulse, 0, 1),
+      clamp(this.headsetMicLedColor.g * micPulse, 0, 1),
+      clamp(this.headsetMicLedColor.b * micPulse, 0, 1),
+    );
   }
 
   // ---- Public API ----
@@ -1966,6 +2171,7 @@ export class KuroCatEngine3D {
     this.desk.setStyle(this.renderStyle);
 
     this.toeMat.color.set(p.toe);
+    this.applyHeadsetPalette(skin.id === HACHIWARE.id ? mangaHeadsetPalette(skin) : GAMING_HEADSET_PALETTE);
     this.whiskerMat.color.set(p.whisker);
     this.whiskerMat.opacity = p.whiskerOpacity;
     this.lidArcMat.color.set(p.lid);
