@@ -517,6 +517,8 @@ interface HeadsetPalette {
   ledA: THREE.Color;
   ledB: THREE.Color;
   micLed: THREE.Color;
+  /** Gaming look only — the manga headset keeps LEDs switched off for a clean silhouette. */
+  showLed: boolean;
 }
 
 const GAMING_HEADSET_PALETTE: HeadsetPalette = {
@@ -528,6 +530,7 @@ const GAMING_HEADSET_PALETTE: HeadsetPalette = {
   ledA: new THREE.Color().setRGB(0.83, 0.96, 0.24),
   ledB: new THREE.Color().setRGB(0.24, 0.95, 0.92),
   micLed: new THREE.Color().setRGB(0.22, 0.97, 0.82),
+  showLed: true,
 };
 
 function scaleHexColor(hex: string, factor: number): string {
@@ -540,21 +543,22 @@ function shiftHexColor(hex: string, h: number, s: number, l: number): string {
 
 function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
   const outline = skin.outlineColor ?? '#412521';
-  // 小八's headphones are unmistakably pink, all shades derived from the comic blush.
+  // 小八's headphones are a simple pink comic prop: every trim part melts into the
+  // shell pink, the glowing LED ring stays switched off, and all shades derive
+  // from the comic blush color.
   const blush = skin.blushColor ?? '#ffc2ca';
   const shellPink = shiftHexColor(blush, 0, 0.20, -0.08);
-  const deepRose = shiftHexColor(blush, 0, 0.25, -0.22);
   return {
     // Pink plush shells with a soft comic-brown rim instead of glossy charcoal.
     shell: { base: shellPink, spec: 0.07, rim: outline, rimAmt: 0.20 },
-    pad: { base: scaleHexColor(shellPink, 0.88), spec: 0.05, rim: outline, rimAmt: 0.12 },
-    // Titanium parts become a deeper rose pink.
-    metal: { base: deepRose, spec: 0.18, rim: shiftHexColor(blush, 0, 0.25, -0.32), rimAmt: 0.22 },
+    pad: { base: scaleHexColor(shellPink, 0.90), spec: 0.05, rim: outline, rimAmt: 0.12 },
+    // Rims, caps, yokes and sliders share the shell pink for a minimal two-tone look.
+    metal: { base: shellPink, spec: 0.08, rim: outline, rimAmt: 0.12 },
     boom: { base: outline, spec: 0.10, rim: outline, rimAmt: 0.14 },
-    // LED ring breathes pale pink ↔ rose; the mic dot blushes.
     ledA: new THREE.Color(shiftHexColor(blush, 0, 0.05, 0.12)),
-    ledB: new THREE.Color(deepRose),
+    ledB: new THREE.Color(shellPink),
     micLed: new THREE.Color(blush),
+    showLed: false,
   };
 }
 
@@ -799,6 +803,9 @@ export class KuroCatEngine3D {
   private readonly headsetLedA = new THREE.Color().setRGB(0.83, 0.96, 0.24);
   private readonly headsetLedB = new THREE.Color().setRGB(0.24, 0.95, 0.92);
   private readonly headsetMicLedColor = new THREE.Color().setRGB(0.22, 0.97, 0.82);
+  private headsetLedMesh: THREE.Mesh | null = null;
+  private headsetMicLedMesh: THREE.Mesh | null = null;
+  private headsetLedOn = true;
   private readonly headsetLedMat = new THREE.MeshBasicMaterial({ color: '#d4f53d' });
   private readonly headsetMicLedMat = new THREE.MeshBasicMaterial({ color: '#52f7d4' });
   private readonly sHeadset = new Spring1D(0, 5.4, 0.70);
@@ -1552,16 +1559,18 @@ export class KuroCatEngine3D {
     });
     disposeLater.push(micTipGeo);
 
+    this.headsetLedMesh = new THREE.Mesh(mergeStaticGeometries(ledParts), this.headsetLedMat);
     this.headsetGroup.add(
       new THREE.Mesh(mergeStaticGeometries(shellParts), shellMat),
       new THREE.Mesh(mergeStaticGeometries(padParts), padMat),
       new THREE.Mesh(mergeStaticGeometries(metalParts), metalMat),
-      new THREE.Mesh(mergeStaticGeometries(ledParts), this.headsetLedMat),
+      this.headsetLedMesh,
     );
     for (const g of disposeLater) g.dispose();
 
     const micLed = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), this.headsetMicLedMat);
     micLed.position.set(-0.172, -0.118, 0.588);
+    this.headsetMicLedMesh = micLed;
     this.headsetGroup.add(micLed);
 
     this.headsetGroup.visible = false;
@@ -1587,6 +1596,9 @@ export class KuroCatEngine3D {
     this.headsetLedA.copy(palette.ledA);
     this.headsetLedB.copy(palette.ledB);
     this.headsetMicLedColor.copy(palette.micLed);
+    this.headsetLedOn = palette.showLed;
+    if (this.headsetLedMesh) this.headsetLedMesh.visible = palette.showLed;
+    if (this.headsetMicLedMesh) this.headsetMicLedMesh.visible = palette.showLed;
   }
 
   private radiusAtY(y: number): number {
@@ -1712,6 +1724,7 @@ export class KuroCatEngine3D {
     } else {
       this.headsetGroup.scale.set(sc * (sculpted ? 1.16 : 1), sc * (sculpted ? 1.20 : 1), sc);
     }
+    if (!this.headsetLedOn) return;
     const rgbMix = 0.5 + 0.5 * Math.sin(t * 2.3 + this.excite * 2.0);
     const pulse = 0.88 + 0.12 * Math.sin(t * 5.2) + this.excite * 0.16;
     const mixv = rgbMix * 0.58;
