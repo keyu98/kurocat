@@ -596,20 +596,20 @@ function getFishTexture(): THREE.CanvasTexture {
 
 function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
   const outline = skin.outlineColor ?? '#412521';
-  // 小八's headphones are a white comic prop with dark outline: every trim part melts
-  // into the shell white, the glowing LED ring stays switched off, and each earcup
-  // carries the little blue fish from the crossbody bag (see getFishTexture).
-  const white = skin.furColor ?? '#faf8f7';
+  // 小八's headphones are a sky-blue comic prop with chunky black outline: every trim
+  // part melts into the shell blue, the glowing LED ring stays switched off, and each
+  // earcup carries the little blue fish from the crossbody bag (see getFishTexture).
+  const sky = skin.accentColor ?? '#7fb3e0';
   return {
-    // White plush shells with a dark comic rim instead of glossy charcoal.
-    shell: { base: white, spec: 0.06, rim: outline, rimAmt: 0.22 },
-    pad: { base: scaleHexColor(white, 0.92), spec: 0.05, rim: outline, rimAmt: 0.12 },
-    // Rims, caps, yokes and sliders share the shell white for a minimal two-tone look.
-    metal: { base: white, spec: 0.08, rim: outline, rimAmt: 0.12 },
-    boom: { base: white, spec: 0.08, rim: outline, rimAmt: 0.10 },
-    ledA: new THREE.Color(white),
-    ledB: new THREE.Color(white),
-    micLed: new THREE.Color(white),
+    // Sky-blue plush shells with a dark comic rim instead of glossy charcoal.
+    shell: { base: sky, spec: 0.06, rim: outline, rimAmt: 0.22 },
+    pad: { base: scaleHexColor(sky, 0.90), spec: 0.05, rim: outline, rimAmt: 0.12 },
+    // Rims, caps, yokes and sliders share the shell sky blue for a minimal two-tone look.
+    metal: { base: sky, spec: 0.08, rim: outline, rimAmt: 0.12 },
+    boom: { base: sky, spec: 0.08, rim: outline, rimAmt: 0.10 },
+    ledA: new THREE.Color(sky),
+    ledB: new THREE.Color(sky),
+    micLed: new THREE.Color(sky),
     showLed: false,
     showDecal: true,
     showOutline: true,
@@ -1805,9 +1805,11 @@ export class KuroCatEngine3D {
     const sc = mix(0.84, 1.0, settled) + Math.max(0, hsVal - 1) * 0.14;
     this.headsetGroup.position.set(0, dropOffset, 0);
     if (this.hachiware?.root.visible && !this.cooperation) {
-      // Snug comic fit: the headset hugs 小八's chibi head instead of floating around it.
-      this.headsetGroup.position.y += 0.10;
-      this.headsetGroup.scale.set(sc * 1.22, sc * 1.08, sc * 1.00);
+      // Fitted but readable: the headset wraps 小八's chibi head closely while the
+      // band and cups still silhouette clearly (between the old loose 1.6× and the
+      // fully tucked 1.22× fits).
+      this.headsetGroup.position.y += 0.12;
+      this.headsetGroup.scale.set(sc * 1.38, sc * 1.20, sc * 1.10);
     } else {
       this.headsetGroup.scale.set(sc * (sculpted ? 1.16 : 1), sc * (sculpted ? 1.20 : 1), sc);
     }
