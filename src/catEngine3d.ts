@@ -519,6 +519,8 @@ interface HeadsetPalette {
   micLed: THREE.Color;
   /** Gaming look only — the manga headset keeps LEDs switched off for a clean silhouette. */
   showLed: boolean;
+  /** Manga look only — show the 小八挎包小鱼 earcup decal. */
+  showDecal: boolean;
 }
 
 const GAMING_HEADSET_PALETTE: HeadsetPalette = {
@@ -531,6 +533,7 @@ const GAMING_HEADSET_PALETTE: HeadsetPalette = {
   ledB: new THREE.Color().setRGB(0.24, 0.95, 0.92),
   micLed: new THREE.Color().setRGB(0.22, 0.97, 0.82),
   showLed: true,
+  showDecal: false,
 };
 
 function scaleHexColor(hex: string, factor: number): string {
@@ -541,24 +544,71 @@ function shiftHexColor(hex: string, h: number, s: number, l: number): string {
   return `#${new THREE.Color(hex).offsetHSL(h, s, l).getHexString()}`;
 }
 
+let fishTextureCache: THREE.CanvasTexture | null = null;
+
+/**
+ * The little blue fish from 小八's crossbody bag, traced 1:1 from the owner's reference
+ * (issue DEV-168 attachment): plump body facing left, crescent tail, single dot eye,
+ * flat comic fill with a chunky dark outline.
+ */
+function getFishTexture(): THREE.CanvasTexture {
+  if (fishTextureCache) return fishTextureCache;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+
+  // Body + tail as one chunky outline stroke, drawn on a 128px canvas.
+  g.beginPath();
+  g.moveTo(12, 70); // mouth (front, left)
+  g.quadraticCurveTo(2, 50, 19, 34); // rounded head
+  g.quadraticCurveTo(46, 14, 78, 24); // back dome
+  g.quadraticCurveTo(92, 28, 98, 39); // shoulder into tail
+  g.lineTo(122, 22); // tail top edge
+  g.quadraticCurveTo(110, 58, 122, 92); // concave trailing edge
+  g.lineTo(98, 81); // tail bottom edge back to body
+  g.quadraticCurveTo(82, 100, 52, 97); // belly
+  g.quadraticCurveTo(24, 95, 12, 70); // belly front to mouth
+  g.closePath();
+  g.fillStyle = '#b0d0e8';
+  g.fill();
+  g.strokeStyle = '#33363f';
+  g.lineWidth = 6.5;
+  g.stroke();
+
+  // Dot eye near the front-top, like the reference.
+  g.fillStyle = '#33363f';
+  g.beginPath();
+  g.arc(31, 46, 5.2, 0, Math.PI * 2);
+  g.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  fishTextureCache = tex;
+  return tex;
+}
+
 function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
   const outline = skin.outlineColor ?? '#412521';
-  // 小八's headphones are a simple pink comic prop: every trim part melts into the
-  // shell pink, the glowing LED ring stays switched off, and all shades derive
-  // from the comic blush color.
-  const blush = skin.blushColor ?? '#ffc2ca';
-  const shellPink = shiftHexColor(blush, 0, 0.20, -0.08);
+  // 小八's headphones are a white comic prop with dark outline: every trim part melts
+  // into the shell white, the glowing LED ring stays switched off, and each earcup
+  // carries the little blue fish from the crossbody bag (see getFishTexture).
+  const white = skin.furColor ?? '#faf8f7';
   return {
-    // Pink plush shells with a soft comic-brown rim instead of glossy charcoal.
-    shell: { base: shellPink, spec: 0.07, rim: outline, rimAmt: 0.20 },
-    pad: { base: scaleHexColor(shellPink, 0.90), spec: 0.05, rim: outline, rimAmt: 0.12 },
-    // Rims, caps, yokes and sliders share the shell pink for a minimal two-tone look.
-    metal: { base: shellPink, spec: 0.08, rim: outline, rimAmt: 0.12 },
+    // White plush shells with a dark comic rim instead of glossy charcoal.
+    shell: { base: white, spec: 0.06, rim: outline, rimAmt: 0.22 },
+    pad: { base: scaleHexColor(white, 0.92), spec: 0.05, rim: outline, rimAmt: 0.12 },
+    // Rims, caps, yokes and sliders share the shell white for a minimal two-tone look.
+    metal: { base: white, spec: 0.08, rim: outline, rimAmt: 0.12 },
     boom: { base: outline, spec: 0.10, rim: outline, rimAmt: 0.14 },
-    ledA: new THREE.Color(shiftHexColor(blush, 0, 0.05, 0.12)),
-    ledB: new THREE.Color(shellPink),
-    micLed: new THREE.Color(blush),
+    ledA: new THREE.Color(white),
+    ledB: new THREE.Color(white),
+    micLed: new THREE.Color(white),
     showLed: false,
+    showDecal: true,
   };
 }
 
@@ -806,6 +856,7 @@ export class KuroCatEngine3D {
   private headsetLedMesh: THREE.Mesh | null = null;
   private headsetMicLedMesh: THREE.Mesh | null = null;
   private headsetLedOn = true;
+  private readonly headsetDecalMeshes: THREE.Mesh[] = [];
   private readonly headsetLedMat = new THREE.MeshBasicMaterial({ color: '#d4f53d' });
   private readonly headsetMicLedMat = new THREE.MeshBasicMaterial({ color: '#52f7d4' });
   private readonly sHeadset = new Spring1D(0, 5.4, 0.70);
@@ -1573,6 +1624,21 @@ export class KuroCatEngine3D {
     this.headsetMicLedMesh = micLed;
     this.headsetGroup.add(micLed);
 
+    // Earcup decals: the crossbody-bag fish sits on the flat center-cap face of each
+    // cup (hidden for gaming, whose titanium cap stays bare).
+    const fishTex = getFishTexture();
+    for (const s of [-1, 1] as const) {
+      const decal = new THREE.Mesh(
+        new THREE.CircleGeometry(0.08, 24),
+        new THREE.MeshBasicMaterial({ map: fishTex, transparent: true, depthWrite: false }),
+      );
+      decal.position.set(s * 0.851, 0.045, 0.012);
+      decal.rotation.y = s * Math.PI / 2;
+      decal.renderOrder = 4;
+      this.headsetDecalMeshes.push(decal);
+      this.headsetGroup.add(decal);
+    }
+
     this.headsetGroup.visible = false;
     this.headMount.add(this.headsetGroup);
   }
@@ -1599,6 +1665,7 @@ export class KuroCatEngine3D {
     this.headsetLedOn = palette.showLed;
     if (this.headsetLedMesh) this.headsetLedMesh.visible = palette.showLed;
     if (this.headsetMicLedMesh) this.headsetMicLedMesh.visible = palette.showLed;
+    for (const decal of this.headsetDecalMeshes) decal.visible = palette.showDecal;
   }
 
   private radiusAtY(y: number): number {
