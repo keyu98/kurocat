@@ -2575,7 +2575,7 @@ export class KuroCatEngine3D {
     return paw.down ? 0 : smoothstep(0, .19, this.elapsed - liftAt);
   }
 
-  private stepHachiwareToKeys(dt: number, pickup: number, catCanType: boolean): number {
+  private stepHachiwareAtDesk(dt: number, pickup: number, catCanType: boolean): number {
     const sideStep = (keyX: number) => {
       const offset = keyX - this.homePos.x;
       return Math.sign(offset) * clamp((Math.abs(offset) - .32) * .71, 0, .42);
@@ -2596,15 +2596,16 @@ export class KuroCatEngine3D {
       x = mix(x, sideStep(key.x), assist);
       z = Math.max(z, clamp(key.z - 1.04, 0, .25) * assist);
     }
-    const atKeyboard = catCanType && !this.privacyMode && !this.edgePeek && !this.tailPickerActive && !this.asleep &&
-      (reach + assist > 0 || this.elapsed - lead.t0 < .50);
-    const prone = clamp(this.sHachiwareProne.step(atKeyboard ? 1 - pickup : 0, dt), 0, 1);
-    if (!atKeyboard && reach + assist === 0 && !this.edgePeek && this.isMousing() && !this.privacyMode) {
+    const canUseDesk = !this.privacyMode && !this.edgePeek && !this.tailPickerActive && !this.asleep;
+    const atKeyboard = canUseDesk && catCanType && (reach + assist > 0 || this.elapsed - lead.t0 < .50);
+    const atMouse = canUseDesk && !this.pickup.moving && this.isMousing();
+    const motion = 1 - pickup;
+    const prone = clamp(this.sHachiwareProne.step(atKeyboard || atMouse ? motion : 0, dt), 0, 1);
+    if (atMouse && !atKeyboard) {
       const mouse = this.desk.mouseTopWorld(this.tmpV1);
       x = clamp(mouse.x + .48, -.64, 0);
       z = clamp(mouse.z - .61, 0, .54);
     }
-    const motion = 1 - pickup;
     this.catRoot.position.x += this.sHachiwareStepX.step(x * motion, dt) + .08 * prone;
     this.catRoot.position.y -= .43 * prone;
     this.catRoot.position.z += this.sHachiwareStepZ.step(z * motion, dt) + .23 * prone;
@@ -2690,7 +2691,7 @@ export class KuroCatEngine3D {
     this.catRoot.rotation.set(pickup.pitch, 0, pickup.roll, 'YXZ');
     this.catRoot.scale.setScalar(SOLO_CAT_SCALE);
     placePickedUpCat(this.catRoot, hachiware?.shadow ?? this.catShadow, pickup);
-    const hachiwareProne = hachiware ? this.stepHachiwareToKeys(dt, pickup.amount, !swatPose) : 0;
+    const hachiwareProne = hachiware ? this.stepHachiwareAtDesk(dt, pickup.amount, !swatPose) : 0;
     hachiware?.setTypingPose(hachiwareProne);
     poseCarriedHindPaws(this.hindPaws, Boolean(longhair?.shorthair), pickup.relax);
 
@@ -3155,7 +3156,7 @@ export class KuroCatEngine3D {
         paw.last.copy(paw.pos);
         return;
       }
-      const activeForMouse = isLeft && mousing && !swatFreesMousePaw && hachiwareProne < .28;
+      const activeForMouse = isLeft && mousing && !swatFreesMousePaw;
       const release = hachiware ? this.hachiwarePawReturn(paw) : 1;
       const activeForKey = hachiware ? release < 1
         : Boolean(paw.keyId && (paw.down || t - paw.t0 < 0.52)) && !this.asleep && !this.privacyMode;
