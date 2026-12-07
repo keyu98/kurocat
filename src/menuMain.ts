@@ -4,7 +4,7 @@ import { normalizeSwatChance } from './headPatSwat';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
-import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DEFAULT_OBS_PORT, INTERACTION_MODES, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
+import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DEFAULT_OBS_PORT, HACHIWARE, INTERACTION_MODES, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
 import { toggleFeatherWand } from './wandMenu';
 import type { KeyboardLayoutId } from './keyboardLayout';
 
@@ -32,6 +32,7 @@ interface AppSettings {
   collarColor?: CollarColorId;
   headPatSwatChance?: number;
   headphoneMode?: 'auto' | 'on' | 'off';
+  hideKeyboard?: boolean;
 }
 
 interface UpdateInfo {
@@ -88,6 +89,7 @@ let settings: AppSettings = {
   renderMode: '3d',
   collarColor: 'none',
   headphoneMode: 'off',
+  hideKeyboard: false,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -267,6 +269,17 @@ function syncUI(): void {
   const headphoneRowEl = document.getElementById('headphone-row');
   if (headphoneRowEl) {
     headphoneRowEl.classList.toggle('hidden', settings.catBreed === 'dafeiyu');
+  }
+
+  setCheck('chk-hide-keyboard', Boolean(settings.hideKeyboard));
+  const soundBtnEl = document.getElementById('btn-toggle-sound');
+  if (soundBtnEl) {
+    // 小八是会说话的猫，没有摸头呼噜声
+    soundBtnEl.classList.toggle('hidden', activeCat?.id === HACHIWARE.id);
+  }
+  const hideKeyboardBtnEl = document.getElementById('btn-toggle-hide-keyboard');
+  if (hideKeyboardBtnEl) {
+    hideKeyboardBtnEl.classList.toggle('hidden', activeCat?.id !== HACHIWARE.id);
   }
 
   const headerEl = document.getElementById('menu-header');
@@ -590,6 +603,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-autostart':
         void applySettingsPatch({ autostart: !settings.autostart });
+        break;
+      case 'toggle-hide-keyboard':
+        void applySettingsPatch({ hideKeyboard: !settings.hideKeyboard });
         break;
       case 'toggle-obs': {
         const nextObs = !settings.obsEnabled;

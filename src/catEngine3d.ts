@@ -1028,6 +1028,7 @@ export class KuroCatEngine3D {
   private readonly sHachiwareStepZ = new Spring1D(0, 7, .91);
   private readonly sHachiwareProne = new Spring1D(0, 5.4, .95);
   private nextHachiwarePaw: 'L' | 'R' = 'L';
+  private keyboardHidden = false;
 
   private paws: { L: PawTrack3D; R: PawTrack3D };
   private tailTap = {
@@ -2147,6 +2148,7 @@ export class KuroCatEngine3D {
       } else this.hachiware.setSkin(skin);
     }
     if (this.hachiware) this.hachiware.root.visible = sculptedHachiware;
+    this.applyKeyboardVisibility();
     this.desk.setComicKeyboard(sculptedHachiware);
     this.catShadow.visible = !sculptedHachiware;
     const showGeneric = !this.longhairActive && !sculptedHachiware;
@@ -2236,6 +2238,26 @@ export class KuroCatEngine3D {
     this.paws.L.keyId = null;
     this.paws.R.keyId = null;
     this.tailTap.keyId = null;
+  }
+
+  private isKeyboardHiddenNow(): boolean {
+    return this.keyboardHidden && this.hachiware?.root.visible === true;
+  }
+
+  private applyKeyboardVisibility(): void {
+    const visible = !this.isKeyboardHiddenNow();
+    if (this.desk.deskGroup.visible !== visible) {
+      this.desk.deskGroup.visible = visible;
+      this.wakeRendering();
+    }
+  }
+
+  public setKeyboardHidden(hidden: boolean): void {
+    const next = Boolean(hidden);
+    if (next === this.keyboardHidden) return;
+    this.keyboardHidden = next;
+    if (this.isKeyboardHiddenNow()) this.clearHachiwarePaws();
+    this.applyKeyboardVisibility();
   }
 
   public setTailKeyConfig(mode: TailKeyMode, keyIds: readonly string[]): void {
@@ -2662,7 +2684,7 @@ export class KuroCatEngine3D {
   }
 
   private spawnKeyPopup(keyId: string, label: string, side: -1 | 1): void {
-    if (this.edgePeek) return;
+    if (this.edgePeek || this.isKeyboardHiddenNow()) return;
     const clean = label.length > 6 ? label.slice(0, 6) : label;
     const { tex, aspect } = getPopupTexture(clean, !this.cooperation && Boolean(this.hachiware?.root.visible));
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
@@ -2780,6 +2802,13 @@ export class KuroCatEngine3D {
   }
 
   private stepHachiwareAtDesk(dt: number, pickup: number, catCanType: boolean): number {
+    if (this.isKeyboardHiddenNow()) {
+      // 键盘隐藏后小八不再趴低打字，保持默认站立姿势
+      this.clearHachiwarePaws();
+      this.sHachiwareStepX.step(0, dt);
+      this.sHachiwareStepZ.step(0, dt);
+      return clamp(this.sHachiwareProne.step(0, dt), 0, 1);
+    }
     const sideStep = (keyX: number) => {
       const offset = keyX - this.homePos.x;
       return Math.sign(offset) * clamp((Math.abs(offset) - .32) * .71, 0, .42);

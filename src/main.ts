@@ -50,6 +50,7 @@ interface AppSettings {
   collarColor?: CollarColorId;
   headPatSwatChance?: number;
   headphoneMode?: HeadphoneMode;
+  hideKeyboard?: boolean;
 }
 
 type InputEvent =
@@ -157,6 +158,7 @@ let settings: AppSettings = {
   renderMode: '3d',
   collarColor: 'none',
   headphoneMode: 'off',
+  hideKeyboard: false,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -323,6 +325,7 @@ function syncEngine3DState(): void {
 
   engine3d.setHeadPatSwatChance(settings.headPatSwatChance);
   engine3d.showKeyBubbles = settings.showKeyBubbles;
+  engine3d.setKeyboardHidden(Boolean(settings.hideKeyboard));
   engine3d.setRenderStyle('3d');
   if (!duoSkins && activeCat) engine3d.setCatSkin(activeCat, animateAppearance);
   engine3d.setCollar(collar);
@@ -503,6 +506,17 @@ function syncMenuUI(): void {
   const headphoneRowEl = document.getElementById('headphone-row');
   if (headphoneRowEl) {
     headphoneRowEl.classList.toggle('hidden', settings.catBreed === 'dafeiyu');
+  }
+
+  setCheck('chk-hide-keyboard', Boolean(settings.hideKeyboard));
+  const soundBtnEl = document.getElementById('btn-toggle-sound');
+  if (soundBtnEl) {
+    // 小八是会说话的猫，没有摸头呼噜声
+    soundBtnEl.classList.toggle('hidden', activeCat?.id === HACHIWARE.id);
+  }
+  const hideKeyboardBtnEl = document.getElementById('btn-toggle-hide-keyboard');
+  if (hideKeyboardBtnEl) {
+    hideKeyboardBtnEl.classList.toggle('hidden', activeCat?.id !== HACHIWARE.id);
   }
 
   const headerEl = document.getElementById('menu-header');
@@ -1417,6 +1431,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-autostart':
         void applySettingsPatch({ autostart: !settings.autostart });
+        break;
+      case 'toggle-hide-keyboard':
+        void applySettingsPatch({ hideKeyboard: !settings.hideKeyboard });
         break;
       case 'toggle-mcp':
         void applySettingsPatch({ mcpEnabled: !settings.mcpEnabled });
