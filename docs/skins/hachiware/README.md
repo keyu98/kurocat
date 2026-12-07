@@ -24,3 +24,32 @@
 - `npm run preview:hachiware -- <输出目录> --expressions` 输出各表情正面和 126 像素宽的缩小样张。
 - `npm run preview:hachiware -- <输出目录> hachiware --compare <参考图.png>` 额外输出无键盘的干净站姿图，并生成与参考图左右并排对比的 `hachiware-compare.png`。
 - `npm run test:duo:browser -- --capture-hachiware` 验证小八各交互入口及土豆、发财和双猫同屏回归，并把小八交互截图保存到系统临时目录。
+
+## 发布小八版检查清单
+
+小八版的版本分发站是独立仓库 [keyu98/chiikawa-hachiware](https://github.com/keyu98/chiikawa-hachiware) 里的静态页面，版本列表数据**手动维护**：每次在本仓库发布小八版 Release 后，记得同步更新该仓库 `index.html` 中的 `RELEASES` 数据，并 push 到其 `main`（push 后 Pages 自动部署）。线上地址：https://kyle-z.com/chiikawa-hachiware/
+
+要改的字段（新增版本时把新对象放在 `RELEASES` 数组最前面）：
+
+| 字段 | 说明 |
+| --- | --- |
+| `version` | 版本号，如 `v5.1.9`。 |
+| `tag` | Release 标签，命名规律 `v<版本>-hachiware`。 |
+| `date` | 发布日期（YYYY-MM-DD）。 |
+| `latest` | 仅最新版本为 `true`，同时把上一个版本的 `latest` 改为 `false`。 |
+| `notes` | 精简中文更新说明，逐条列出。 |
+| `assets` | 下载按钮：`name` 为按钮文案，`file` 为资产文件名，`size` 为文件大小（MB）。 |
+
+资产文件名命名规律（与 [hachiware-release.yml](../../.github/workflows/hachiware-release.yml) 产物一致）：
+
+- Windows：`KuroCatHachiware-Windows-x64-v<版本>.exe`
+- macOS DMG：`KuroCatHachiware-macOS-universal-v<版本>.dmg`
+- macOS 应用内更新包：`KuroCatHachiware-macOS-universal-v<版本>.app.tar.gz`
+
+只要新 Release 资产沿用以上命名，下载链接无需改动——按钮地址由 `tag + file` 自动拼出；只有命名变化或资产增减时才需要同步调整 `assets`。
+
+验证方式：
+
+1. 本地用浏览器打开 `index.html`，确认新版本卡片、按钮文案与大小显示正确；
+2. push 后访问 https://kyle-z.com/chiikawa-hachiware/ 确认线上已更新；
+3. 抽查新版本的下载按钮地址返回 200（如 `curl -sIL -o /dev/null -w '%{http_code}' <下载地址>`）。
