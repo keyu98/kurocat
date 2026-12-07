@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KuroCat 小八版 — 下载与版本记录</title>
+<meta name="description" content="KuroCat 小八版（Hachiware）桌宠官方下载页：Windows x64 与 macOS Universal 安装包、版本记录与更新说明。">
+<style>
+  :root {
+    --blue: #6db3e0;
+    --blue-deep: #3f8fc4;
+    --blue-soft: #e8f3fb;
+    --ink: #243b4d;
+    --ink-soft: #54708a;
+    --white: #ffffff;
+    --line: #cfe4f2;
+    --shadow: 0 6px 24px rgba(63, 143, 196, 0.14);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: linear-gradient(180deg, #f4faff 0%, #ffffff 340px);
+    line-height: 1.7;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 0 20px; }
+
+  header.hero { padding: 64px 0 40px; text-align: center; }
+  .hero-badge {
+    display: inline-block; padding: 4px 14px; border-radius: 999px;
+    background: var(--blue-soft); color: var(--blue-deep);
+    font-size: 13px; letter-spacing: 2px; margin-bottom: 18px;
+  }
+  .hero h1 { font-size: 34px; letter-spacing: 1px; }
+  .hero h1 .accent { color: var(--blue-deep); }
+  .hero p.sub { color: var(--ink-soft); max-width: 620px; margin: 14px auto 0; }
+
+  .latest {
+    margin: 34px auto 0; max-width: 620px;
+    background: var(--white); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: var(--shadow); padding: 22px 26px; text-align: left;
+  }
+  .latest h2 { font-size: 18px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .tag {
+    font-size: 12px; padding: 2px 10px; border-radius: 999px;
+    background: var(--blue); color: #fff;
+  }
+  .tag.ghost { background: var(--blue-soft); color: var(--blue-deep); }
+  .latest .meta { color: var(--ink-soft); font-size: 13px; margin-top: 4px; }
+  .dl-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 18px; border-radius: 10px; text-decoration: none;
+    font-size: 14px; font-weight: 600; border: 1px solid transparent;
+  }
+  .btn.primary { background: var(--blue-deep); color: #fff; }
+  .btn.primary:hover { background: #357cae; }
+  .btn.secondary { background: var(--white); color: var(--blue-deep); border-color: var(--blue); }
+  .btn.secondary:hover { background: var(--blue-soft); }
+  .btn .size { font-weight: 400; font-size: 12px; opacity: .75; }
+
+  section { padding: 40px 0; }
+  section h2.title {
+    font-size: 22px; margin-bottom: 6px;
+    padding-left: 12px; border-left: 4px solid var(--blue);
+  }
+  section .hint { color: var(--ink-soft); font-size: 14px; margin-bottom: 20px; }
+
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .feature {
+    background: var(--white); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .feature h3 { font-size: 15px; margin-bottom: 4px; color: var(--blue-deep); }
+  .feature p { font-size: 13px; color: var(--ink-soft); }
+
+  .release {
+    background: var(--white); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: var(--shadow); padding: 22px 26px; margin-bottom: 18px;
+  }
+  .release-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .release-head h3 { font-size: 18px; }
+  .release .date { color: var(--ink-soft); font-size: 13px; }
+  .release .notes { font-size: 14px; color: var(--ink-soft); margin-top: 6px; }
+  .release .notes ul { margin: 6px 0 0 20px; }
+  .release .dl-row { margin-top: 14px; }
+
+  .callout {
+    background: var(--blue-soft); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 18px; font-size: 14px; color: var(--ink);
+  }
+  .callout code {
+    background: #fff; border: 1px solid var(--line); border-radius: 6px;
+    padding: 1px 6px; font-size: 12.5px;
+  }
+
+  footer {
+    border-top: 1px solid var(--line); margin-top: 30px; padding: 26px 0 40px;
+    color: var(--ink-soft); font-size: 13px; text-align: center;
+  }
+  footer a { color: var(--blue-deep); }
+
+  @media (max-width: 560px) {
+    .hero h1 { font-size: 26px; }
+    .btn { width: 100%; justify-content: center; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="hero-badge">KuroCat · Hachiware Edition</span>
+    <h1>KuroCat <span class="accent">小八版</span></h1>
+    <p class="sub">以「小八（Hachiware）」为默认形象的透明置顶桌宠：趴键盘打字、摸头表情、屏幕边缘探头、逗猫棒、钓鱼与鱼类图鉴、OBS 浏览器源与隐私模式。支持 Windows x64 与 macOS Universal。</p>
+
+    <div class="latest" id="latest">
+      <h2>
+        最新版本 <span id="latest-version">v5.1.8</span>
+        <span class="tag">Latest</span>
+        <span class="tag ghost" id="latest-date">2026-12-07</span>
+      </h2>
+      <p class="meta" id="latest-notes">修复小八应用内更新检查，并更新桌面图标。</p>
+      <div class="dl-row" id="latest-downloads"></div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <section id="features">
+    <h2 class="title">小八版能做什么</h2>
+    <p class="hint">小八版是独立于「土豆和发财」双猫版的发行线，设置、开机自启、OBS 端口和应用内更新互不影响。</p>
+    <div class="features">
+      <div class="feature">
+        <h3>趴键盘打字</h3>
+        <p>双手搭键、左右交替触键，配合专注脸；停下来会恢复全身。</p>
+      </div>
+      <div class="feature">
+        <h3>摸头与表情</h3>
+        <p>摸头、惊吓、惹恼、甩出泪滴等多套表情随互动切换。</p>
+      </div>
+      <div class="feature">
+        <h3>屏幕边缘探头</h3>
+        <p>在屏幕边缘抬头探看，短手贴住边缘，随时待命。</p>
+      </div>
+      <div class="feature">
+        <h3>逗猫棒与钓鱼</h3>
+        <p>追羽、蓄力、拍击一套动作；抱竿钓鱼，捕获进鱼篓并计入图鉴。</p>
+      </div>
+      <div class="feature">
+        <h3>OBS 浏览器源</h3>
+        <p>内置 OBS 输出地址（默认 <code style="background:#fff;border:1px solid var(--line);border-radius:6px;padding:0 6px;font-size:12.5px">http://127.0.0.1:27422/obs</code>），可直接接入直播。</p>
+      </div>
+      <div class="feature">
+        <h3>应用内更新</h3>
+        <p>「检查更新」只查找 <code style="background:#fff;border:1px solid var(--line);border-radius:6px;padding:0 6px;font-size:12.5px">-hachiware</code> 发布，下载包校验 SHA-256 后自动替换并重启。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="releases">
+    <h2 class="title">版本与下载</h2>
+    <p class="hint">安装包直接引用 GitHub Releases 资产；完整更新日志见各版本 Release 页面。</p>
+    <div id="release-list"></div>
+  </section>
+
+  <section id="notes">
+    <h2 class="title">安装须知</h2>
+    <div class="callout" style="margin-bottom:14px">
+      <strong>macOS 签名：</strong>安装包使用 ad hoc（临时）签名，首次打开可能需要在「系统设置 → 隐私与安全性」中允许；升级后系统可能要求重新授予<strong>辅助功能</strong>和<strong>输入监控</strong>权限。
+    </div>
+    <div class="callout">
+      <strong>数据位置：</strong>设置保存在 Windows 的 <code>%APPDATA%\kuro-cat-hachiware\settings.json</code> 或 macOS 的 <code>~/Library/Application Support/kuro-cat-hachiware/settings.json</code>，升级保留角色与设置。
+    </div>
+  </section>
+
+</div>
+
+<footer>
+  <div class="wrap">
+    <p>页面源码位于仓库 <a href="https://github.com/keyu98/kurocat/tree/main/site">site/</a> 目录，由 GitHub Actions 发布到本页。</p>
+    <p><a href="https://github.com/keyu98/kurocat/releases">GitHub Releases</a> · <a href="https://github.com/keyu98/kurocat">项目仓库</a> · <a href="https://github.com/keyu98/kurocat/blob/main/docs/skins/hachiware/README.md">小八造型记录</a></p>
+  </div>
+</footer>
+
+<script>
+// 版本数据：与 GitHub Releases（-hachiware 标签）保持一致，新增版本时在 RELEASES 前部追加。
+const RELEASES = [
+  {
+    version: "v5.1.8",
+    tag: "v5.1.8-hachiware",
+    date: "2026-12-07",
+    latest: true,
+    notes: ["修复小八应用内更新检查，并更新桌面图标。"],
+    assets: [
+      { name: "Windows x64 便携版", file: "KuroCatHachiware-Windows-x64-v5.1.8.exe", size: "4.7 MB" },
+      { name: "macOS Universal DMG", file: "KuroCatHachiware-macOS-universal-v5.1.8.dmg", size: "5.7 MB" },
+      { name: "macOS 应用内更新包", file: "KuroCatHachiware-macOS-universal-v5.1.8.app.tar.gz", size: "5.3 MB" }
+    ]
+  },
+  {
+    version: "v5.1.7",
+    tag: "v5.1.7-hachiware",
+    date: "2026-12-07",
+    latest: false,
+    notes: [
+      "小八版首个独立发行版：设置、开机自启、OBS 端口和应用内更新独立于「土豆和发财」。",
+      "支持打字、摸头表情、边缘探头、逗猫棒、钓鱼与鱼类图鉴、OBS 浏览器源和隐私模式。"
+    ],
+    assets: [
+      { name: "Windows x64 便携版", file: "KuroCatHachiware-Windows-x64-v5.1.7.exe", size: "4.7 MB" },
+      { name: "macOS Universal DMG", file: "KuroCatHachiware-macOS-universal-v5.1.7.dmg", size: "5.7 MB" },
+      { name: "macOS 应用内更新包", file: "KuroCatHachiware-macOS-universal-v5.1.7.app.tar.gz", size: "5.2 MB" }
+    ]
+  }
+];
+
+const REPO = "keyu98/kurocat";
+const assetUrl = (tag, file) => `https://github.com/${REPO}/releases/download/${tag}/${file}`;
+const releaseUrl = (tag) => `https://github.com/${REPO}/releases/tag/${tag}`;
+
+function downloadButtons(release, primary) {
+  return release.assets.map(a =>
+    `<a class="btn ${primary ? "primary" : "secondary"}" href="${assetUrl(release.tag, a.file)}">${a.name}<span class="size">${a.size}</span></a>`
+  ).join("") +
+  `<a class="btn secondary" href="${releaseUrl(release.tag)}" target="_blank" rel="noopener">Release 页面</a>`;
+}
+
+function render() {
+  const latest = RELEASES.find(r => r.latest) || RELEASES[0];
+  document.getElementById("latest-version").textContent = latest.version;
+  document.getElementById("latest-date").textContent = latest.date;
+  document.getElementById("latest-notes").textContent = latest.notes[0];
+  document.getElementById("latest-downloads").innerHTML = downloadButtons(latest, true);
+
+  document.getElementById("release-list").innerHTML = RELEASES.map(r => `
+    <div class="release">
+      <div class="release-head">
+        <h3>${r.version}</h3>
+        ${r.latest ? '<span class="tag">Latest</span>' : ""}
+        <span class="date">${r.date} · ${r.tag}</span>
+      </div>
+      <div class="notes"><ul>${r.notes.map(n => `<li>${n}</li>`).join("")}</ul></div>
+      <div class="dl-row">${downloadButtons(r, false)}</div>
+    </div>
+  `).join("");
+}
+
+render();
+</script>
+</body>
+</html>
