@@ -2,6 +2,7 @@
 // from the desktop engine. Usage: node scripts/preview-hachiware.mjs [outDir] [appearance...]
 // --typing  captures the prone typing pose instead of the standing views
 // --turntable  captures the shared model at matched scale from front, side and rear
+// --expressions  captures the face presets and two small-size proofs
 // --compare <reference.png>  also captures a clean no-keyboard view and writes
 //   hachiware-compare.png with the reference and the render side by side
 import assert from 'node:assert/strict';
@@ -13,6 +14,7 @@ import { chromium } from 'playwright';
 const outDir = process.argv[2] || 'hachiware-preview';
 const typing = process.argv.includes('--typing');
 const turntable = process.argv.includes('--turntable');
+const expressions = process.argv.includes('--expressions');
 const compareIndex = process.argv.indexOf('--compare');
 const compareRef = compareIndex >= 0 ? process.argv[compareIndex + 1] : null;
 mkdirSync(outDir, { recursive: true });
@@ -74,12 +76,12 @@ try {
   });
   const canvas = page.locator('#pet-canvas-3d');
   const requested = process.argv.slice(3).filter((arg, i, all) => !arg.startsWith('--') && all[i - 1] !== '--compare');
-  const appearances = requested.length ? requested : typing || turntable ? ['hachiware'] : ['hachiware', 'tudou'];
+  const appearances = requested.length ? requested : typing || turntable || expressions ? ['hachiware'] : ['hachiware', 'tudou'];
   for (const appearance of appearances) {
     await page.goto(`http://127.0.0.1:${port}/?appearance=${appearance}`);
     await canvas.waitFor({ state: 'visible' });
     if (appearance === 'hachiware') {
-      await page.evaluate(async ({ typing, turntable }) => {
+      const facePresets = await page.evaluate(async ({ typing, study }) => {
         const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
         const resize = KuroCatEngine3D.prototype.resize;
         let engine;
@@ -101,15 +103,16 @@ try {
           engine.renderer.render(engine.scene, engine.camera);
         };
         window.__hachiwareEngine = engine;
-        if (turntable) {
+        if (study) {
           const { hachiwarePawRest } = await import('/src/hachiware3d.ts');
+          const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
           const model = engine.hachiware;
           engine.desk.deskGroup.visible = engine.catRoot.visible = false;
           engine.scene.add(model.root);
           model.shadow.matrixAutoUpdate = true;
           model.setTypingPose(0);
           model.poseHead({ x: 0, z: 0, squash: 0 }, { pitch: 0, yaw: 0, roll: 0 }, 0);
-          model.poseFace(1, 0, 0, 0, 0);
+          model.poseFace('neutral', 1, 0, 0, 0, 0);
           model.poseFeet(0, 0);
           model.wagTail(0, 0, 0);
           const wrist = model.root.position.clone();
@@ -124,8 +127,28 @@ try {
             camera.lookAt(0, 1.12, 0);
             engine.renderer.render(engine.scene, camera);
           };
+          window.renderExpression = (expression) => {
+            model.poseFace(expression, 1, 0, 0, expression === 'angry' ? .42 : 0, 0);
+            window.renderStudyAngle(0);
+          };
+          return Object.keys(HACHIWARE_EXPRESSIONS);
         }
-      }, { typing, turntable });
+        return [];
+      }, { typing, study: turntable || expressions });
+      if (expressions) {
+        for (const face of facePresets) {
+          await page.evaluate((id) => window.renderExpression(id), face);
+          await page.screenshot({ path: join(outDir, `hachiware-face-${face}.png`), omitBackground: true });
+        }
+        await page.setViewportSize({ width: 126, height: 132 });
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        for (const face of ['neutral', 'smile']) {
+          await page.evaluate((id) => window.renderExpression(id), face);
+          await page.screenshot({ path: join(outDir, `hachiware-small-${face}.png`), scale: 'css', omitBackground: true });
+        }
+        await page.setViewportSize({ width: 420, height: 440 });
+        continue;
+      }
       if (turntable) {
         for (const [view, azimuth] of [['front', 0], ['three-quarter', 42], ['side', 90], ['rear', 180]]) {
           await page.evaluate((angle) => window.renderStudyAngle(angle), azimuth);
@@ -186,7 +209,7 @@ try {
       await page.screenshot({ path: join(outDir, `${appearance}-idle.png`), omitBackground: true });
     }
   }
-  if (!typing && !turntable) {
+  if (!typing && !turntable && !expressions) {
     // Capture the inline skin selector with the new entry highlighted.
     await page.goto(`http://127.0.0.1:${port}/?appearance=hachiware`);
     await canvas.waitFor({ state: 'visible' });

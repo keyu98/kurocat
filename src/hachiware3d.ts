@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HACHIWARE, type CatSkinConfig } from './catSkins';
+import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
@@ -104,20 +105,25 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
           #ifdef TUCK
             outlineNormal = normalize(mix(normal, tuckedNormal, uTypingTuck));
           #endif
-          transformed += outlineNormal * 0.030;
+          #ifdef TUCK
+            transformed += outlineNormal * 0.042;
+          #else
+            transformed += outlineNormal * 0.038;
+          #endif
         #endif
         #include <skinning_vertex>
         #include <project_vertex>
         #if defined(OUTLINE) && defined(TUCK)
           // Keep the inflated hull behind the sharp ear joins without shrinking its silhouette.
-          vec4 edgeDepth = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.055, 0.0));
+          vec4 edgeDepth = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.075, 0.0));
           gl_Position.z = gl_Position.w * edgeDepth.z / edgeDepth.w;
         #endif
       }
     `,
     fragmentShader: `
       uniform vec3 uWhite, uBlue, uTailTip, uInk, uEye, uMouth, uBlush;
-      uniform vec4 uFace;
+      uniform vec3 uFace;
+      uniform int uExpression;
       varying vec3 vRest;
       varying float vAlong;
 
@@ -138,6 +144,9 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
         float ends = fill(length(vec2(abs(p.x) - radii.x, p.y)) - width);
         return max(ends, fill(abs(ellipse) - width) * fill(p.y));
       }
+      #ifdef COAT
+        ${hachiwareFaceShader}
+      #endif
       void main() {
         vec3 color = uWhite;
         #ifdef OUTLINE
@@ -149,15 +158,16 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
           #ifdef COAT
             vec2 p = vRest.xy;
             float x = abs(p.x);
-            // A sharp central V, two rounded lobes and a shallower lift at the nape.
-            float front = smoothstep(-0.10, 0.31, vRest.z);
-            float peak = 0.20 * pow(max(0.0, 1.0 - x / 0.56), 1.85);
-            float fringe = 1.685 + peak + 0.09 * smoothstep(0.44, 0.76, x);
-            float nape = 1.645 + 0.08 * pow(max(0.0, 1.0 - x / 0.48), 1.85)
-              + 0.067 * smoothstep(0.44, 0.79, x);
+            // The two lobes turn back up into the ears with continuous tangents.
+            float front = smoothstep(-0.14, 0.36, vRest.z);
+            float roundX = sqrt(x * x + 0.0020) - 0.04472;
+            float fringe = 1.886 - 0.211 * smoothstep(0.0, 0.53, roundX)
+              + 0.12 * smoothstep(0.44, 0.85, x);
+            float nape = 1.652 + 0.077 * (1.0 - smoothstep(0.02, 0.49, x))
+              + 0.068 * smoothstep(0.41, 0.83, x);
             float band = mix(nape, fringe, front);
             color = mix(color, uBlue, fill(band - p.y));
-            color = mix(color, uInk, fill(abs(p.y - band) - 0.016));
+            color = mix(color, uInk, fill(abs(p.y - band) - 0.020));
 
             float face = fill(0.19 - vRest.z);
             vec2 cheek = vec2(x - 0.515, p.y - 1.268);
@@ -172,24 +182,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             }
             color = mix(color, uInk, face * marks);
 
-            float eyeSide = sign(p.x);
-            vec2 eye = p - vec2(eyeSide * 0.276 + uFace.y * 0.020, 1.443 + uFace.z * 0.012);
-            vec2 eyeSize = vec2(0.103, 0.094 * max(0.18, uFace.x));
-            float open = oval(eye, eyeSize);
-            float closed = lowerArc(eye, vec2(0.085, 0.030), 0.014);
-            color = mix(color, uEye, face * mix(closed, open, smoothstep(0.12, 0.36, uFace.x)));
-            vec2 shine = eye / eyeSize;
-            float glint = max(oval(shine - vec2(eyeSide * -0.14, 0.34), vec2(0.43, 0.28)),
-              oval(shine - vec2(eyeSide * -0.04, -0.37), vec2(0.30, 0.095)));
-            color = mix(color, uWhite, face * open * glint * smoothstep(0.24, 0.72, uFace.x));
-            vec2 brow = vec2(x, p.y) - vec2(0.228, 1.600 - uFace.w * 0.025);
-            color = mix(color, uInk, face * line(brow, vec2(-0.013, 0.003), vec2(0.013, -0.003), 0.010));
-
-            vec2 lip = vec2(x, p.y);
-            float smile = lowerArc(lip - vec2(0.063, 1.264), vec2(0.061, 0.046), 0.014);
-            vec2 chin = vec2(x, p.y - 1.158);
-            smile = max(smile, line(chin, vec2(0.0, 0.0), vec2(0.028, 0.011), 0.009));
-            color = mix(color, uMouth, face * smile);
+            color = mix(color, paintHachiwareFace(color, p), face);
           #endif
         #endif
         gl_FragColor = vec4(color, 1.0);
@@ -225,7 +218,8 @@ export class HachiwareModel3D {
     uEye: { value: new THREE.Color() },
     uMouth: { value: new THREE.Color() },
     uBlush: { value: new THREE.Color() },
-    uFace: { value: new THREE.Vector4(1, 0, 0, 0) },
+    uFace: { value: new THREE.Vector3(1, 0, 0) },
+    uExpression: { value: HACHIWARE_EXPRESSIONS.neutral as number },
     uTypingTuck: { value: 0 },
   };
 
@@ -328,8 +322,9 @@ export class HachiwareModel3D {
     this.head.rotation.set(rotation.pitch, rotation.yaw, rotation.roll, 'YXZ');
   }
 
-  poseFace(open: number, gazeX: number, gazeY: number, cross: number, earState: number): void {
-    this.palette.uFace.value.set(open, gazeX, gazeY, cross);
+  poseFace(expression: HachiwareExpression, open: number, gazeX: number, gazeY: number, cross: number, earState: number): void {
+    this.palette.uExpression.value = HACHIWARE_EXPRESSIONS[expression];
+    this.palette.uFace.value.set(expression === 'privacy' ? 0 : open, gazeX, gazeY);
     for (const [index, ear] of this.ears.entries()) {
       const side = index === 0 ? -1 : 1;
       ear.rotation.z = side * (earState * .22 - cross * .26);

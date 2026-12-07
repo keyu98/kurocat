@@ -220,7 +220,8 @@ class HachiwareWandActor implements WandActor {
       { pitch: -.18 * gazeY - .17 * hop, yaw: .24 * gaze, roll: -.11 * gaze + .045 * gait * Math.sin(phase) }, 0);
     const blink = game.time % 3.6;
     const open = blink < .14 ? 1 - Math.sin(blink / .14 * Math.PI) : 1;
-    this.model.poseFace(open, gaze * .45, gazeY, 0, .65 * crouch + .45 * hop);
+    const expression = reach > .62 ? 'smile' : hop > .12 ? 'surprise' : trackToy ? 'focused' : 'neutral';
+    this.model.poseFace(expression, open, gaze * .45, gazeY, 0, .65 * crouch + .45 * hop);
     this.model.poseFeet(phase, gait, hop);
     for (const i of [0, 1]) {
       const side = i === 0 ? -1 : 1;

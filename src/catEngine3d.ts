@@ -2975,8 +2975,16 @@ export class KuroCatEngine3D {
       cross,
       dizzy > 0 ? { weight: dizzy, phase: this.dizzyReducedMotion ? 0 : dizzyAge * 4.0 } : undefined,
     );
-    hachiware?.poseFace(showOpenEye ? 1 - blinkClose : 0, gazeX, gazeY, cross, earState + .32 * hachiwareTap);
     if (hachiware) {
+      const expression = this.privacyMode || this.privacyClose > .45 ? 'privacy'
+        : this.asleep || this.sleepAmt > .45 ? 'sleepy'
+        : dizzy > .25 ? 'tearful'
+        : cross > .34 ? 'angry'
+        : petActive && this.squintAmt > .34 ? 'smile'
+        : hachiwareProne > .22 ? 'focused'
+        : curious > .50 || (this.edgePeek && t - this.edgePeekAt < .72) ? 'surprise'
+        : 'neutral';
+      hachiware.poseFace(expression, showOpenEye ? 1 - blinkClose : 0, gazeX, gazeY, cross, earState + .32 * hachiwareTap);
       const shuffle = clamp(Math.hypot(this.sHachiwareStepX.v, this.sHachiwareStepZ.v) * .20, 0, .55);
       hachiware.poseFeet(t * 39, shuffle * (1 - Math.max(pickup.amount, hachiwareProne)), pickup.relax);
     }

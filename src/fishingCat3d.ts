@@ -142,7 +142,9 @@ export class FishingHachiware3D implements FishingActor {
       { pitch: .14 * down - .16 * bite - .19 * pull, yaw: .31 * gaze, roll: -.07 * gaze + .14 * windup }, 0);
     const blink = (time + .65) % 4.2;
     const open = blink < .13 && bite < .1 ? 1 - Math.sin(blink / .13 * Math.PI) : 1;
-    this.model.poseFace(open, gaze * .55, -.58 * down + .70 * bite, 0, .8 * bite + .36 * pull);
+    const expression = phase === 'bite' && fishing ? 'surprise' : phase === 'rest' && age < 2.1 ? 'smile'
+      : fishing || swipe > .25 ? 'focused' : 'neutral';
+    this.model.poseFace(expression, open, gaze * .55, -.58 * down + .70 * bite, 0, .8 * bite + .36 * pull);
 
     const grip = fishing ? 1 : 0;
     hachiwarePawRest(-1, this.wrist);
