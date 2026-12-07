@@ -497,6 +497,62 @@ function createHeadsetMaterial(
 }
 
 /**
+ * Skin-aware paint job for the shared 3D gaming headset.
+ * `GAMING_HEADSET_PALETTE` preserves the original charcoal / titanium / RGB-LED look;
+ * `mangaHeadsetPalette` re-derives every color from a Chiikawa-style skin so the
+ * headphones read as part of the flat comic character instead of a realistic prop.
+ */
+interface HeadsetPartStyle {
+  base: string;
+  spec: number;
+  rim: string;
+  rimAmt: number;
+}
+
+interface HeadsetPalette {
+  shell: HeadsetPartStyle;
+  pad: HeadsetPartStyle;
+  metal: HeadsetPartStyle;
+  boom: HeadsetPartStyle;
+  ledA: THREE.Color;
+  ledB: THREE.Color;
+  micLed: THREE.Color;
+}
+
+const GAMING_HEADSET_PALETTE: HeadsetPalette = {
+  shell: { base: '#242934', spec: 0.28, rim: '#8da4c9', rimAmt: 0.28 },
+  pad: { base: '#384050', spec: 0.12, rim: '#7f8da6', rimAmt: 0.16 },
+  metal: { base: '#a2afc4', spec: 0.58, rim: '#e6f0ff', rimAmt: 0.34 },
+  boom: { base: '#202530', spec: 0.20, rim: '#7889a6', rimAmt: 0.20 },
+  // Raw working-space floats keep the original lime ↔ cyan breathing exactly as tuned.
+  ledA: new THREE.Color().setRGB(0.83, 0.96, 0.24),
+  ledB: new THREE.Color().setRGB(0.24, 0.95, 0.92),
+  micLed: new THREE.Color().setRGB(0.22, 0.97, 0.82),
+};
+
+function scaleHexColor(hex: string, factor: number): string {
+  return `#${new THREE.Color(hex).multiplyScalar(factor).getHexString()}`;
+}
+
+function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
+  const fur = skin.furColor ?? '#faf8f7';
+  const outline = skin.outlineColor ?? '#412521';
+  const earBlue = skin.earOuterColor ?? '#7ba6c4';
+  return {
+    // Cream plush shells with a soft comic-brown rim instead of glossy charcoal.
+    shell: { base: fur, spec: 0.07, rim: outline, rimAmt: 0.20 },
+    pad: { base: scaleHexColor(fur, 0.88), spec: 0.05, rim: outline, rimAmt: 0.12 },
+    // Titanium parts become the character's blue-grey "hat" plastic.
+    metal: { base: earBlue, spec: 0.18, rim: skin.accentSideColor ?? '#4d84b8', rimAmt: 0.22 },
+    boom: { base: outline, spec: 0.10, rim: outline, rimAmt: 0.14 },
+    // RGB rainbow collapses into a gentle accent-blue breath; the mic dot blushes pink.
+    ledA: new THREE.Color(skin.accentColor ?? '#7fb3e0'),
+    ledB: new THREE.Color(skin.accentSideColor ?? '#4d84b8'),
+    micLed: new THREE.Color(skin.blushColor ?? '#ffc2ca'),
+  };
+}
+
+/**
  * Original KuroCat 3D Engine:
  * Sculpted directly from KuroCat's iconic continuous BODY_SLICES mochi-pear silhouette
  * (NO KeyCat white sticker rim, NO bobblehead neck seam, NO tall KeyCat ears, NO wired mouse).
@@ -728,6 +784,15 @@ export class KuroCatEngine3D {
   private hachiware: HachiwareModel3D | null = null;
   private readonly headsetGroup = new THREE.Group();
   private readonly headsetShaderMats: THREE.ShaderMaterial[] = [];
+  private readonly headsetMats: {
+    shell?: THREE.ShaderMaterial;
+    pad?: THREE.ShaderMaterial;
+    metal?: THREE.ShaderMaterial;
+    boom?: THREE.ShaderMaterial;
+  } = {};
+  private readonly headsetLedA = new THREE.Color().setRGB(0.83, 0.96, 0.24);
+  private readonly headsetLedB = new THREE.Color().setRGB(0.24, 0.95, 0.92);
+  private readonly headsetMicLedColor = new THREE.Color().setRGB(0.22, 0.97, 0.82);
   private readonly headsetLedMat = new THREE.MeshBasicMaterial({ color: '#d4f53d' });
   private readonly headsetMicLedMat = new THREE.MeshBasicMaterial({ color: '#52f7d4' });
   private readonly sHeadset = new Spring1D(0, 5.4, 0.70);
@@ -1325,6 +1390,8 @@ export class KuroCatEngine3D {
    * - Arched padded headband curves cleanly behind the cat's ears (zero ear clipping!)
    * - Plush memory-foam cushions hug the chubby cheeks with brushed-titanium yokes
    * - Luminous KuroCat-lime / cyan-RGB breathing LED rings + curved boom microphone
+   * Colors start as the classic gaming look; `setCatSkin` re-paints them per skin
+   * (漫画风 manga palette for 小八, unchanged for 土豆/发财).
    */
   private buildGamingHeadset(): void {
     const shellMat = createHeadsetMaterial('#242934', 0.28, 0.28, '#8da4c9');
@@ -1332,6 +1399,10 @@ export class KuroCatEngine3D {
     const metalMat = createHeadsetMaterial('#a2afc4', 0.58, 0.34, '#e6f0ff');
     const boomMat = createHeadsetMaterial('#202530', 0.20, 0.20, '#7889a6');
     this.headsetShaderMats.push(shellMat, padMat, metalMat, boomMat);
+    this.headsetMats.shell = shellMat;
+    this.headsetMats.pad = padMat;
+    this.headsetMats.metal = metalMat;
+    this.headsetMats.boom = boomMat;
 
     // Collect static headset meshes by material and merge into 6 single draw calls (was 23 draw calls / 10.2k tris!)
     const shellParts: Array<{ geo: THREE.BufferGeometry; matrix?: THREE.Matrix4 }> = [];
@@ -1491,6 +1562,27 @@ export class KuroCatEngine3D {
     this.headMount.add(this.headsetGroup);
   }
 
+  /** Re-paints the shared headset for the active skin (manga palette for 小八). */
+  private applyHeadsetPalette(palette: HeadsetPalette): void {
+    const parts: Array<['shell' | 'pad' | 'metal' | 'boom', HeadsetPartStyle]> = [
+      ['shell', palette.shell],
+      ['pad', palette.pad],
+      ['metal', palette.metal],
+      ['boom', palette.boom],
+    ];
+    for (const [role, style] of parts) {
+      const mat = this.headsetMats[role];
+      if (!mat) continue;
+      (mat.uniforms.uBase.value as THREE.Color).set(style.base);
+      mat.uniforms.uSpec.value = style.spec;
+      (mat.uniforms.uRim.value as THREE.Color).set(style.rim);
+      mat.uniforms.uRimAmt.value = style.rimAmt;
+    }
+    this.headsetLedA.copy(palette.ledA);
+    this.headsetLedB.copy(palette.ledB);
+    this.headsetMicLedColor.copy(palette.micLed);
+  }
+
   private radiusAtY(y: number): number {
     return sampleCatBodyRadius(this.outlineSamplePts, y);
   }
@@ -1616,12 +1708,17 @@ export class KuroCatEngine3D {
     }
     const rgbMix = 0.5 + 0.5 * Math.sin(t * 2.3 + this.excite * 2.0);
     const pulse = 0.88 + 0.12 * Math.sin(t * 5.2) + this.excite * 0.16;
-    const r = clamp(mix(0.83, 0.24, rgbMix * 0.58) * pulse, 0, 1);
-    const g = clamp(mix(0.96, 0.95, rgbMix * 0.58) * pulse, 0, 1);
-    const b = clamp(mix(0.24, 0.92, rgbMix * 0.58) * pulse, 0, 1);
+    const mixv = rgbMix * 0.58;
+    const r = clamp(mix(this.headsetLedA.r, this.headsetLedB.r, mixv) * pulse, 0, 1);
+    const g = clamp(mix(this.headsetLedA.g, this.headsetLedB.g, mixv) * pulse, 0, 1);
+    const b = clamp(mix(this.headsetLedA.b, this.headsetLedB.b, mixv) * pulse, 0, 1);
     this.headsetLedMat.color.setRGB(r, g, b);
     const micPulse = 0.78 + 0.22 * Math.sin(t * 3.8);
-    this.headsetMicLedMat.color.setRGB(0.22 * micPulse, 0.97 * micPulse, 0.82 * micPulse);
+    this.headsetMicLedMat.color.setRGB(
+      clamp(this.headsetMicLedColor.r * micPulse, 0, 1),
+      clamp(this.headsetMicLedColor.g * micPulse, 0, 1),
+      clamp(this.headsetMicLedColor.b * micPulse, 0, 1),
+    );
   }
 
   // ---- Public API ----
@@ -1966,6 +2063,7 @@ export class KuroCatEngine3D {
     this.desk.setStyle(this.renderStyle);
 
     this.toeMat.color.set(p.toe);
+    this.applyHeadsetPalette(skin.id === HACHIWARE.id ? mangaHeadsetPalette(skin) : GAMING_HEADSET_PALETTE);
     this.whiskerMat.color.set(p.whisker);
     this.whiskerMat.opacity = p.whiskerOpacity;
     this.lidArcMat.color.set(p.lid);
