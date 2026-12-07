@@ -584,27 +584,46 @@ try {
       updateTestSettings({ keyboardLayout: layout });
       const dispatchMouse = (kind, args) => sendNative('kuro-input', { kind, ...args });
       advance(1.5);
-      sendNative('kuro-cursor', { relX: .03, relY: .78, insideWindow: true, overCat: false });
+      const keyboardWidth = () => {
+        const a = g.desk.keyTopWorld('a').project(g.camera);
+        const l = g.desk.keyTopWorld('l').project(g.camera);
+        return Math.abs(l.x - a.x) * g.canvas.clientWidth / 2;
+      };
+      const idleKeyboardWidth = keyboardWidth();
+      const idleCamera = g.camera.position.clone();
+      const canvasSize = () => [g.canvas.clientWidth, g.canvas.clientHeight, g.canvas.width, g.canvas.height].join('/');
+      const idleCanvas = canvasSize();
+      const gl = g.renderer.getContext();
+      const leftEdge = new Uint8Array(4 * gl.drawingBufferHeight);
+      let canvasStable = true;
+      let cameraTravel = 0;
+      let keyboardDrift = 0;
       let margin = 1;
       let tuck = 1;
-      for (const nx of [.03, .12, .06, .12, .06]) {
-        dispatchMouse('mouseMove', { x: 0, y: 0, nx, ny: .78 });
+      let touch = 0;
+      let clipped = false;
+      for (const [nx, ny] of [[0, 0], [1, 0], [0, 1], [1, 1], [.06, .78]]) {
+        sendNative('kuro-cursor', { relX: nx, relY: ny, insideWindow: true, overCat: false });
+        dispatchMouse('mouseMove', { x: 0, y: 0, nx, ny });
         for (let frame = 0; frame < 24; frame++) {
           g.update(1 / 60);
           const [left, top, right, bottom] = g.desktopHeads()[0];
           margin = Math.min(margin, left, top, 1 - right, 1 - bottom);
+          canvasStable &&= canvasSize() === idleCanvas;
+          cameraTravel = Math.max(cameraTravel, g.camera.position.distanceTo(idleCamera));
+          keyboardDrift = Math.max(keyboardDrift, Math.abs(keyboardWidth() - idleKeyboardWidth));
         }
         tuck = Math.min(tuck, g.hachiware.palette.uTypingTuck.value);
+        touch = Math.max(touch, g.paws.L.pos.distanceTo(g.desk.mouseTopWorld()));
+        g.renderer.render(g.scene, g.camera);
+        gl.readPixels(0, 0, 1, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, leftEdge);
+        clipped ||= leftEdge.some((value, index) => index % 4 === 3 && value > 240);
       }
-      g.renderer.render(g.scene, g.camera);
-      const gl = g.renderer.getContext();
-      const leftEdge = new Uint8Array(4 * gl.drawingBufferHeight);
-      gl.readPixels(0, 0, 1, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, leftEdge);
-      const clipped = leftEdge.some((value, index) => index % 4 === 3 && value > 240);
-      const touch = g.paws.L.pos.distanceTo(g.desk.mouseTopWorld());
       const lowerBodyHidden = !g.hachiware.tail.mesh.visible && g.hachiware.feet.every((foot) => !foot.visible);
-      return { margin, clipped, touch, tuck, lowerBodyHidden };
+      return { margin, clipped, touch, tuck, lowerBodyHidden, canvasStable, cameraTravel, keyboardDrift, idleKeyboardWidth };
     }, layout);
+    assert.ok(mouse.canvasStable && mouse.cameraTravel < .001 && mouse.keyboardDrift < .25,
+      `Mouse activity keeps the desktop view stable: ${JSON.stringify({ layout, ...mouse })}`);
     assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04 &&
       mouse.tuck > .86 && mouse.lowerBodyHidden, JSON.stringify({ layout, ...mouse }));
     if (capture && layout === '65') {
@@ -635,7 +654,8 @@ try {
     sendNative('kuro-input', { kind: 'mouseMove', x: 0, y: 0, nx: .51, ny: .66 });
     advance(.30);
     return g.catRoot.position.y > .20 && g.hachiware.feet.every((foot) => foot.visible) &&
-      g.hachiware.palette.uTypingTuck.value < .08;
+      g.hachiware.palette.uTypingTuck.value < .08 &&
+      g.desktopHeads()[0].every((coordinate) => coordinate > 0 && coordinate < 1);
   }), 'Dragging lifts Hachiware out of the desk pose even while the pointer moves');
   await page.mouse.up();
   await page.evaluate(() => finishDrag());

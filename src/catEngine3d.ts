@@ -893,7 +893,6 @@ export class KuroCatEngine3D {
   private readonly sHachiwareStepX = new Spring1D(0, 7, .91);
   private readonly sHachiwareStepZ = new Spring1D(0, 7, .91);
   private readonly sHachiwareProne = new Spring1D(0, 5.4, .95);
-  private readonly sHachiwareMouseFraming = new Spring1D(0, 7, .91);
   private nextHachiwarePaw: 'L' | 'R' = 'L';
 
   private paws: { L: PawTrack3D; R: PawTrack3D };
@@ -1906,7 +1905,6 @@ export class KuroCatEngine3D {
       this.sHachiwareStepX.set(0);
       this.sHachiwareStepZ.set(0);
       this.sHachiwareProne.set(0);
-      this.sHachiwareMouseFraming.set(0);
       if (previousSkin?.id === HACHIWARE.id) this.clearHachiwarePaws();
       if (previousSkin?.id === HACHIWARE.id || skin.id === HACHIWARE.id) {
         this.clearKeyPopups();
@@ -2603,7 +2601,9 @@ export class KuroCatEngine3D {
     const prone = clamp(this.sHachiwareProne.step(atKeyboard || atMouse ? motion : 0, dt), 0, 1);
     if (atMouse && !atKeyboard) {
       const mouse = this.desk.mouseTopWorld(this.tmpV1);
-      x = clamp(mouse.x + .48, -.64, 0);
+      // Keep Hachiware's wide face inside the compact layout at the normal camera distance.
+      const leftStepLimit = this.desk.getLayoutId() === '108' ? -.64 : -.44;
+      x = clamp(mouse.x + .48, leftStepLimit, 0);
       z = clamp(mouse.z - .61, 0, .54);
     }
     this.catRoot.position.x += this.sHachiwareStepX.step(x * motion, dt) + .08 * prone;
@@ -2643,9 +2643,7 @@ export class KuroCatEngine3D {
     const is108 = this.desk.getLayoutId() === '108';
     const carryFraming = pickup.amount * (1 - duoAmount);
     const cameraRise = pickup.height * (1 - duoAmount) * 0.72;
-    const mouseFraming = hachiware ? clamp(this.sHachiwareMouseFraming.step(
-      !this.edgePeek && this.isMousing() ? 1 : 0, dt), 0, 1) : 0;
-    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}|${duoAmount.toFixed(3)}|${carryFraming.toFixed(3)}|${cameraRise.toFixed(3)}|${mouseFraming.toFixed(3)}`;
+    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}|${duoAmount.toFixed(3)}|${carryFraming.toFixed(3)}|${cameraRise.toFixed(3)}`;
     if (camKey !== this.lastCamKey) {
       this.lastCamKey = camKey;
       const baseDist = is108 ? 9.7 : 8.1;
@@ -2654,10 +2652,7 @@ export class KuroCatEngine3D {
       const aspectFitDist = reqHalfW / (tanHalfFov * Math.max(0.55, this.camera.aspect));
       const regularDist = Math.max(baseDist, aspectFitDist) / Math.max(0.25, this.renderScale);
       const handoffDist = 2.04 / (tanHalfFov * Math.max(0.55, this.camera.aspect));
-      // Reaching for the mouse moves Hachiware's wide head left and toward the camera.
-      const mouseDist = Math.max(regularDist, 9.5, 1.86 / (tanHalfFov * this.camera.aspect));
-      const framedDist = mix(regularDist, mouseDist, mouseFraming);
-      const dist = mix(framedDist, Math.max(framedDist, handoffDist), staging) * (1 + carryFraming * 0.12);
+      const dist = mix(regularDist, Math.max(regularDist, handoffDist), staging) * (1 + carryFraming * 0.12);
       this.camera.position.set(
         this.camAnchor.x + Math.sin(az) * Math.cos(el) * dist,
         this.camAnchor.y + cameraRise + Math.sin(el) * dist,
