@@ -116,6 +116,10 @@ pub fn default_head_pat_swat_chance() -> f64 {
     1.0
 }
 
+pub fn default_hide_keyboard() -> bool {
+    false
+}
+
 pub fn normalize_head_pat_swat_chance(value: f64) -> f64 {
     if value.is_finite() {
         value.clamp(0.0, 1.0)
@@ -249,6 +253,8 @@ pub struct AppSettings {
     pub headphone_mode: String,
     #[serde(default = "default_head_pat_swat_chance")]
     pub head_pat_swat_chance: f64,
+    #[serde(default = "default_hide_keyboard")]
+    pub hide_keyboard: bool,
     #[serde(default, rename = "duoCooperation", skip_serializing)]
     legacy_duo_cooperation: bool,
 }
@@ -292,6 +298,7 @@ impl Default for AppSettings {
             collar_color: default_collar_color(),
             headphone_mode: default_headphone_mode(),
             head_pat_swat_chance: default_head_pat_swat_chance(),
+            hide_keyboard: default_hide_keyboard(),
             legacy_duo_cooperation: false,
         }
     }

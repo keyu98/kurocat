@@ -323,6 +323,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &click_through,
             &privacy_guard,
             &key_bubbles,
+            #[cfg(not(feature = "hachiware-only"))]
             &sound_toggle,
             &always_on_top,
             #[cfg(not(any(feature = "tudou-only", feature = "hachiware-only")))]
@@ -360,6 +361,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &click_through,
             &privacy_guard,
             &key_bubbles,
+            #[cfg(not(feature = "hachiware-only"))]
             &sound_toggle,
             &always_on_top,
             #[cfg(not(any(feature = "tudou-only", feature = "hachiware-only")))]
@@ -397,6 +399,7 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             &click_through,
             &privacy_guard,
             &key_bubbles,
+            #[cfg(not(feature = "hachiware-only"))]
             &sound_toggle,
             &always_on_top,
             #[cfg(not(any(feature = "tudou-only", feature = "hachiware-only")))]

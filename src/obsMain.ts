@@ -25,6 +25,7 @@ interface ObsAppSettings {
   collarColor?: CollarColorId;
   headPatSwatChance?: number;
   headphoneMode?: ObsHeadphoneMode;
+  hideKeyboard?: boolean;
 }
 
 type InputEvent =
@@ -139,6 +140,7 @@ function syncObs3D(
     const duoSkins = activeCat?.id === DUO_CAT_ID ? duoCooperationSkins(catList) : null;
     const animateAppearance = active3d && !privacyActive && !overrideBreed;
     engine3d.setHeadPatSwatChance(currentSettings.headPatSwatChance);
+    engine3d.setKeyboardHidden(Boolean(currentSettings.hideKeyboard));
     engine3d.showKeyBubbles = showBubbles;
     engine3d.setRenderStyle('3d');
     if (!duoSkins && activeCat) engine3d.setCatSkin(activeCat, animateAppearance);
