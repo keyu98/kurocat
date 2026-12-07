@@ -521,6 +521,8 @@ interface HeadsetPalette {
   showLed: boolean;
   /** Manga look only — show the 小八挎包小鱼 earcup decal. */
   showDecal: boolean;
+  /** Manga look only — chunky inverted-hull comic outline around every headset part. */
+  showOutline: boolean;
 }
 
 const GAMING_HEADSET_PALETTE: HeadsetPalette = {
@@ -534,6 +536,7 @@ const GAMING_HEADSET_PALETTE: HeadsetPalette = {
   micLed: new THREE.Color().setRGB(0.22, 0.97, 0.82),
   showLed: true,
   showDecal: false,
+  showOutline: false,
 };
 
 function scaleHexColor(hex: string, factor: number): string {
@@ -603,12 +606,13 @@ function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
     pad: { base: scaleHexColor(white, 0.92), spec: 0.05, rim: outline, rimAmt: 0.12 },
     // Rims, caps, yokes and sliders share the shell white for a minimal two-tone look.
     metal: { base: white, spec: 0.08, rim: outline, rimAmt: 0.12 },
-    boom: { base: outline, spec: 0.10, rim: outline, rimAmt: 0.14 },
+    boom: { base: white, spec: 0.08, rim: outline, rimAmt: 0.10 },
     ledA: new THREE.Color(white),
     ledB: new THREE.Color(white),
     micLed: new THREE.Color(white),
     showLed: false,
     showDecal: true,
+    showOutline: true,
   };
 }
 
@@ -857,6 +861,7 @@ export class KuroCatEngine3D {
   private headsetMicLedMesh: THREE.Mesh | null = null;
   private headsetLedOn = true;
   private readonly headsetDecalMeshes: THREE.Mesh[] = [];
+  private readonly headsetOutlineMeshes: THREE.Mesh[] = [];
   private readonly headsetLedMat = new THREE.MeshBasicMaterial({ color: '#d4f53d' });
   private readonly headsetMicLedMat = new THREE.MeshBasicMaterial({ color: '#52f7d4' });
   private readonly sHeadset = new Spring1D(0, 5.4, 0.70);
@@ -1611,13 +1616,26 @@ export class KuroCatEngine3D {
     disposeLater.push(micTipGeo);
 
     this.headsetLedMesh = new THREE.Mesh(mergeStaticGeometries(ledParts), this.headsetLedMat);
-    this.headsetGroup.add(
-      new THREE.Mesh(mergeStaticGeometries(shellParts), shellMat),
-      new THREE.Mesh(mergeStaticGeometries(padParts), padMat),
-      new THREE.Mesh(mergeStaticGeometries(metalParts), metalMat),
-      this.headsetLedMesh,
-    );
+    const shellMesh = new THREE.Mesh(mergeStaticGeometries(shellParts), shellMat);
+    const padMesh = new THREE.Mesh(mergeStaticGeometries(padParts), padMat);
+    const metalMesh = new THREE.Mesh(mergeStaticGeometries(metalParts), metalMat);
+    this.headsetGroup.add(shellMesh, padMesh, metalMesh, this.headsetLedMesh);
     for (const g of disposeLater) g.dispose();
+
+    // Chunky comic outline: BackSide hull clones slightly larger than the source
+    // meshes, shown only for the manga palette (inverted-hull toon outline).
+    const outlineMat = new THREE.MeshBasicMaterial({ color: '#26211f', side: THREE.BackSide });
+    const addOutline = (source: THREE.Mesh, k: number) => {
+      const hull = new THREE.Mesh(source.geometry, outlineMat);
+      hull.scale.setScalar(k);
+      hull.visible = false;
+      this.headsetOutlineMeshes.push(hull);
+      this.headsetGroup.add(hull);
+    };
+    addOutline(shellMesh, 1.045);
+    addOutline(padMesh, 1.06);
+    addOutline(metalMesh, 1.045);
+    addOutline(micArm, 1.22);
 
     const micLed = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), this.headsetMicLedMat);
     micLed.position.set(-0.172, -0.118, 0.588);
@@ -1666,6 +1684,7 @@ export class KuroCatEngine3D {
     if (this.headsetLedMesh) this.headsetLedMesh.visible = palette.showLed;
     if (this.headsetMicLedMesh) this.headsetMicLedMesh.visible = palette.showLed;
     for (const decal of this.headsetDecalMeshes) decal.visible = palette.showDecal;
+    for (const hull of this.headsetOutlineMeshes) hull.visible = palette.showOutline;
   }
 
   private radiusAtY(y: number): number {
