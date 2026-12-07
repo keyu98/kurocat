@@ -606,7 +606,7 @@ function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
     pad: { base: scaleHexColor(sky, 0.90), spec: 0.05, rim: outline, rimAmt: 0.12 },
     // Rims, caps, yokes and sliders share the shell sky blue for a minimal two-tone look.
     metal: { base: sky, spec: 0.08, rim: outline, rimAmt: 0.12 },
-    boom: { base: sky, spec: 0.08, rim: outline, rimAmt: 0.10 },
+    boom: { base: outline, spec: 0.10, rim: outline, rimAmt: 0.14 },
     ledA: new THREE.Color(sky),
     ledB: new THREE.Color(sky),
     micLed: new THREE.Color(sky),
@@ -1635,7 +1635,7 @@ export class KuroCatEngine3D {
     addOutline(shellMesh, 1.045);
     addOutline(padMesh, 1.06);
     addOutline(metalMesh, 1.045);
-    addOutline(micArm, 1.22);
+    // The boom stays a single slim dark rod — no outline hull, so it reads as one line.
 
     const micLed = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), this.headsetMicLedMat);
     micLed.position.set(-0.172, -0.118, 0.588);
