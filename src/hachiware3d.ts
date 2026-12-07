@@ -370,6 +370,10 @@ export class HachiwareModel3D {
     }
   }
 
+  setFrontPawsVisible(visible: boolean): void {
+    for (const arm of this.arms) arm.mesh.visible = visible;
+  }
+
   reachArm(index: number, wrist: THREE.Vector3, elbowLift: number): void {
     const side = index === 0 ? -1 : 1;
     const curve = this.gestureArm;

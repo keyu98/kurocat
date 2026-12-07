@@ -2687,7 +2687,11 @@ export class KuroCatEngine3D {
     this.catRoot.scale.setScalar(SOLO_CAT_SCALE);
     placePickedUpCat(this.catRoot, hachiware?.shadow ?? this.catShadow, pickup);
     const hachiwareProne = hachiware ? this.stepHachiwareAtDesk(dt, pickup.amount, !swatPose) : 0;
-    hachiware?.setTypingPose(hachiwareProne);
+    if (hachiware) {
+      hachiware.setTypingPose(hachiwareProne);
+      // The edge overlay draws both gripping paws.
+      hachiware.setFrontPawsVisible(!this.edgePeek);
+    }
     poseCarriedHindPaws(this.hindPaws, Boolean(longhair?.shorthair), pickup.relax);
 
     // 2) Emotional state machine

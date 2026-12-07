@@ -502,8 +502,12 @@ try {
   await canvas.click({ button: 'right' });
   const hachiware = page.locator('[data-breed="hachiware"]');
   await page.evaluate(() => updateTestSettings({ collarColor: 'red', headPatSwatChance: 1 }));
-  await page.evaluate(() => { sendNative('kuro-edge-peek', 'right'); advance(0.2); });
-  await page.locator('#pet-canvas-3d[data-edge-peek="right"]').waitFor();
+  await page.evaluate(() => {
+    window.peekBounds = [];
+    sendNative('kuro-edge-peek', 'left');
+    advance(0.2);
+  });
+  await page.locator('#pet-canvas-3d[data-edge-peek="left"]').waitFor();
   if (hachiwareOnly) {
     assert.equal(await page.title(), 'KuroCat 小八版');
     assert.deepEqual(await page.locator('[data-breed]').evaluateAll((buttons) => buttons.map((button) => button.dataset.breed)), ['hachiware']);
@@ -513,13 +517,26 @@ try {
   assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
   assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
   assert.match(await page.locator('#swat-chance-row').getAttribute('class'), /\bhidden\b/);
-  await page.evaluate(() => { advance(.42); });
-  assert.equal(await page.locator('#edge-peek-paws .hachiware-peek:not([hidden]) > span').count(), 2);
-  await page.waitForFunction(() => peekBounds?.length === 1);
-  assert.ok(await page.evaluate(() => g.desktopHeads()[0][2] - g.desktopHeads()[0][0] > .45 && !window.edgePeekCleared));
-  if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-peek.png'), omitBackground: true });
+  for (const edge of ['left', 'right', 'top', 'bottom']) {
+    await page.evaluate((edge) => {
+      if (edge !== 'left') {
+        window.peekBounds = [];
+        sendNative('kuro-edge-peek', edge);
+      }
+      advance(.42);
+    }, edge);
+    await page.locator(`#pet-canvas-3d[data-edge-peek="${edge}"]`).waitFor();
+    await page.waitForFunction(() => peekBounds?.length === 1);
+    assert.equal(await page.locator('#edge-peek-paws .hachiware-peek:not([hidden]) > span').count(), 2);
+    assert.deepEqual(await page.evaluate(() => g.hachiware.arms.map(({ mesh }) => mesh.visible)), [false, false],
+      `The 3D front paws stay hidden while the two grips are shown on the ${edge} edge`);
+    assert.ok(await page.evaluate(() => g.desktopHeads()[0][2] - g.desktopHeads()[0][0] > .45 && !window.edgePeekCleared));
+    if (capture && edge === 'right') await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-peek.png'), omitBackground: true });
+  }
   await page.evaluate(() => { sendNative('kuro-edge-peek', null); advance(.36); });
   await page.locator('#edge-peek-canvas').waitFor({ state: 'hidden' });
+  await page.locator('#edge-peek-paws').waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => g.hachiware.arms.map(({ mesh }) => mesh.visible)), [true, true]);
   const hachiwareDetails = await page.evaluate(async () => {
     const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
     window.hachiwareFace = (model = g.hachiware) =>
