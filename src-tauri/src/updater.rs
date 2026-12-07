@@ -12,6 +12,8 @@ const REPO_RELEASES_PAGE: &str = "https://github.com/qianyiai/kurocat/releases/l
 const PET_RELEASES_API: &str = "https://api.github.com/repos/keyu98/kurocat/releases?per_page=30";
 const DUO_UPDATE_MANIFEST: &str =
     "https://github.com/keyu98/kurocat/releases/latest/download/TudouFacai-update.json";
+const HACHIWARE_UPDATE_MANIFEST: &str =
+    "https://github.com/keyu98/kurocat/releases/download/hachiware-updates/KuroCatHachiware-update.json";
 const PET_RELEASE_TAG_URL: &str = "https://github.com/keyu98/kurocat/releases/tag/";
 const PET_DOWNLOAD_URL: &str = "https://github.com/keyu98/kurocat/releases/download/";
 
@@ -42,7 +44,7 @@ const HACHIWARE_CHANNEL: ReleaseChannel = ReleaseChannel {
     product_name: "KuroCat 小八版",
     #[cfg(target_os = "macos")]
     bundle_id: "com.kurocat.hachiware",
-    manifest_url: None,
+    manifest_url: Some(HACHIWARE_UPDATE_MANIFEST),
 };
 
 fn release_channel() -> Option<&'static ReleaseChannel> {
@@ -816,18 +818,34 @@ fn fetch_pet_manifest_json(url: &str) -> Result<String, String> {
 }
 
 fn fetch_edition_update(channel: &ReleaseChannel, install_kind: &str) -> Result<UpdateInfo, String> {
+    edition_update_from_sources(
+        channel,
+        CURRENT_VERSION,
+        install_kind,
+        fetch_pet_releases_json,
+        fetch_pet_manifest_json,
+    )
+}
+
+fn edition_update_from_sources(
+    channel: &ReleaseChannel,
+    current: &str,
+    install_kind: &str,
+    fetch_releases: impl FnOnce() -> Result<String, String>,
+    fetch_manifest: impl FnOnce(&str) -> Result<String, String>,
+) -> Result<UpdateInfo, String> {
     let parse_error = |e| format!("解析{}发布信息失败: {e}", channel.product_name);
-    let releases = fetch_pet_releases_json()
+    let releases = fetch_releases()
         .and_then(|json| serde_json::from_str::<Vec<GhRelease>>(&json).map_err(parse_error))
-        .and_then(|releases| edition_update_info(channel, &releases, CURRENT_VERSION, install_kind));
+        .and_then(|releases| edition_update_info(channel, &releases, current, install_kind));
     match releases {
         Ok(info) => Ok(info),
         Err(api_error) => {
             // The release asset also works when the public GitHub API is rate-limited.
             let Some(url) = channel.manifest_url else { return Err(api_error) };
-            let manifest = fetch_pet_manifest_json(url).map_err(|_| api_error)?;
+            let manifest = fetch_manifest(url).map_err(|_| api_error)?;
             let release: GhRelease = serde_json::from_str(&manifest).map_err(parse_error)?;
-            edition_update_info(channel, &[release], CURRENT_VERSION, install_kind)
+            edition_update_info(channel, &[release], current, install_kind)
         }
     }
 }
@@ -1548,6 +1566,48 @@ mod tests {
             let info = edition_update_info(&HACHIWARE_CHANNEL, &releases, "5.9.0", "windows-portable").unwrap();
             assert_eq!(info.asset_name.as_deref(), Some(windows));
         }
+    }
+
+    #[test]
+    fn hachiware_check_uses_its_release_manifest_when_the_api_is_rate_limited() {
+        let tag = "v5.10.0-hachiware";
+        let macos = "KuroCatHachiware-macOS-universal-v5.10.0.app.tar.gz";
+        let windows = "KuroCatHachiware-Windows-x64-v5.10.0.exe";
+        let asset = |name| serde_json::json!({
+            "name": name,
+            "browser_download_url": format!("{PET_DOWNLOAD_URL}{tag}/{name}"),
+            "digest": format!("sha256:{DUO_TEST_SHA}"),
+            "size": 12345,
+        });
+        let manifest = serde_json::json!({"tag_name": tag, "assets": [asset(macos), asset(windows)]});
+        let api_unavailable = || Err("服务器返回 HTTP 403".to_string());
+        let fetch = |kind, current| edition_update_from_sources(
+            &HACHIWARE_CHANNEL,
+            current,
+            kind,
+            api_unavailable,
+            |url| {
+                assert_eq!(url, HACHIWARE_UPDATE_MANIFEST);
+                assert_ne!(url, DUO_UPDATE_MANIFEST);
+                Ok(manifest.to_string())
+            },
+        );
+        let info = fetch("macos-app", "5.9.0").unwrap();
+        assert!(info.has_update);
+        assert_eq!(info.download_url, Some(format!("{PET_DOWNLOAD_URL}{tag}/{macos}")));
+        assert_eq!(info.asset_sha256.as_deref(), Some(DUO_TEST_SHA));
+        assert_eq!(info.asset_size, Some(12345));
+        assert!(!fetch("macos-app", "5.10.0").unwrap().has_update);
+        if cfg!(target_arch = "x86_64") {
+            assert_eq!(fetch("windows-portable", "5.9.0").unwrap().asset_name.as_deref(), Some(windows));
+        }
+        assert!(edition_update_from_sources(
+            &HACHIWARE_CHANNEL,
+            "5.9.0",
+            "macos-app",
+            api_unavailable,
+            |_| Ok(r#"{"tag_name":"v10.0.0-duo"}"#.to_string()),
+        ).is_err());
     }
 
     fn duo_asset_fixture(name: &str) -> serde_json::Value {

@@ -39,6 +39,6 @@ macOS 发布默认使用临时签名。维护者可用 `scripts/macos-codesign.s
 
 设置保存在 Windows 的 `%APPDATA%\kuro-cat-hachiware\settings.json` 或 macOS 的 `~/Library/Application Support/kuro-cat-hachiware/settings.json`。开机自启也单独登记。OBS 默认地址为 `http://127.0.0.1:27422/obs`，可在 OBS 设置中查看当前地址。
 
-[小八构建流程](../.github/workflows/hachiware-release.yml)支持手动构建测试包。经授权发布时使用 `v<版本>-hachiware` 标签，流程生成带版本号的 Windows EXE、macOS DMG 和更新归档。小八版更新只读取该标签下的对应平台包，并校验 SHA-256。
+[小八构建流程](../.github/workflows/hachiware-release.yml)支持手动构建测试包。经授权发布时使用 `v<版本>-hachiware` 标签，流程生成带版本号的 Windows EXE、macOS DMG、更新归档和 `KuroCatHachiware-update.json`。GitHub API 查询失败时，小八版从固定的 [更新清单地址](https://github.com/keyu98/kurocat/releases/download/hachiware-updates/KuroCatHachiware-update.json)读取最新小八 Release。安装仍按标签匹配对应平台包，并校验 SHA-256。
 
 应用显示名、窗口标题、二进制名称和打包图标在 [Tauri 配置](../src-tauri/tauri.hachiware.json) 中设置。图标源文件为 `src-tauri/icons/hachiware.svg`，可用 `npm run tauri -- icon src-tauri/icons/hachiware.svg --output <目录>` 重新生成。修改名称时同步核对前端和 Rust 的应用名、发布文件名及更新时校验的应用包信息。macOS 签名证书可复用上文的 Actions secrets。

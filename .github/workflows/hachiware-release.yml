@@ -104,9 +104,14 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'keyu98/kurocat'
     needs: package
     runs-on: ubuntu-latest
+    concurrency:
+      group: hachiware-publish-release
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: KuroCatHachiware-*
@@ -122,14 +127,33 @@ jobs:
           windows="artifacts/KuroCatHachiware-Windows-x64-${version}.exe"
           app="artifacts/KuroCatHachiware-macOS-universal-${version}.app.tar.gz"
           dmg="artifacts/KuroCatHachiware-macOS-universal-${version}.dmg"
+          manifest="artifacts/KuroCatHachiware-update.json"
+          feed_tag="hachiware-updates"
           if ! gh release view "$GITHUB_REF_NAME" --json isDraft >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft --latest=false --title "KuroCat 小八版 ${version}" --generate-notes
           fi
           if [[ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft')" == 'true' ]]; then
-            gh release upload "$GITHUB_REF_NAME" "$windows" "$app" "$dmg" --clobber
+            python3 scripts/write-hachiware-update-manifest.py "$GITHUB_REF_NAME" "$windows" "$app" > "$manifest"
+            gh release upload "$GITHUB_REF_NAME" "$windows" "$app" "$dmg" "$manifest" --clobber
             gh release edit "$GITHUB_REF_NAME" --draft=false --latest=false
           fi
           assets="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
-          for file in "$windows" "$app" "$dmg"; do
+          for file in "$windows" "$app" "$dmg" "$manifest"; do
             grep -Fx "${file##*/}" <<< "$assets"
           done
+
+          latest="$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName \
+            --jq '.[] | .tagName | select(test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)-hachiware$"))' \
+            | sort -V | tail -n 1)"
+          if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then
+            exit 0
+          fi
+
+          # Reuse the published manifest even if this is a rebuild of an existing release.
+          gh release download "$latest" --pattern "${manifest##*/}" --output "$manifest" --clobber
+          if gh release view "$feed_tag" --json tagName >/dev/null 2>&1; then
+            gh release upload "$feed_tag" "$manifest" --clobber
+          else
+            gh release create "$feed_tag" "$manifest" --target "$(git rev-parse HEAD)" --prerelease --latest=false \
+              --title "KuroCat 小八版更新清单" --notes "小八版应用内更新使用的清单，安装包见对应版本的 Release。"
+          fi
