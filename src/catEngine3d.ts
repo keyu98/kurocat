@@ -1806,10 +1806,10 @@ export class KuroCatEngine3D {
     this.headsetGroup.position.set(0, dropOffset, 0);
     if (this.hachiware?.root.visible && !this.cooperation) {
       // Fitted but readable: the headset wraps 小八's chibi head closely while the
-      // band and cups still silhouette clearly (between the old loose 1.6× and the
-      // fully tucked 1.22× fits).
+      // band and cups still silhouette clearly. The x-scale must stay ~1.5 so the
+      // earcup cushions graze the cheeks instead of sinking into them (穿模).
       this.headsetGroup.position.y += 0.12;
-      this.headsetGroup.scale.set(sc * 1.38, sc * 1.20, sc * 1.10);
+      this.headsetGroup.scale.set(sc * 1.48, sc * 1.20, sc * 1.10);
     } else {
       this.headsetGroup.scale.set(sc * (sculpted ? 1.16 : 1), sc * (sculpted ? 1.20 : 1), sc);
     }
