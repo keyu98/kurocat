@@ -1805,8 +1805,9 @@ export class KuroCatEngine3D {
     const sc = mix(0.84, 1.0, settled) + Math.max(0, hsVal - 1) * 0.14;
     this.headsetGroup.position.set(0, dropOffset, 0);
     if (this.hachiware?.root.visible && !this.cooperation) {
-      this.headsetGroup.position.y += 0.16;
-      this.headsetGroup.scale.set(sc * 1.60, sc * 1.38, sc * 1.30);
+      // Snug comic fit: the headset hugs 小八's chibi head instead of floating around it.
+      this.headsetGroup.position.y += 0.10;
+      this.headsetGroup.scale.set(sc * 1.22, sc * 1.08, sc * 1.00);
     } else {
       this.headsetGroup.scale.set(sc * (sculpted ? 1.16 : 1), sc * (sculpted ? 1.20 : 1), sc);
     }
