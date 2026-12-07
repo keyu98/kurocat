@@ -534,21 +534,27 @@ function scaleHexColor(hex: string, factor: number): string {
   return `#${new THREE.Color(hex).multiplyScalar(factor).getHexString()}`;
 }
 
+function shiftHexColor(hex: string, h: number, s: number, l: number): string {
+  return `#${new THREE.Color(hex).offsetHSL(h, s, l).getHexString()}`;
+}
+
 function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
-  const fur = skin.furColor ?? '#faf8f7';
   const outline = skin.outlineColor ?? '#412521';
-  const earBlue = skin.earOuterColor ?? '#7ba6c4';
+  // 小八's headphones are unmistakably pink, all shades derived from the comic blush.
+  const blush = skin.blushColor ?? '#ffc2ca';
+  const shellPink = shiftHexColor(blush, 0, 0.20, -0.08);
+  const deepRose = shiftHexColor(blush, 0, 0.25, -0.22);
   return {
-    // Cream plush shells with a soft comic-brown rim instead of glossy charcoal.
-    shell: { base: fur, spec: 0.07, rim: outline, rimAmt: 0.20 },
-    pad: { base: scaleHexColor(fur, 0.88), spec: 0.05, rim: outline, rimAmt: 0.12 },
-    // Titanium parts become the character's blue-grey "hat" plastic.
-    metal: { base: earBlue, spec: 0.18, rim: skin.accentSideColor ?? '#4d84b8', rimAmt: 0.22 },
+    // Pink plush shells with a soft comic-brown rim instead of glossy charcoal.
+    shell: { base: shellPink, spec: 0.07, rim: outline, rimAmt: 0.20 },
+    pad: { base: scaleHexColor(shellPink, 0.88), spec: 0.05, rim: outline, rimAmt: 0.12 },
+    // Titanium parts become a deeper rose pink.
+    metal: { base: deepRose, spec: 0.18, rim: shiftHexColor(blush, 0, 0.25, -0.32), rimAmt: 0.22 },
     boom: { base: outline, spec: 0.10, rim: outline, rimAmt: 0.14 },
-    // RGB rainbow collapses into a gentle accent-blue breath; the mic dot blushes pink.
-    ledA: new THREE.Color(skin.accentColor ?? '#7fb3e0'),
-    ledB: new THREE.Color(skin.accentSideColor ?? '#4d84b8'),
-    micLed: new THREE.Color(skin.blushColor ?? '#ffc2ca'),
+    // LED ring breathes pale pink ↔ rose; the mic dot blushes.
+    ledA: new THREE.Color(shiftHexColor(blush, 0, 0.05, 0.12)),
+    ledB: new THREE.Color(deepRose),
+    micLed: new THREE.Color(blush),
   };
 }
 
