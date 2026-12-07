@@ -131,8 +131,8 @@ function withTowardEye(mat: THREE.Material, lift: number): THREE.Material {
 
 const spriteTexCache = new Map<string, { tex: THREE.CanvasTexture; aspect: number }>();
 
-function getPopupTexture(text: string): { tex: THREE.CanvasTexture; aspect: number } {
-  const key = `pop:${text}`;
+function getPopupTexture(text: string, comic: boolean): { tex: THREE.CanvasTexture; aspect: number } {
+  const key = `pop:${comic}:${text}`;
   const hit = spriteTexCache.get(key);
   if (hit) return hit;
 
@@ -147,9 +147,10 @@ function getPopupTexture(text: string): { tex: THREE.CanvasTexture; aspect: numb
   c.height = h;
   const g = c.getContext('2d')!;
   const r = 24;
-  g.fillStyle = '#fbfaf3';
-  g.strokeStyle = '#24262e';
-  g.lineWidth = 6;
+  const ink = HACHIWARE.outlineColor ?? '#412521';
+  g.fillStyle = comic ? '#e4f4fb' : '#fbfaf3';
+  g.strokeStyle = comic ? ink : '#24262e';
+  g.lineWidth = comic ? 8 : 6;
   g.beginPath();
   g.moveTo(r + 4, 5);
   g.lineTo(w - r - 4, 5);
@@ -164,7 +165,7 @@ function getPopupTexture(text: string): { tex: THREE.CanvasTexture; aspect: numb
   g.fill();
   g.stroke();
 
-  g.fillStyle = '#181a20';
+  g.fillStyle = comic ? ink : '#181a20';
   g.font = font;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
@@ -892,6 +893,7 @@ export class KuroCatEngine3D {
   private readonly sHachiwareStepX = new Spring1D(0, 7, .91);
   private readonly sHachiwareStepZ = new Spring1D(0, 7, .91);
   private readonly sHachiwareProne = new Spring1D(0, 5.4, .95);
+  private readonly sHachiwareMouseFraming = new Spring1D(0, 7, .91);
   private nextHachiwarePaw: 'L' | 'R' = 'L';
 
   private paws: { L: PawTrack3D; R: PawTrack3D };
@@ -1574,8 +1576,7 @@ export class KuroCatEngine3D {
   }
 
   private placeCollar(): void {
-    const wearingCollar = this.collarId !== 'none';
-    const hachiware = this.hachiware?.root.visible;
+    const wearingCollar = this.collarId !== 'none' && !this.hachiware?.root.visible;
     const tudou = this.longhairActive && this.longhairModel?.shorthair;
     if (this.tudouCollar) {
       this.tudouCollar.mesh.visible = wearingCollar && Boolean(tudou);
@@ -1583,10 +1584,10 @@ export class KuroCatEngine3D {
     }
     this.collarGroup.visible = wearingCollar && !tudou;
     if (!this.collarGroup.visible) return;
-    const collarBase = hachiware ? 0.61 : this.longhairActive ? 1.16 - this.sleepAmt * 0.13 : this.collarY;
+    const collarBase = this.longhairActive ? 1.16 - this.sleepAmt * 0.13 : this.collarY;
     const y = collarBase - 0.18 * clamp(this.headRot.pitch + 0.06, 0, 0.45);
     const s = this.longhairActive ? 0.86 : this.radiusAtY(y) / Math.max(0.05, this.collarR);
-    this.collarGroup.scale.set(hachiware ? 1.21 : s, 1, hachiware ? 0.84 : s);
+    this.collarGroup.scale.set(s, 1, s);
     const w = this.spineWeight(y);
     const dw = (this.spineWeight(y + 0.01) - this.spineWeight(y - 0.01)) / 0.02;
     this.collarGroup.position.set(
@@ -1848,6 +1849,7 @@ export class KuroCatEngine3D {
       this.clearDragDizzy();
       this.clearKeyPopups();
       this.desk.releaseAllKeys();
+      this.desk.setComicKeyboard(false);
       for (const paw of [this.paws.L, this.paws.R]) {
         paw.keyId = null;
         paw.down = false;
@@ -1904,7 +1906,14 @@ export class KuroCatEngine3D {
       this.sHachiwareStepX.set(0);
       this.sHachiwareStepZ.set(0);
       this.sHachiwareProne.set(0);
+      this.sHachiwareMouseFraming.set(0);
       if (previousSkin?.id === HACHIWARE.id) this.clearHachiwarePaws();
+      if (previousSkin?.id === HACHIWARE.id || skin.id === HACHIWARE.id) {
+        this.clearKeyPopups();
+        this.petting = false;
+        this.squintAmt = 0;
+        catAudio.setPurrIntensity(0);
+      }
     }
     this.currentSkin = skin;
     this.sootheTudou();
@@ -1935,6 +1944,7 @@ export class KuroCatEngine3D {
       } else this.hachiware.setSkin(skin);
     }
     if (this.hachiware) this.hachiware.root.visible = sculptedHachiware;
+    this.desk.setComicKeyboard(sculptedHachiware);
     this.catShadow.visible = !sculptedHachiware;
     const showGeneric = !this.longhairActive && !sculptedHachiware;
     this.defaultLimbs.visible = showGeneric;
@@ -2379,7 +2389,7 @@ export class KuroCatEngine3D {
           : this.elapsed < this.curiousUntil
             ? '好奇大圆瞳 ✨'
             : this.petting
-              ? '被摸头呼噜中 💛'
+              ? this.hachiware?.root.visible ? '被摸头时微笑 💛' : '被摸头呼噜中 💛'
               : '原版黑猫 3D 态';
     return {
       mood,
@@ -2450,7 +2460,7 @@ export class KuroCatEngine3D {
   private spawnKeyPopup(keyId: string, label: string, side: -1 | 1): void {
     if (this.edgePeek) return;
     const clean = label.length > 6 ? label.slice(0, 6) : label;
-    const { tex, aspect } = getPopupTexture(clean);
+    const { tex, aspect } = getPopupTexture(clean, !this.cooperation && Boolean(this.hachiware?.root.visible));
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
     const sprite = new THREE.Sprite(mat);
     const baseH = 0.25;
@@ -2632,7 +2642,9 @@ export class KuroCatEngine3D {
     const is108 = this.desk.getLayoutId() === '108';
     const carryFraming = pickup.amount * (1 - duoAmount);
     const cameraRise = pickup.height * (1 - duoAmount) * 0.72;
-    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}|${duoAmount.toFixed(3)}|${carryFraming.toFixed(3)}|${cameraRise.toFixed(3)}`;
+    const mouseFraming = hachiware ? clamp(this.sHachiwareMouseFraming.step(
+      !this.edgePeek && this.isMousing() ? 1 : 0, dt), 0, 1) : 0;
+    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}|${duoAmount.toFixed(3)}|${carryFraming.toFixed(3)}|${cameraRise.toFixed(3)}|${mouseFraming.toFixed(3)}`;
     if (camKey !== this.lastCamKey) {
       this.lastCamKey = camKey;
       const baseDist = is108 ? 9.7 : 8.1;
@@ -2641,7 +2653,10 @@ export class KuroCatEngine3D {
       const aspectFitDist = reqHalfW / (tanHalfFov * Math.max(0.55, this.camera.aspect));
       const regularDist = Math.max(baseDist, aspectFitDist) / Math.max(0.25, this.renderScale);
       const handoffDist = 2.04 / (tanHalfFov * Math.max(0.55, this.camera.aspect));
-      const dist = mix(regularDist, Math.max(regularDist, handoffDist), staging) * (1 + carryFraming * 0.12);
+      // Reaching for the mouse moves Hachiware's wide head left and toward the camera.
+      const mouseDist = Math.max(regularDist, 9.5, 1.86 / (tanHalfFov * this.camera.aspect));
+      const framedDist = mix(regularDist, mouseDist, mouseFraming);
+      const dist = mix(framedDist, Math.max(framedDist, handoffDist), staging) * (1 + carryFraming * 0.12);
       this.camera.position.set(
         this.camAnchor.x + Math.sin(az) * Math.cos(el) * dist,
         this.camAnchor.y + cameraRise + Math.sin(el) * dist,
@@ -2901,7 +2916,7 @@ export class KuroCatEngine3D {
     this.headRot.yaw = this.sYaw.step(targetYaw, dt);
     this.headRot.roll = this.sRoll.step(targetRoll * (1 - dizzy), dt) + wakeShake * (1 - dizzy) + 0.23 * dizzySway;
 
-    // Deform one-piece body+head smoothly & sync headMount + optional collar!
+    // Deform the one-piece body and synchronize the head mount.
     if (hachiware) {
       hachiware.poseHead(this.bend, this.headRot, this.sleepAmt);
       this.headMount.position.copy(hachiware.head.position);
@@ -2963,7 +2978,7 @@ export class KuroCatEngine3D {
     if (this.blushMat.opacity < 0.004 && !petActive) this.blushMat.opacity = 0;
     const pal = this.currentPalette;
     const showBlush = this.blushMat.opacity > 0.004;
-    catAudio.setPurrIntensity(petActive ? 0.85 : 0);
+    catAudio.setPurrIntensity(petActive && !hachiware ? 0.85 : 0);
 
     // Match original KuroCat 2D: Black Cat shows NO permanent catchlights when calm, sparkling catchlights when Curious!
     const shineAmt = pal?.eyeCatchlight ? 1.0 + curious * 0.20 : Math.min(1.16, curious * 1.25);
