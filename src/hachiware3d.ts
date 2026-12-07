@@ -158,11 +158,13 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
           #ifdef COAT
             vec2 p = vRest.xy;
             float x = abs(p.x);
-            // The two lobes turn back up into the ears with continuous tangents.
-            float front = smoothstep(-0.14, 0.36, vRest.z);
-            float roundX = sqrt(x * x + 0.0020) - 0.04472;
-            float fringe = 1.886 - 0.211 * smoothstep(0.0, 0.53, roundX)
-              + 0.12 * smoothstep(0.44, 0.85, x);
+            // A tight tip opens into two shallow arcs that turn up at the ears.
+            float front = smoothstep(-0.16, 0.18, vRest.z);
+            float fringeX = abs(p.x + 0.026);
+            float roundedTip = length(vec2(fringeX, 0.013)) - 0.013;
+            float slope = clamp(roundedTip / 0.48, 0.0, 1.0);
+            float fringe = 1.819 - 0.177 * (1.0 - pow(1.0 - slope, 2.4))
+              + 0.088 * smoothstep(0.51, 0.80, fringeX);
             float nape = 1.652 + 0.077 * (1.0 - smoothstep(0.02, 0.49, x))
               + 0.068 * smoothstep(0.41, 0.83, x);
             float band = mix(nape, fringe, front);

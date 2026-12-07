@@ -20,6 +20,11 @@ export const hachiwareFaceShader = `
     return lowerArc(vec2(abs(p.x) - width, p.y), vec2(width - 0.002, depth), 0.014);
   }
 
+  float roundedMouth(vec2 p, vec2 halfSize, float radius) {
+    vec2 edge = abs(p) - halfSize + radius;
+    return fill(length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - radius);
+  }
+
   vec3 paintHachiwareFace(vec3 base, vec2 p) {
     float side = sign(p.x);
     vec2 mirrored = vec2(abs(p.x), p.y);
@@ -34,19 +39,27 @@ export const hachiwareFaceShader = `
     float tearInk = 0.0;
     float tearWater = 0.0;
 
-    if (uExpression == ${expression.smile}) {
+    if (uExpression == ${expression.neutral}) {
+      vec2 bean = mirrored - vec2(0.238 - side * 0.009, 1.626);
+      bean.y += bean.x * 0.19;
+      browInk = oval(bean, vec2(0.0205 - side * 0.0025, 0.012));
+    } else if (uExpression == ${expression.smile}) {
       browInk = line(brow, vec2(-0.016, -0.004), vec2(0.014, 0.003), 0.010);
       mouthInk = max(omega(lip - vec2(0.0, 0.014), 0.053, 0.044),
         oval(lip + vec2(0.0, 0.034), vec2(0.061, 0.079)));
       mouthPink = oval(lip + vec2(0.0, 0.052), vec2(0.029, 0.040));
       mouthInk = max(mouthInk, line(vec2(mirrored.x, lip.y + 0.142), vec2(0.0), vec2(0.021, 0.007), 0.009));
     } else if (uExpression == ${expression.surprise}) {
-      eyeSize = vec2(0.073, 0.088);
+      eye.y += 0.019;
+      eyeSize = vec2(0.105, 0.107);
       browInk = line(brow - vec2(0.022, 0.015), vec2(-0.016, 0.006), vec2(0.017, -0.004), 0.011);
-      mouthInk = max(omega(lip + vec2(0.0, 0.011), 0.041, 0.029),
-        oval(lip + vec2(0.0, 0.046), vec2(0.051, 0.060)));
-      mouthPink = oval(lip + vec2(0.0, 0.061), vec2(0.022, 0.024));
-      mouthInk = max(mouthInk, line(lip, vec2(-0.016, -0.132), vec2(0.016, -0.132), 0.008));
+      vec2 openMouth = lip + vec2(0.0, 0.014);
+      mouthInk = max(omega(openMouth, 0.052, 0.034),
+        roundedMouth(openMouth + vec2(0.0, 0.054), vec2(0.057, 0.050), 0.028));
+      float tongueLine = line(openMouth, vec2(-0.005, 0.038), vec2(0.010, -0.067), 0.014);
+      mouthInk = max(mouthInk, tongueLine);
+      mouthPink = roundedMouth(openMouth + vec2(0.0, 0.063), vec2(0.034, 0.023), 0.012) * (1.0 - tongueLine);
+      mouthInk = max(mouthInk, line(openMouth, vec2(-0.016, -0.138), vec2(0.016, -0.138), 0.008));
     } else if (uExpression == ${expression.tearful}) {
       eyeSize = vec2(0.104, 0.096);
       mouthInk = max(omega(lip, 0.044, 0.026), oval(lip + vec2(0.0, 0.084), vec2(0.013, 0.010)));
@@ -65,10 +78,13 @@ export const hachiwareFaceShader = `
       browInk = line(brow, vec2(-0.010, 0.0), vec2(0.011, -0.003), 0.009);
       mouthInk = omega(lip + vec2(0.0, 0.014), 0.032, 0.018);
     } else if (uExpression == ${expression.focused}) {
-      eye.y += 0.028;
-      eyeSize = vec2(0.078, 0.084);
-      browInk = line(brow + vec2(0.0, 0.019), vec2(-0.018, 0.0), vec2(0.014, 0.011), 0.010);
-      mouthInk = omega(lip + vec2(0.0, 0.013), 0.047, 0.033);
+      eye.y += 0.016;
+      eyeSize = vec2(0.108, 0.100);
+      browInk = oval(brow - vec2(0.013, 0.007), vec2(0.015, 0.011));
+      vec2 closedMouth = lip + vec2(0.0, 0.015);
+      mouthInk = max(omega(closedMouth, 0.046, 0.037),
+        line(closedMouth, vec2(-0.006, 0.027), vec2(0.0, -0.013), 0.012));
+      mouthInk = max(mouthInk, oval(closedMouth + vec2(0.0, 0.080), vec2(0.014, 0.010)));
     }
 
     vec2 pupil = eyeSize * vec2(1.0, max(0.18, uFace.x));
@@ -76,7 +92,14 @@ export const hachiwareFaceShader = `
     float eyeInk = oval(eye, pupil);
     float eyeWhite = max(oval(glint - vec2(-side * 0.14, 0.34), vec2(0.43, 0.28)),
       oval(glint - vec2(-side * 0.04, -0.37), vec2(0.30, 0.095)));
-    if (uExpression == ${expression.tearful}) {
+    if (uExpression == ${expression.surprise}) {
+      float topGlint = oval(glint - vec2(-side * 0.08, 0.32), vec2(0.39, 0.31));
+      float bottomGlint = oval(glint - vec2(0.0, -0.37), vec2(0.48, 0.32));
+      eyeWhite = max(topGlint, bottomGlint * fill(glint.y + 0.34 - 0.19 * glint.x * glint.x));
+    } else if (uExpression == ${expression.focused}) {
+      eyeWhite = max(oval(glint - vec2(0.0, 0.33), vec2(0.44, 0.20)),
+        oval(glint - vec2(0.0, -0.31), vec2(0.37, 0.15)));
+    } else if (uExpression == ${expression.tearful}) {
       eyeWhite = max(oval(glint - vec2(0.04, 0.23), vec2(0.54, 0.40)),
         oval(glint - vec2(-side * 0.15, -0.41), vec2(0.31, 0.11)));
     }
