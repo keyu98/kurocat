@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
 import { HACHIWARE_TAIL, hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
+import { HACHIWARE_CARTON_HEIGHT, HachiwareCarton3D } from './hachiwareCarton3d';
 import { MAX_PAW_HANDOFF_FRAME_SECONDS, PawHandoff3D } from './pawHandoff3d';
 import { DuoCooperation3D } from './duoCooperation3d';
 import {
@@ -50,6 +51,7 @@ const COLLAR_COLORS: Record<Exclude<CollarColorId, 'none'>, string> = {
 const EYE_MAX_RX = 0.175;
 const EYE_MAX_RY = 0.160;
 const SOLO_CAT_SCALE = 0.90;
+const HACHIWARE_SEAT_DROP = .59;
 const CURSOR_LOOK_SECONDS = 2.5;
 const DESK_ACTIVITY_SECONDS = 1.35;
 const collarRadius = (t: number) => 0.032 * (0.28 + 0.72 * smoothstep(0, 0.22, Math.min(t, 1 - t)));
@@ -848,6 +850,7 @@ export class KuroCatEngine3D {
   // Head mount tracks exact head pivot inside the continuous one-piece body mesh
   private readonly headMount = new THREE.Group();
   private hachiware: HachiwareModel3D | null = null;
+  private hachiwareCarton: HachiwareCarton3D | null = null;
   private readonly headsetGroup = new THREE.Group();
   private readonly headsetShaderMats: THREE.ShaderMaterial[] = [];
   private readonly headsetMats: {
@@ -2058,6 +2061,8 @@ export class KuroCatEngine3D {
       this.clearKeyPopups();
       this.desk.releaseAllKeys();
       this.desk.setComicKeyboard(false);
+      this.hachiwareCarton?.hide();
+      this.sHachiwareSeat.set(0);
       for (const paw of [this.paws.L, this.paws.R]) {
         paw.keyId = null;
         paw.down = false;
@@ -2114,6 +2119,7 @@ export class KuroCatEngine3D {
       this.sHachiwareStepX.set(0);
       this.sHachiwareStepZ.set(0);
       this.sHachiwareSeat.set(0);
+      this.hachiwareCarton?.hide();
       this.hachiwareCheekSupport = 0;
       if (previousSkin?.id === HACHIWARE.id) this.clearHachiwarePaws();
       if (previousSkin?.id === HACHIWARE.id || skin.id === HACHIWARE.id) {
@@ -2149,6 +2155,10 @@ export class KuroCatEngine3D {
       if (!this.hachiware) {
         this.hachiware = new HachiwareModel3D(skin);
         this.catRoot.add(this.hachiware.root);
+        this.hachiwareCarton = new HachiwareCarton3D();
+        this.hachiwareCarton.root.position.set(this.homePos.x - .09,
+          this.homePos.y - HACHIWARE_SEAT_DROP + .035 - HACHIWARE_CARTON_HEIGHT, this.homePos.z - .25);
+        this.scene.add(this.hachiwareCarton.root);
       } else this.hachiware.setSkin(skin);
     }
     if (this.hachiware) this.hachiware.root.visible = sculptedHachiware;
@@ -2862,7 +2872,7 @@ export class KuroCatEngine3D {
     // Rock back to transfer weight, then lean a little toward the keys.
     const rock = 4 * seated * (1 - seated);
     this.catRoot.position.x += this.sHachiwareStepX.step(x * seated, dt);
-    this.catRoot.position.y -= .59 * seated;
+    this.catRoot.position.y -= HACHIWARE_SEAT_DROP * seated;
     this.catRoot.position.z += this.sHachiwareStepZ.step(z * seated, dt) - .16 * seated - .10 * rock;
     this.catRoot.scale.y *= 1 - .035 * seated;
     this.catRoot.rotateX(.045 * seated - .10 * rock);
@@ -2954,6 +2964,7 @@ export class KuroCatEngine3D {
     const hachiwareDeskReach = smoothstep(.27, .90, hachiwareSeated);
     if (hachiware) {
       hachiware.setSeatedPose(hachiwareSeated);
+      this.hachiwareCarton?.setSeatedPose(hachiwareSeated, dt, this.reducedMotion.matches);
       // The edge overlay draws both gripping paws.
       hachiware.setFrontPawsVisible(!this.edgePeek);
     }

@@ -604,6 +604,9 @@ try {
       updateTestSettings({ keyboardLayout: layout });
       const dispatchMouse = (kind, args) => sendNative('kuro-input', { kind, ...args });
       advance(1.5);
+      const carton = g.hachiwareCarton;
+      const cartonStartsHidden = !carton.root.visible;
+      const cartonAnchor = carton.root.position.clone();
       const orientation = g.desk.getOrientation();
       const compactWidth = g.desk.getBoardWidth();
       g.desk.setComicKeyboard(false);
@@ -639,11 +642,14 @@ try {
       let touch = 0;
       let cheekGap = 0;
       let clipped = false;
+      let cartonOpens = false;
       for (const [nx, ny] of [[0, 0], [1, 0], [0, 1], [1, 1], [.06, .78]]) {
         sendNative('kuro-cursor', { relX: nx, relY: ny, insideWindow: true, overCat: false });
         dispatchMouse('mouseMove', { x: 0, y: 0, nx, ny });
         for (let frame = 0; frame < 24; frame++) {
           g.update(1 / 60);
+          cartonOpens ||= carton.root.visible && carton.box.scale.y > .05 && carton.box.scale.y < .9 &&
+            carton.glints.some((glint) => glint.visible);
           const [left, top, right, bottom] = g.desktopHeads()[0];
           margin = Math.min(margin, left, top, 1 - right, 1 - bottom);
           canvasStable &&= canvasSize() === idleCanvas;
@@ -658,9 +664,11 @@ try {
         clipped ||= leftEdge.some((value, index) => index % 4 === 3 && value > 240);
       }
       const feetForward = g.hachiware.feet.every((foot) => foot.visible && foot.position.z > .25);
+      const cartonSupportsSeat = carton.root.visible && carton.box.scale.y > .98 &&
+        carton.root.position.equals(cartonAnchor) && carton.glints.every((glint) => !glint.visible);
       return { margin, clipped, touch, cheekGap, seated, feetForward, tailVisible: g.hachiware.tail.mesh.visible,
         rearward: g.catRoot.position.z < g.homePos.z, canvasStable, cameraTravel, keyboardDrift,
-        widthRatio, firstHits, turnedHits };
+        widthRatio, firstHits, turnedHits, cartonStartsHidden, cartonOpens, cartonSupportsSeat };
     }, layout);
     assert.ok(mouse.widthRatio > .75 && mouse.widthRatio < .81 && mouse.firstHits && mouse.turnedHits,
       `The compact keyboard keeps hit targets aligned in both orientations: ${JSON.stringify({ layout, ...mouse })}`);
@@ -668,15 +676,21 @@ try {
       `Mouse activity keeps the desktop view stable: ${JSON.stringify({ layout, ...mouse })}`);
     assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04 && mouse.cheekGap < .07 &&
       mouse.seated > .86 && mouse.feetForward && mouse.tailVisible && mouse.rearward, JSON.stringify({ layout, ...mouse }));
+    assert.ok(mouse.cartonStartsHidden && mouse.cartonOpens && mouse.cartonSupportsSeat, JSON.stringify({ layout, ...mouse }));
     if (capture && layout === '65') {
       await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-mouse.png'), omitBackground: true });
     }
-    assert.ok(await page.evaluate(() => {
-      advance(1.85);
-      return Math.abs(g.catRoot.position.y - g.homePos.y) < .02 &&
+    const rise = await page.evaluate(() => {
+      const carton = g.hachiwareCarton;
+      advance(1.49 - (g.elapsed - g.lastMouse));
+      const cartonFolds = carton.root.visible && carton.box.scale.y > .05 && carton.box.scale.y < .9;
+      advance(.65);
+      const stands = Math.abs(g.catRoot.position.y - g.homePos.y) < .02 &&
         Math.abs(g.catRoot.position.z - g.homePos.z) < .03 &&
         g.hachiware.tail.mesh.visible && g.hachiware.feet.every((foot) => foot.visible && foot.scale.x > .98);
-    }), `Hachiware stands with both feet and tail visible after mouse input stops (${layout} keys)`);
+      return { cartonFolds, cartonHidden: !carton.root.visible, stands };
+    });
+    assert.deepEqual(rise, { cartonFolds: true, cartonHidden: true, stands: true });
     if (capture && layout === '65') {
       await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-standing.png'), omitBackground: true });
     }
@@ -694,6 +708,7 @@ try {
         gazeX: palette.uFace.value.y,
         gazeY: palette.uFace.value.z,
         deskVisible: g.desk.deskGroup.visible,
+        cartonVisible: g.hachiwareCarton.root.visible,
       };
     };
   });
@@ -730,7 +745,8 @@ try {
   });
   const [left, center, right] = hiddenHead;
   const headReport = JSON.stringify({ hiddenHead, hiddenIdle, visibleHead });
-  assert.ok(hiddenHead.every(({ x, roll, deskVisible }) => Math.abs(x) < .005 && Math.abs(roll) < .01 && !deskVisible), headReport);
+  assert.ok(hiddenHead.every(({ x, roll, deskVisible, cartonVisible }) =>
+    Math.abs(x) < .005 && Math.abs(roll) < .01 && !deskVisible && !cartonVisible), headReport);
   assert.ok(left.yaw < -.06 && right.yaw > .06 && Math.abs(left.yaw + right.yaw) < .02 &&
     Math.abs(center.yaw) < .02 && center.pitch < left.pitch - .025 && center.pitch < right.pitch - .025, headReport);
   assert.ok(left.gazeX < -.7 && Math.abs(center.gazeX) < .05 && right.gazeX > .7 &&
@@ -878,7 +894,7 @@ try {
     g.tailTap.keyId === 'enter' && g.tailTap.reach > 0.85), true);
   await page.evaluate(() => { release(0x41); release(0x0d); sendNative('kuro-privacy', true); advance(0.5); });
   assert.ok(await page.evaluate(() => hachiwareFace() === 'privacy' && g.hachiware.palette.uFace.value.x === 0 && g.popups.length === 0 &&
-    g.hachiware.palette.uSeated.value === 0),
+    g.hachiware.palette.uSeated.value === 0 && !g.hachiwareCarton.root.visible),
     'Privacy mode closes Hachiware’s eyes and clears key bubbles');
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-privacy.png'), omitBackground: true });
   await page.evaluate(() => { sendNative('kuro-privacy', false); advance(0.25); });
@@ -923,7 +939,7 @@ try {
   if (!hachiwareOnly) {
     await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou' }); advance(0.15); });
     assert.equal(await page.evaluate(() =>
-      g.longhairActive && !g.hachiware.root.visible && !g.desk.comicKeyboard &&
+      g.longhairActive && !g.hachiware.root.visible && !g.hachiwareCarton.root.visible && !g.desk.comicKeyboard &&
       g.tudouCollar.mesh.visible && g.hindPaws.every((paw) => paw.visible)), true);
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1171,6 +1187,7 @@ try {
   });
   await page.waitForFunction(() => obsEngine.hachiware.root.visible && obsEngine.hachiware.tail.mesh.visible &&
     obsEngine.hachiware.palette.uSeated.value > .86 && obsEngine.hachiware.feet.every((foot) => foot.visible) &&
+    obsEngine.hachiwareCarton.root.visible &&
     obsEngine.hachiware.palette.uExpression.value === obsExpressions.focused &&
     [obsEngine.paws.L, obsEngine.paws.R].some((paw) => paw.keyId === 'g' && paw.down &&
       paw.pos.distanceTo(obsEngine.desk.keyTopWorld('g')) < .04));
@@ -1179,7 +1196,8 @@ try {
   await page.evaluate(() => emitObs('privacy', true));
   await page.waitForFunction(() => obsEngine.privacyClose > .96 && obsEngine.hachiware.palette.uFace.value.x === 0 &&
     obsEngine.hachiware.palette.uExpression.value === obsExpressions.privacy &&
-    obsEngine.hachiware.palette.uSeated.value === 0 && !obsEngine.desk.getKeyById('g').down && obsEngine.popups.length === 0);
+    obsEngine.hachiware.palette.uSeated.value === 0 && !obsEngine.hachiwareCarton.root.visible &&
+    !obsEngine.desk.getKeyById('g').down && obsEngine.popups.length === 0);
   assert.deepEqual(errors, []);
   console.log(hachiwareOnly
     ? 'Hachiware-only catalog, typing, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed'
