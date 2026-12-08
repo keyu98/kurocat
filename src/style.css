@@ -343,6 +343,25 @@ html.win7-ulw-mode [data-breed="tudou-facai"] {
   justify-content: space-between;
 }
 
+.pet-size-and-angle {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+html.win7-ulw-mode #facing-angle-row {
+  display: none;
+}
+
+#facing-angle-slider {
+  --pct: 50%;
+}
+
+#facing-angle-slider:focus-visible {
+  outline: 2px solid #c8f538;
+  outline-offset: 4px;
+}
+
 .scale-value-btn {
   border: none;
   border-radius: 5px;

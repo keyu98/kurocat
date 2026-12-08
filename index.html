@@ -166,25 +166,49 @@
           <span class="menu-hint" id="tail-keys-count">4 键</span>
         </button>
       </div>
-      <div class="menu-scale-row">
-        <div class="scale-header">
-          <span class="menu-scale-label">尺寸缩放</span>
-          <button class="scale-value-btn" id="scale-value" type="button" title="点击复位 100%">100%</button>
+      <div class="pet-size-and-angle">
+        <div class="menu-scale-row">
+          <div class="scale-header">
+            <label for="scale-slider" class="menu-scale-label">尺寸缩放</label>
+            <button class="scale-value-btn" id="scale-value" type="button" title="点击复位 100%">100%</button>
+          </div>
+          <div class="scale-slider-wrap">
+            <input
+              type="range"
+              id="scale-slider"
+              class="scale-slider"
+              min="20"
+              max="150"
+              step="1"
+              value="100"
+            />
+            <div class="scale-ticks">
+              <span>20%</span>
+              <span class="scale-tick-mid">100%</span>
+              <span>150%</span>
+            </div>
+          </div>
         </div>
-        <div class="scale-slider-wrap">
-          <input
-            type="range"
-            id="scale-slider"
-            class="scale-slider"
-            min="20"
-            max="150"
-            step="1"
-            value="100"
-          />
-          <div class="scale-ticks">
-            <span>20%</span>
-            <span class="scale-tick-mid">100%</span>
-            <span>150%</span>
+        <div class="menu-scale-row hidden" id="facing-angle-row">
+          <div class="scale-header">
+            <label class="menu-scale-label" for="facing-angle-slider">朝向角度</label>
+            <button class="scale-value-btn" id="facing-angle-value" type="button" title="点击复位正面 0°" aria-label="将朝向角度复位到正面">0°</button>
+          </div>
+          <div class="scale-slider-wrap">
+            <input
+              type="range"
+              id="facing-angle-slider"
+              class="scale-slider"
+              min="-45"
+              max="45"
+              step="1"
+              value="0"
+            />
+            <div class="scale-ticks" aria-hidden="true">
+              <span>−45°</span>
+              <span>0°</span>
+              <span>+45°</span>
+            </div>
           </div>
         </div>
       </div>

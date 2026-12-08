@@ -22,6 +22,7 @@ import { isCollarColor, resolveCollarColor, syncCollarMenu, type CollarColorId }
 import type { KuroCatEngine3D } from './catEngine3d';
 import { placeCatAtEdge, type HeadBounds, type ScreenEdge } from './screenEdgePeek';
 import { toggleFeatherWand } from './wandMenu';
+import { bindFacingAngleSlider } from './facingAngleSlider';
 
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
@@ -30,6 +31,7 @@ interface AppSettings {
   x: number | null;
   y: number | null;
   scale: number;
+  facingAngle?: number;
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
@@ -142,6 +144,7 @@ let settings: AppSettings = {
   x: null,
   y: null,
   scale: 1,
+  facingAngle: 0,
   alwaysOnTop: true,
   clickThroughLocked: false,
   showKeyBubbles: true,
@@ -258,6 +261,11 @@ const menuEl = document.getElementById('context-menu') as HTMLDivElement;
 const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;
 const scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement;
 const scaleValueEl = document.getElementById('scale-value') as HTMLButtonElement;
+const facingAngleRow = document.getElementById('facing-angle-row');
+const syncFacingAngleSlider = bindFacingAngleSlider(
+  (angle) => engine3d?.setFacingAngle(angle),
+  (angle) => { void applySettingsPatch({ facingAngle: angle }); },
+);
 const updateToastEl = document.getElementById('update-toast') as HTMLDivElement;
 const updateToastTextEl = document.getElementById('update-toast-text') as HTMLSpanElement;
 const btnToastInstallEl = document.getElementById('btn-toast-install') as HTMLButtonElement;
@@ -324,6 +332,7 @@ function syncEngine3DState(): void {
   }
 
   engine3d.setHeadPatSwatChance(settings.headPatSwatChance);
+  engine3d.setFacingAngle(settings.facingAngle);
   engine3d.showKeyBubbles = settings.showKeyBubbles;
   engine3d.setKeyboardHidden(Boolean(settings.hideKeyboard));
   engine3d.setRenderStyle('3d');
@@ -340,6 +349,7 @@ function syncEngine3DState(): void {
 }
 
 function show3DUnavailable(): void {
+  facingAngleRow?.classList.add('hidden');
   engine.stop();
   engine3d?.stop();
   canvas.classList.add('hidden');
@@ -392,6 +402,7 @@ function activateRenderEngine(): void {
       .catch((err) => {
         console.warn('3D renderer unavailable:', err);
         webgl3dUnavailable = true;
+        facingAngleRow?.classList.add('hidden');
         if (requires3D(settings.catBreed)) { show3DUnavailable(); return; }
         active3d = false;
         canvas3d.classList.add('hidden');
@@ -448,6 +459,8 @@ function syncMenuUI(): void {
   if (!sliderDragging) {
     updateScaleSliderVisual(settings.scale);
   }
+  syncFacingAngleSlider(settings.facingAngle);
+  facingAngleRow?.classList.toggle('hidden', !wants3DNow());
 
   const kbLayout: KeyboardLayoutId = settings.keyboardLayout === '108' ? '108' : '65';
   const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat';
@@ -1117,6 +1130,10 @@ async function bootstrap(): Promise<void> {
       engine.setRenderScale(Math.max(0.2, Math.min(1.5, ev.payload)));
     }
   });
+
+  await listen<number>('kuro-facing-angle-preview', ({ payload }) => {
+    if (active3d) engine3d?.setFacingAngle(payload);
+  }, { target: 'main' });
 
   btnTailDoneEl.addEventListener('click', (e) => {
     e.stopPropagation();
