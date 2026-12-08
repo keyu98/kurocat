@@ -658,7 +658,65 @@ try {
   }
   await page.setViewportSize({ width: 420, height: 440 });
   await page.evaluate(() => {
-    updateTestSettings({ keyboardLayout: '65' });
+    updateTestSettings({ keyboardLayout: '65', hideKeyboard: true });
+    window.readHachiwareHead = () => {
+      const { head, palette } = g.hachiware;
+      return {
+        x: head.getWorldPosition(g.tmpV1.clone()).x - g.homePos.x,
+        yaw: head.rotation.y,
+        pitch: head.rotation.x,
+        roll: head.rotation.z,
+        gazeX: palette.uFace.value.y,
+        gazeY: palette.uFace.value.z,
+        deskVisible: g.desk.deskGroup.visible,
+      };
+    };
+  });
+  const hiddenHead = [];
+  for (const [side, nx, ny] of [['left', .08, .45], ['center', .50, .18], ['right', .92, .45]]) {
+    hiddenHead.push(await page.evaluate(([nx, ny]) => {
+      // Desktop mouse movement delivers both the gaze and global mouse events.
+      sendNative('kuro-cursor', { relX: nx, relY: ny, insideWindow: true, overCat: false });
+      sendNative('kuro-input', { kind: 'mouseMove', x: 0, y: 0, nx, ny });
+      advance(.65);
+      return readHachiwareHead();
+    }, [nx, ny]));
+    if (capture) {
+      await page.screenshot({ path: join(tmpdir(), `kurocat-hachiware-hidden-head-${side}.png`), omitBackground: true });
+    }
+  }
+  const hiddenIdle = await page.evaluate(() => {
+    advance(2.7); // Let the last cursor position expire.
+    const poses = ['tilt', 'look'].map((kind) => {
+      g.idleAct = { kind, side: -1, t0: g.elapsed, dur: 2 };
+      advance(.75);
+      return readHachiwareHead();
+    });
+    g.idleAct = null;
+    return poses;
+  });
+  const visibleHead = await page.evaluate(() => {
+    updateTestSettings({ hideKeyboard: false });
+    return [.08, .92].map((x) => {
+      // Gaze-only movement isolates standard head tracking from the desk lean.
+      moveCursor(x, .45);
+      return readHachiwareHead();
+    });
+  });
+  const [left, center, right] = hiddenHead;
+  const headReport = JSON.stringify({ hiddenHead, hiddenIdle, visibleHead });
+  assert.ok(hiddenHead.every(({ x, roll, deskVisible }) => Math.abs(x) < .005 && Math.abs(roll) < .01 && !deskVisible), headReport);
+  assert.ok(left.yaw < -.06 && right.yaw > .06 && Math.abs(left.yaw + right.yaw) < .02 &&
+    Math.abs(center.yaw) < .02 && center.pitch < left.pitch - .025 && center.pitch < right.pitch - .025, headReport);
+  assert.ok(left.gazeX < -.7 && Math.abs(center.gazeX) < .05 && right.gazeX > .7 &&
+    center.gazeY > .5 && center.gazeY > left.gazeY && center.gazeY > right.gazeY, headReport);
+  assert.ok(hiddenIdle.every(({ x, yaw, roll, gazeX }) => Math.abs(x) < .005 && Math.abs(yaw) < .02 &&
+    Math.abs(roll) < .01 && Math.abs(gazeX) < .05), headReport);
+  assert.ok(visibleHead.every(({ deskVisible }) => deskVisible) && visibleHead[0].yaw < -.14 && visibleHead[1].yaw > .14 &&
+    visibleHead[0].roll < -.025 && visibleHead[1].roll > .025 &&
+    visibleHead[0].gazeX < -.7 && visibleHead[1].gazeX > .7, headReport);
+
+  await page.evaluate(() => {
     sendNative('kuro-input', { kind: 'mouseMove', x: 0, y: 0, nx: .45, ny: .60 });
     advance(.42);
     window.holdDrag = true;
