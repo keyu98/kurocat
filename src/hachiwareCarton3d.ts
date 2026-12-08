@@ -101,7 +101,7 @@ export class HachiwareCarton3D {
     // The stretched footprint keeps the seat under Hachiware in both the keyboard
     // pose and the further-left mouse pose.
     const spread = Math.sqrt(unfold);
-    this.box.scale.set(spread * 1.2, unfold, spread * 1.26);
+    this.box.scale.set(spread * 1.2, unfold, spread * 1.12);
     const glint = reducedMotion ? 0 : 4 * unfold * (1 - unfold);
     this.glintMaterial.opacity = .82 * glint;
     this.glints.forEach((spark, i) => {
