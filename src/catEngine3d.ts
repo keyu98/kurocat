@@ -17,6 +17,7 @@ import { DEFAULT_TAIL_KEY_IDS } from './catEngine';
 import { catAudio } from './audio';
 import { HeadPatSwat, normalizeSwatChance } from './headPatSwat';
 import { ScreenClawScratches3D } from './screenClawScratches3d';
+import { normalizeFacingAngle } from './facingAngle';
 import type { HeadBounds } from './screenEdgePeek';
 import {
   FurShaderSystem,
@@ -2330,6 +2331,15 @@ export class KuroCatEngine3D {
     this.wakeRendering();
   }
 
+  public setFacingAngle(degrees: number | undefined): void {
+    // Orbit opposite the turn so positive angles show the pet facing screen-right.
+    const angle = normalizeFacingAngle(degrees);
+    const azimuth = angle === 0 ? 0 : -angle;
+    if (azimuth === this.orbitAzimuthTarget) return;
+    this.orbitAzimuthTarget = azimuth;
+    this.wakeRendering();
+  }
+
   public resetOrbit(): void {
     this.orbitAzimuthTarget = 0;
     this.orbitElevTarget = 24.5;
@@ -2882,16 +2892,19 @@ export class KuroCatEngine3D {
     const duoAmount = this.cooperation?.cameraAmount(t) ?? 0;
     const el = (mix(mix(regularEl, 19, staging), 20, duoAmount) * Math.PI) / 180;
     const is108 = this.desk.getLayoutId() === '108';
+    const showDesk = this.desk.deskGroup.visible;
     const carryFraming = pickup.amount * (1 - duoAmount);
     const cameraRise = pickup.height * (1 - duoAmount) * 0.72;
-    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}|${duoAmount.toFixed(3)}|${carryFraming.toFixed(3)}|${cameraRise.toFixed(3)}`;
+    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}|${duoAmount.toFixed(3)}|${carryFraming.toFixed(3)}|${cameraRise.toFixed(3)}|${showDesk ? 1 : 0}`;
     if (camKey !== this.lastCamKey) {
       this.lastCamKey = camKey;
       const baseDist = is108 ? 9.7 : 8.1;
       const reqHalfW = is108 ? 1.98 : mix(1.56, 1.98, duoAmount);
       const tanHalfFov = Math.tan((this.camera.fov * Math.PI) / 360);
       const aspectFitDist = reqHalfW / (tanHalfFov * Math.max(0.55, this.camera.aspect));
-      const regularDist = Math.max(baseDist, aspectFitDist) / Math.max(0.25, this.renderScale);
+      // The near end of the keyboard needs extra room as the scene turns.
+      const deskFraming = showDesk ? 1 + mix(0.40, 0.16, duoAmount) * Math.sin(az) ** 2 : 1;
+      const regularDist = Math.max(baseDist, aspectFitDist) * deskFraming / Math.max(0.25, this.renderScale);
       const handoffDist = 2.04 / (tanHalfFov * Math.max(0.55, this.camera.aspect));
       const dist = mix(regularDist, Math.max(regularDist, handoffDist), staging) * (1 + carryFraming * 0.12);
       this.camera.position.set(

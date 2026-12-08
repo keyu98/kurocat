@@ -7,11 +7,13 @@ import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from
 import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DEFAULT_OBS_PORT, HACHIWARE, INTERACTION_MODES, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
 import { toggleFeatherWand } from './wandMenu';
 import type { KeyboardLayoutId } from './keyboardLayout';
+import { bindFacingAngleSlider } from './facingAngleSlider';
 
 interface AppSettings {
   x: number | null;
   y: number | null;
   scale: number;
+  facingAngle?: number;
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
@@ -70,6 +72,7 @@ let settings: AppSettings = {
   x: null,
   y: null,
   scale: 1,
+  facingAngle: 0,
   alwaysOnTop: true,
   clickThroughLocked: false,
   showKeyBubbles: true,
@@ -104,6 +107,11 @@ const tabBodyEl = document.getElementById('menu-tab-body') as HTMLDivElement | n
 const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;
 const scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement;
 const scaleValueEl = document.getElementById('scale-value') as HTMLButtonElement;
+const facingAngleRow = document.getElementById('facing-angle-row');
+const syncFacingAngleSlider = bindFacingAngleSlider(
+  (angle) => { void invoke('preview_facing_angle', { angle }); },
+  (angle) => { void applySettingsPatch({ facingAngle: angle }); },
+);
 const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanElement;
 const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
 const btnObsHideEl = document.getElementById('btn-obs-hide') as HTMLButtonElement;
@@ -211,6 +219,7 @@ function syncUI(): void {
   if (!sliderDragging) {
     updateScaleSliderVisual(settings.scale);
   }
+  syncFacingAngleSlider(settings.facingAngle);
 
   const kbLayout: KeyboardLayoutId = settings.keyboardLayout === '108' ? '108' : '65';
   const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat';
@@ -242,6 +251,7 @@ function syncUI(): void {
   renderBreedPills();
 
   const renderMode = resolveCatRenderMode(settings.catBreed, settings.renderMode);
+  facingAngleRow?.classList.toggle('hidden', renderMode !== '3d' || settings.catBreed === 'dafeiyu');
   document.getElementById('render-mode-row')?.classList.toggle('hidden', requires3D(settings.catBreed));
   document.querySelectorAll<HTMLButtonElement>('[data-rendermode]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.rendermode === renderMode);

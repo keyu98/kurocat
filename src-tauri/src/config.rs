@@ -152,6 +152,14 @@ pub fn normalize_keyboard_layout(raw: &str) -> String {
     }
 }
 
+pub fn normalize_facing_angle(angle: f64) -> f64 {
+    if angle.is_finite() {
+        angle.clamp(-45.0, 45.0).round()
+    } else {
+        0.0
+    }
+}
+
 pub fn default_keyboard_orientation() -> String {
     "cat".to_string()
 }
@@ -218,6 +226,8 @@ pub struct AppSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub windows_display_id: Option<String>,
     pub scale: f64,
+    #[serde(default)]
+    pub facing_angle: f64,
     pub always_on_top: bool,
     pub click_through_locked: bool,
     pub show_key_bubbles: bool,
@@ -278,6 +288,7 @@ impl Default for AppSettings {
             #[cfg(windows)]
             windows_display_id: None,
             scale: 1.0,
+            facing_angle: 0.0,
             always_on_top: true,
             click_through_locked: false,
             show_key_bubbles: true,
@@ -353,6 +364,7 @@ pub fn load_settings() -> AppSettings {
                 parsed.mcp_enabled = false;
             }
             parsed.scale = parsed.scale.clamp(0.20, 1.50);
+            parsed.facing_angle = normalize_facing_angle(parsed.facing_angle);
             parsed.tail_key_mode = normalize_tail_key_mode(&parsed.tail_key_mode);
             parsed.tail_key_ids = normalize_tail_key_ids(&parsed.tail_key_ids);
             parsed.render_mode = normalize_cat_render_mode(&parsed.render_mode, &parsed.cat_breed);
@@ -689,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_settings_json_deserializes_with_tail_defaults() {
+    fn legacy_settings_json_deserializes_with_tail_and_facing_defaults() {
         let legacy = r#"{
             "x": null,
             "y": null,
@@ -701,7 +713,23 @@ mod tests {
             "autostart": false
         }"#;
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
+        assert_eq!(parsed.facing_angle, 0.0);
         assert_eq!(parsed.tail_key_mode, "smart");
         assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
+    }
+
+    #[test]
+    fn facing_angle_clamps_and_round_trips_in_settings() {
+        assert_eq!(normalize_facing_angle(-90.0), -45.0);
+        assert_eq!(normalize_facing_angle(90.0), 45.0);
+        assert_eq!(normalize_facing_angle(f64::NAN), 0.0);
+        let settings = AppSettings {
+            facing_angle: normalize_facing_angle(-27.8),
+            ..AppSettings::default()
+        };
+        let json = serde_json::to_value(&settings).unwrap();
+        assert_eq!(json["facingAngle"], -28.0);
+        let parsed: AppSettings = serde_json::from_value(json).unwrap();
+        assert_eq!(parsed.facing_angle, -28.0);
     }
 }

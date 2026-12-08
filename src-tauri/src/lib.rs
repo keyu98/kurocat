@@ -339,6 +339,7 @@ fn get_mcp_config(state: State<'_, AppState>) -> String {
 #[tauri::command]
 fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSettings) -> AppSettings {
     patch.scale = patch.scale.clamp(0.20, 1.50);
+    patch.facing_angle = config::normalize_facing_angle(patch.facing_angle);
     patch.migrate_duo_appearance();
     let clean_breed = sanitize_cat_id(&patch.cat_breed);
     patch.cat_breed = if cat_exists(&clean_breed) {
@@ -703,6 +704,15 @@ fn open_tail_picker_from_menu(app: AppHandle) {
 fn preview_scale(app: AppHandle, scale: f64) {
     let clamped = scale.clamp(0.20, 1.50);
     let _ = app.emit("kuro-scale-preview", clamped);
+}
+
+#[tauri::command]
+fn preview_facing_angle(app: AppHandle, angle: f64) {
+    let _ = app.emit_to(
+        "main",
+        "kuro-facing-angle-preview",
+        config::normalize_facing_angle(angle),
+    );
 }
 
 #[tauri::command]
@@ -2736,6 +2746,7 @@ pub fn run() {
             fishing::recall_fishing_fish,
             open_tail_picker_from_menu,
             preview_scale,
+            preview_facing_angle,
             set_menu_open,
             set_tail_picker_bounds,
             save_tail_picker_selection,

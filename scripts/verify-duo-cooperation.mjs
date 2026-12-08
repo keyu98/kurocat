@@ -35,6 +35,7 @@ try {
       catBreed: new URLSearchParams(location.search).get('appearance') || (hachiwareOnly ? 'hachiware' : 'tudou'),
       scale: 1, clickThroughLocked: false, alwaysOnTop: true, showKeyBubbles: true,
       soundEnabled: false, renderMode: '3d', keyboardLayout: '65', keyboardOrientation: 'viewer', tailKeyIds: [],
+      facingAngle: Number(sessionStorage.getItem('testFacingAngle') ?? 0),
     };
     window.sendNative = (event, payload) => {
       for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ payload });
@@ -104,6 +105,7 @@ try {
           return null;
         }
         if (cmd === 'open_context_menu') throw new Error('Use the inline menu in Chromium');
+        if (cmd === 'preview_facing_angle') { window.previewedFacingAngle = args.angle; return null; }
         if (cmd === 'set_edge_peek_bounds') window.peekBounds = args.bounds;
         if (cmd === 'clear_edge_peek') {
           window.edgePeekCleared = true;
@@ -125,6 +127,7 @@ try {
           return true;
         }
         if (cmd === 'update_settings') {
+          sessionStorage.setItem('testFacingAngle', String(args.patch.facingAngle));
           updateTestSettings(args.patch);
           return settings;
         }
@@ -882,6 +885,19 @@ try {
   await page.locator('#btn-toast-install').click();
   assert.equal(await page.evaluate(() => installCalls.length), 2);
 
+  await canvas.click({ button: 'right' });
+  const facingSlider = page.getByRole('slider', { name: '朝向角度' });
+  await facingSlider.press('End');
+  const orbit = await page.evaluate(() => {
+    advance(0.6);
+    return { target: g.getStateSummary().orbitAz, offset: g.camera.position.x - g.camAnchor.x };
+  });
+  assert.equal(orbit.target, -45);
+  assert.ok(orbit.offset < -1, 'The inline slider turns the camera to view the pet facing right');
+  const resetAngle = page.getByRole('button', { name: '将朝向角度复位到正面' });
+  await resetAngle.click();
+  assert.equal(await page.evaluate(() => g.getStateSummary().orbitAz), 0);
+
   await page.goto(`http://127.0.0.1:${port}/menu.html`);
   await page.locator('#btn-check-update').click();
   assert.match(await page.locator('#update-hint').textContent(), /更新 v5\.1\.2/);
@@ -902,6 +918,22 @@ try {
   }
   assert.equal(await page.locator('[data-action="preview-paw-handoff"]').count(), 0);
   await page.locator('[data-tab="system"]').click();
+  const scaleBounds = await page.getByRole('slider', { name: '尺寸缩放' }).boundingBox();
+  const facingBounds = await facingSlider.boundingBox();
+  assert.equal(facingBounds.y, scaleBounds.y);
+  assert.ok(facingBounds.x > scaleBounds.x + scaleBounds.width);
+  await facingSlider.evaluate((slider) => {
+    slider.value = '-30';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.equal(await resetAngle.textContent(), '-30°');
+  assert.deepEqual(await page.evaluate(() => [previewedFacingAngle, sessionStorage.getItem('testFacingAngle')]), [-30, '0']);
+  await facingSlider.dispatchEvent('change');
+  await page.reload();
+  await page.locator('[data-tab="system"]').click();
+  assert.equal(await facingSlider.inputValue(), '-30');
+  await resetAngle.click();
+  assert.equal(await facingSlider.inputValue(), '0');
   const wandButton = page.getByRole('button', { name: '逗猫棒模式' });
   assert.ok((await wandButton.boundingBox()).y < (await page.locator('.menu-tabs').boundingBox()).y);
   if (hachiwareOnly) {
