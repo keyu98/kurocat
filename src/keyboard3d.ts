@@ -844,7 +844,9 @@ export class KeyboardAndMouse3D {
     this.boardH = 0.112;
     this.capH = is108 ? 0.048 : 0.056;
 
-    this.boardGroup.position.set(0.24, 0.015, 1.08);
+    // Keep the comic board closer to Hachiware's proportions, with keys and hit targets sharing its transform.
+    this.boardGroup.scale.setScalar(comic ? .78 : 1);
+    this.boardGroup.position.set(comic ? .14 : .24, .015, comic ? 1.00 : 1.08);
     this.mouseHome.set(is108 ? -1.46 : -1.16, 0.015, 0.96);
 
     if (!comic) {
@@ -984,7 +986,7 @@ export class KeyboardAndMouse3D {
   }
 
   public getBoardWidth(): number {
-    return this.boardWidth;
+    return this.boardWidth * this.boardGroup.scale.x;
   }
 
   public resolveKey(vk: number): KeyEntry3D | null {
@@ -1028,7 +1030,7 @@ export class KeyboardAndMouse3D {
     const k = this.keys.get(id);
     this.deskGroup.updateMatrixWorld(false);
     this.boardGroup.updateMatrixWorld(false);
-    if (!k) return out.set(0.24, this.boardH + this.capH, 1.08);
+    if (!k) return out.set(0, this.boardH + this.capH, 0).applyMatrix4(this.boardGroup.matrixWorld);
     return out
       .set(k.x, this.boardH + 0.008 + this.capH - k.depth, k.z)
       .applyMatrix4(this.boardGroup.matrixWorld);

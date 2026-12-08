@@ -44,17 +44,31 @@ function sculptCoat() {
   const curve = new THREE.CatmullRomCurve3(coatProfile.map(([y, x, z]) => new THREE.Vector3(x, y, z)));
   const rings = curve.getSpacedPoints(96);
   const positions: number[] = [];
+  const seatedPositions: number[] = [];
   const indices: number[] = [];
   const earWeights: number[] = [];
   for (const [ring, point] of rings.entries()) {
+    const width = Math.max(0, point.x);
+    const depth = Math.max(0, point.z);
+    const hip = 1 - smoothstep(.15, .64, point.y);
+    const cheek = smoothstep(.54, .78, point.y) * (1 - smoothstep(1.02, 1.31, point.y));
+    // Blend the lower face into an oval so the cheek keeps curving into the chin.
+    const cheekHeight = (point.y - 1.25) / .84;
+    const cheekWidth = .955 * Math.sqrt(Math.max(0, 1 - cheekHeight * cheekHeight));
+    const seatedWidth = mix(width, cheekWidth, cheek) * (1 + .23 * hip);
+    const seatedDepth = depth * (1 + .12 * hip + .045 * cheek);
     for (let side = 0; side < COAT_SIDES; side++) {
       const angle = 2 * Math.PI * side / COAT_SIDES;
-      const x = Math.max(0, point.x) * Math.sin(angle);
-      const z = Math.max(0, point.z) * Math.cos(angle);
+      const sin = Math.sin(angle);
+      const cos = Math.cos(angle);
+      const x = width * sin;
+      const z = depth * cos;
       // Raise the ear tips out of the crown itself, avoiding internal join lines.
       const earDistance = Math.hypot((Math.abs(x) - EAR_X) / .255, (z - EAR_Z) / .31);
       const ear = Math.max(0, 1 - earDistance) * smoothstep(1.65, 1.88, point.y);
-      positions.push(x, point.y + .355 * ear, z);
+      const y = point.y + .355 * ear;
+      positions.push(x, y, z);
+      seatedPositions.push(seatedWidth * sin, y - .115 * hip, seatedDepth * cos - .058 * hip);
       earWeights.push(ear);
       if (ring === rings.length - 1) continue;
       const a = ring * COAT_SIDES + side;
@@ -71,7 +85,7 @@ function sculptCoat() {
     normals.setXYZ(side, 0, -1, 0);
     normals.setXYZ((rings.length - 1) * COAT_SIDES + side, 0, 1, 0);
   }
-  return { geometry, earWeights };
+  return { geometry, earWeights, seatedPositions: new THREE.Float32BufferAttribute(seatedPositions, 3) };
 }
 
 type Part = 'COAT' | 'COAT_OUTLINE' | 'LIMB' | 'TAIL' | 'OUTLINE';
@@ -124,6 +138,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
       uniform vec3 uWhite, uBlue, uTailTip, uInk, uEye, uMouth, uBlush;
       uniform vec3 uFace;
       uniform int uExpression;
+      uniform float uSeated;
       varying vec3 vRest;
       varying float vAlong;
 
@@ -174,17 +189,20 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             float face = fill(0.19 - vRest.z);
             vec2 cheek = vec2(x - 0.515, p.y - 1.268);
             color = mix(color, uBlush, face * oval(cheek, vec2(0.16, 0.098)));
+            float deskExpression = uExpression == ${HACHIWARE_EXPRESSIONS.focused} ? smoothstep(.22, .82, uSeated) : 0.0;
             // The comic hatch marks stay parallel on both cheeks, so they use
             // the signed x axis instead of the mirrored one.
             vec2 cheekSigned = vec2(p.x - sign(p.x) * 0.515, cheek.y);
             float marks = 0.0;
             for (int i = 0; i < 4; ++i) {
-              vec2 q = cheekSigned - vec2((float(i) - 1.5) * 0.052, 0.0);
-              marks = max(marks, line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
+              float offset = mix((float(i) - 1.5) * .052, (float(i) - 1.0) * .062, deskExpression);
+              float opacity = i == 3 ? 1.0 - deskExpression : 1.0;
+              vec2 q = cheekSigned - vec2(offset, 0.0);
+              marks = max(marks, opacity * line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
             }
             color = mix(color, uInk, face * marks);
 
-            color = mix(color, paintHachiwareFace(color, p), face);
+            color = mix(color, paintHachiwareFace(color, p, deskExpression), face);
           #endif
         #endif
         gl_FragColor = vec4(color, 1.0);
@@ -225,11 +243,10 @@ export class HachiwareModel3D {
 
   constructor(skin: CatSkinConfig) {
     const outline = material('OUTLINE', this.palette);
-    const { geometry: coat, earWeights } = sculptCoat();
+    const { geometry: coat, earWeights, seatedPositions } = sculptCoat();
     const bones: number[] = [];
     const weights: number[] = [];
     const positions = coat.getAttribute('position');
-    const seatedPositions = positions.clone();
     const seated = new THREE.BufferGeometry().setIndex(coat.index).setAttribute('position', seatedPositions);
     for (let i = 0; i < positions.count; i++) {
       const y = positions.getY(i);
@@ -237,11 +254,6 @@ export class HachiwareModel3D {
       const ear = .78 * smoothstep(.025, .71, earWeights[i]);
       bones.push(0, 1, positions.getX(i) < 0 ? 2 : 3, 0);
       weights.push(1 - head, head - ear, ear, 0);
-      // Round out the seat and carry the lower cheek contour into the shoulders.
-      const hip = 1 - smoothstep(.15, .64, y);
-      const cheek = smoothstep(.53, .81, y) * (1 - smoothstep(.81, 1.08, y));
-      seatedPositions.setXYZ(i, positions.getX(i) * (1 + .23 * hip + .08 * cheek), y - .115 * hip,
-        positions.getZ(i) * (1 + .12 * hip) - .058 * hip);
     }
     seated.computeVertexNormals();
     const seatedNormals = seated.getAttribute('normal');

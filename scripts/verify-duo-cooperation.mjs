@@ -604,6 +604,22 @@ try {
       updateTestSettings({ keyboardLayout: layout });
       const dispatchMouse = (kind, args) => sendNative('kuro-input', { kind, ...args });
       advance(1.5);
+      const orientation = g.desk.getOrientation();
+      const compactWidth = g.desk.getBoardWidth();
+      g.desk.setComicKeyboard(false);
+      const widthRatio = compactWidth / g.desk.getBoardWidth();
+      g.desk.setComicKeyboard(true);
+      const rect = g.canvas.getBoundingClientRect();
+      const alignedKeyHits = () => ['a', 'g', 'l', 'space'].every((id) => {
+        const key = g.desk.keyTopWorld(id).project(g.camera);
+        const hit = g.hitTestKeyAtClientPoint(rect.left + (1 + key.x) * rect.width / 2,
+          rect.top + (1 - key.y) * rect.height / 2);
+        return hit?.id === id;
+      });
+      const firstHits = alignedKeyHits();
+      g.desk.rebuildBoard(layout, orientation === 'cat' ? 'viewer' : 'cat');
+      const turnedHits = alignedKeyHits();
+      g.desk.rebuildBoard(layout, orientation);
       const keyboardWidth = () => {
         const a = g.desk.keyTopWorld('a').project(g.camera);
         const l = g.desk.keyTopWorld('l').project(g.camera);
@@ -641,8 +657,11 @@ try {
       }
       const feetForward = g.hachiware.feet.every((foot) => foot.visible && foot.position.z > .25);
       return { margin, clipped, touch, seated, feetForward, tailVisible: g.hachiware.tail.mesh.visible,
-        rearward: g.catRoot.position.z < g.homePos.z, canvasStable, cameraTravel, keyboardDrift };
+        rearward: g.catRoot.position.z < g.homePos.z, canvasStable, cameraTravel, keyboardDrift,
+        widthRatio, firstHits, turnedHits };
     }, layout);
+    assert.ok(mouse.widthRatio > .75 && mouse.widthRatio < .81 && mouse.firstHits && mouse.turnedHits,
+      `The compact keyboard keeps hit targets aligned in both orientations: ${JSON.stringify({ layout, ...mouse })}`);
     assert.ok(mouse.canvasStable && mouse.cameraTravel < .001 && mouse.keyboardDrift < .25,
       `Mouse activity keeps the desktop view stable: ${JSON.stringify({ layout, ...mouse })}`);
     assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04 &&
