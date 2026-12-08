@@ -847,7 +847,9 @@ export class KeyboardAndMouse3D {
     // Keep the comic board closer to Hachiware's proportions, with keys and hit targets sharing its transform.
     this.boardGroup.scale.setScalar(comic ? .78 : 1);
     this.boardGroup.position.set(comic ? .14 : .24, .015, comic ? 1.00 : 1.08);
-    this.mouseHome.set(is108 ? -1.46 : -1.16, 0.015, 0.96);
+    // Keep Hachiware's mouse visually paired with the compact comic keyboard.
+    const mouseX = (is108 ? -1.46 : -1.16) + (comic ? .10 : 0);
+    this.mouseHome.set(mouseX, 0.015, 0.96);
 
     if (!comic) {
       const kbShadowGeo = new THREE.PlaneGeometry(W * 1.18, D * 1.38);

@@ -610,8 +610,10 @@ try {
       const orientation = g.desk.getOrientation();
       const compactWidth = g.desk.getBoardWidth();
       g.desk.setComicKeyboard(false);
+      const standardMouseX = g.desk.mouseHome.x;
       const widthRatio = compactWidth / g.desk.getBoardWidth();
       g.desk.setComicKeyboard(true);
+      const comicMouseX = g.desk.mouseHome.x;
       const rect = g.canvas.getBoundingClientRect();
       const alignedKeyHits = () => ['a', 'g', 'l', 'space'].every((id) => {
         const key = g.desk.keyTopWorld(id).project(g.camera);
@@ -641,6 +643,7 @@ try {
       let seated = 1;
       let touch = 0;
       let cheekGap = 0;
+      let mouseKeyboardGap = Infinity;
       let clipped = false;
       let cartonOpens = false;
       for (const [nx, ny] of [[0, 0], [1, 0], [0, 1], [1, 1], [.06, .78]]) {
@@ -655,6 +658,8 @@ try {
           canvasStable &&= canvasSize() === idleCanvas;
           cameraTravel = Math.max(cameraTravel, g.camera.position.distanceTo(idleCamera));
           keyboardDrift = Math.max(keyboardDrift, Math.abs(keyboardWidth() - idleKeyboardWidth));
+          const keyboardLeft = g.desk.boardGroup.position.x - g.desk.getBoardWidth() / 2;
+          mouseKeyboardGap = Math.min(mouseKeyboardGap, keyboardLeft - (g.desk.mouseGroup.position.x + .165));
         }
         seated = Math.min(seated, g.hachiware.palette.uSeated.value);
         touch = Math.max(touch, g.paws.L.pos.distanceTo(g.desk.mouseTopWorld()));
@@ -671,12 +676,15 @@ try {
         carton.root.position.x === cartonAnchor.x &&
         Math.abs(carton.root.position.z - (g.catRoot.position.z - .171)) < .01 &&
         carton.glints.every((glint) => !glint.visible);
-      return { margin, clipped, touch, cheekGap, seated, feetForward, tailVisible: g.hachiware.tail.mesh.visible,
+      return { margin, clipped, touch, cheekGap, mouseKeyboardGap, seated, feetForward, tailVisible: g.hachiware.tail.mesh.visible,
         rearward: g.catRoot.position.z < g.homePos.z, canvasStable, cameraTravel, keyboardDrift,
-        widthRatio, firstHits, turnedHits, cartonStartsHidden, cartonOpens, cartonSupportsSeat, feetClearCarton };
+        widthRatio, standardMouseX, comicMouseX, firstHits, turnedHits, cartonStartsHidden, cartonOpens, cartonSupportsSeat, feetClearCarton };
     }, layout);
     assert.ok(mouse.widthRatio > .75 && mouse.widthRatio < .81 && mouse.firstHits && mouse.turnedHits,
       `The compact keyboard keeps hit targets aligned in both orientations: ${JSON.stringify({ layout, ...mouse })}`);
+    assert.ok(Math.abs(mouse.comicMouseX - mouse.standardMouseX - .10) < 1e-6 &&
+      mouse.mouseKeyboardGap > -.015 && mouse.mouseKeyboardGap < (layout === '65' ? .04 : .12),
+    `The comic mouse stays close to the keyboard without overlapping: ${JSON.stringify({ layout, ...mouse })}`);
     assert.ok(mouse.canvasStable && mouse.cameraTravel < .001 && mouse.keyboardDrift < .25,
       `Mouse activity keeps the desktop view stable: ${JSON.stringify({ layout, ...mouse })}`);
     assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04 && mouse.cheekGap < .07 &&
