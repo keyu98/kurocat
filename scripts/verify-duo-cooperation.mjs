@@ -637,6 +637,7 @@ try {
       let margin = 1;
       let seated = 1;
       let touch = 0;
+      let cheekGap = 0;
       let clipped = false;
       for (const [nx, ny] of [[0, 0], [1, 0], [0, 1], [1, 1], [.06, .78]]) {
         sendNative('kuro-cursor', { relX: nx, relY: ny, insideWindow: true, overCat: false });
@@ -651,12 +652,13 @@ try {
         }
         seated = Math.min(seated, g.hachiware.palette.uSeated.value);
         touch = Math.max(touch, g.paws.L.pos.distanceTo(g.desk.mouseTopWorld()));
+        cheekGap = Math.max(cheekGap, g.paws.R.pos.distanceTo(g.hachiware.cheekSupportWorld(g.tmpV1.clone())));
         g.renderer.render(g.scene, g.camera);
         gl.readPixels(0, 0, 1, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, leftEdge);
         clipped ||= leftEdge.some((value, index) => index % 4 === 3 && value > 240);
       }
       const feetForward = g.hachiware.feet.every((foot) => foot.visible && foot.position.z > .25);
-      return { margin, clipped, touch, seated, feetForward, tailVisible: g.hachiware.tail.mesh.visible,
+      return { margin, clipped, touch, cheekGap, seated, feetForward, tailVisible: g.hachiware.tail.mesh.visible,
         rearward: g.catRoot.position.z < g.homePos.z, canvasStable, cameraTravel, keyboardDrift,
         widthRatio, firstHits, turnedHits };
     }, layout);
@@ -664,7 +666,7 @@ try {
       `The compact keyboard keeps hit targets aligned in both orientations: ${JSON.stringify({ layout, ...mouse })}`);
     assert.ok(mouse.canvasStable && mouse.cameraTravel < .001 && mouse.keyboardDrift < .25,
       `Mouse activity keeps the desktop view stable: ${JSON.stringify({ layout, ...mouse })}`);
-    assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04 &&
+    assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04 && mouse.cheekGap < .07 &&
       mouse.seated > .86 && mouse.feetForward && mouse.tailVisible && mouse.rearward, JSON.stringify({ layout, ...mouse }));
     if (capture && layout === '65') {
       await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-mouse.png'), omitBackground: true });
@@ -839,10 +841,19 @@ try {
     advance(.6);
     return g.hachiware.palette.uSeated.value > .95;
   }), 'Hachiware stays seated between inputs');
-  assert.ok(await page.evaluate(() => {
+  const mouseAndKeys = await page.evaluate(() => {
+    const touchesMouse = () => g.paws.L.pos.distanceTo(g.desk.mouseTopWorld()) < .04;
+    const supportsCheek = () => g.paws.R.pos.distanceTo(g.hachiware.cheekSupportWorld(g.tmpV1.clone())) < .04;
     sendNative('kuro-input', { kind: 'mouseDown', button: 'left' });
-    advance(.36);
-    const usesMouse = g.hachiware.palette.uSeated.value > .95 && g.paws.L.pos.distanceTo(g.desk.mouseTopWorld()) < .04;
+    advance(.46);
+    const restsWhileMousing = touchesMouse() && supportsCheek();
+    press(0x4a);
+    advance(.26);
+    const typesWhileMousing = touchesMouse() && g.paws.R.keyId === 'j' &&
+      g.paws.R.pos.distanceTo(g.desk.keyTopWorld('j')) < .04 && !supportsCheek();
+    release(0x4a);
+    advance(.60);
+    const resumesCheekSupport = touchesMouse() && supportsCheek();
     sendNative('kuro-input', { kind: 'mouseUp', button: 'left' });
     press(0x4a);
     advance(.26);
@@ -850,9 +861,12 @@ try {
       [g.paws.L, g.paws.R].some((paw) => paw.keyId === 'j' && paw.pos.distanceTo(g.desk.keyTopWorld('j')) < .04);
     release(0x4a);
     advance(1.85);
-    return usesMouse && usesKey && Math.abs(g.catRoot.position.z - g.homePos.z) < .03 &&
-      g.hachiware.palette.uSeated.value < .02;
-  }), 'Hachiware switches between mouse and keys while seated, then stands after the pause');
+    const stands = Math.abs(g.catRoot.position.z - g.homePos.z) < .03 && g.hachiware.palette.uSeated.value < .02;
+    return { restsWhileMousing, typesWhileMousing, resumesCheekSupport, usesKey, stands };
+  });
+  assert.deepEqual(mouseAndKeys, {
+    restsWhileMousing: true, typesWhileMousing: true, resumesCheekSupport: true, usesKey: true, stands: true,
+  });
   await page.evaluate(() => {
     updateTestSettings({ tailKeyMode: 'custom', tailKeyIds: ['enter'] });
     press(0x41);

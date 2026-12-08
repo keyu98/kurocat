@@ -347,6 +347,10 @@ export class HachiwareModel3D {
     this.shadow.material.opacity = .45 * (1 - amount);
   }
 
+  cheekSupportWorld(out: THREE.Vector3): THREE.Vector3 {
+    return this.head.localToWorld(out.set(.78, -.24, .44));
+  }
+
   projectHead(camera: THREE.Camera): HeadBounds {
     this.root.updateWorldMatrix(true, false);
     this.coat.updateMatrixWorld(true);
