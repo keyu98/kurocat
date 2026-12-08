@@ -32,7 +32,7 @@ pub(crate) struct ScreenshotShortcut {
 enum CaptureEvent {
     Selecting,
     Cancelled,
-    Saved { path: String },
+    Saved { path: String, copied: bool },
     Error { message: String },
 }
 
@@ -230,7 +230,10 @@ fn start(app: &AppHandle) -> Result<(), String> {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let event = match capture(&handle) {
-            Ok(Some(path)) => CaptureEvent::Saved { path },
+            Ok(Some(screenshot)) => CaptureEvent::Saved {
+                path: screenshot.path,
+                copied: screenshot.copied,
+            },
             Ok(None) => CaptureEvent::Cancelled,
             Err(message) => CaptureEvent::Error { message },
         };
@@ -250,8 +253,13 @@ fn start(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+struct SavedScreenshot {
+    path: String,
+    copied: bool,
+}
+
 #[cfg(any(windows, target_os = "macos"))]
-fn capture(app: &AppHandle) -> Result<Option<String>, String> {
+fn capture(app: &AppHandle) -> Result<Option<SavedScreenshot>, String> {
     use std::{fs, time::SystemTime};
 
     let directory = app
@@ -273,10 +281,31 @@ fn capture(app: &AppHandle) -> Result<Option<String>, String> {
             return Ok(None);
         }
         fs::rename(&pending, &destination).map_err(|error| format!("截图保存失败（{error}）"))?;
-        Ok(Some(destination.to_string_lossy().into_owned()))
+        let copied = match copy_screenshot(&destination) {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!("[kurocat] screenshot clipboard: {error}");
+                false
+            }
+        };
+        Ok(Some(SavedScreenshot {
+            path: destination.to_string_lossy().into_owned(),
+            copied,
+        }))
     });
     let _ = fs::remove_file(pending);
     result
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn copy_screenshot(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    let image = tauri::image::Image::from_path(path)?;
+    arboard::Clipboard::new()?.set_image(arboard::ImageData {
+        width: image.width() as usize,
+        height: image.height() as usize,
+        bytes: std::borrow::Cow::Borrowed(image.rgba()),
+    })?;
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -307,7 +336,7 @@ fn platform_capture(path: &std::path::Path) -> Result<bool, String> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn capture(_: &AppHandle) -> Result<Option<String>, String> {
+fn capture(_: &AppHandle) -> Result<Option<SavedScreenshot>, String> {
     Err("当前平台不支持小八截图".into())
 }
 

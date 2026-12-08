@@ -1026,7 +1026,7 @@ async function bootstrap(): Promise<void> {
     let statusTimer = 0;
     await listen<
       { phase: 'selecting' | 'cancelled' } |
-      { phase: 'saved'; path: string } |
+      { phase: 'saved'; path: string; copied: boolean } |
       { phase: 'error'; message: string }
     >('kuro-screenshot', ({ payload }) => {
       window.clearTimeout(statusTimer);
@@ -1042,10 +1042,12 @@ async function bootstrap(): Promise<void> {
         status.hidden = true;
       } else {
         engine3d?.setScreenshotPose(payload.phase === 'saved' ? 'saved' : 'cancelled');
-        status.textContent = payload.phase === 'saved'
-          ? '咔嚓！已保存到「图片 / KuroCat」'
-          : payload.phase === 'error' ? payload.message : '';
-        if (payload.phase === 'saved') status.title = payload.path;
+        if (payload.phase === 'saved') {
+          status.textContent = payload.copied ? '咔嚓！已复制到剪贴板' : '截图已保存，复制到剪贴板失败';
+          status.title = payload.path;
+        } else if (payload.phase === 'error') {
+          status.textContent = payload.message;
+        }
         status.hidden = false;
         statusTimer = window.setTimeout(() => { status.hidden = true; }, 5200);
       }

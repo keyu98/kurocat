@@ -3612,9 +3612,9 @@ export class KuroCatEngine3D {
           const grip = this.attachLocal(cameraProp.grip(arm.s, this.tmpPawLocal), this.tmpV1);
           arm.hand.lerp(grip, this.screenshotLift);
           // Bend around the bottom corners so the paws overlap the front of the camera.
-          const elbow = this.tmpPawLocal.set(arm.s * .67, -.49, .022).applyMatrix4(cameraProp.root.matrix);
+          const elbow = cameraProp.cameraToModel(this.tmpPawLocal.set(arm.s * .67, -.49, .022));
           arm.c1.lerp(this.attachLocal(elbow, this.tmpV2), this.screenshotLift);
-          const wrist = this.tmpPawLocal.set(arm.s * .51, -.29, .29).applyMatrix4(cameraProp.root.matrix);
+          const wrist = cameraProp.cameraToModel(this.tmpPawLocal.set(arm.s * .51, -.29, .29));
           arm.c2.lerp(this.attachLocal(wrist, this.tmpV2), this.screenshotLift);
         }
         hachiware.updateArm(arm.s < 0 ? 0 : 1, traceArm);

@@ -565,6 +565,32 @@ try {
       g.arms.every(({ s, hand }) =>
         g.hachiware.root.localToWorld(prop.grip(s, g.tmpV1.clone())).distanceTo(hand) < .015);
   }), 'Both paws hold the modeled camera during selection');
+  const clearsCoat = await page.evaluate(() => {
+    const model = g.hachiware;
+    const prop = model.screenshotCamera;
+    const strap = prop.root.getObjectByName('Hachiware camera strap');
+    const vertices = strap.geometry.getAttribute('position');
+    const ray = new g.raycaster.constructor();
+    const local = g.tmpV1.clone();
+    const point = local.clone();
+    const outside = local.clone();
+    const direction = local.clone();
+    for (const [lift, press] of [[.18, 0], [1, 0], [1, 1]]) {
+      prop.pose(lift, press, 0);
+      strap.updateWorldMatrix(true, false);
+      for (let index = 0; index < vertices.count; index += 13) {
+        local.fromBufferAttribute(vertices, index);
+        point.copy(local).applyMatrix4(strap.matrixWorld);
+        outside.set(local.x, 0, local.z).normalize().multiplyScalar(2).add(local).applyMatrix4(strap.matrixWorld);
+        ray.set(outside, direction.copy(point).sub(outside).normalize());
+        const coat = ray.intersectObject(model.coat, false)[0];
+        if (coat && coat.distance < outside.distanceTo(point)) return false;
+      }
+    }
+    advance(.06);
+    return true;
+  });
+  assert.ok(clearsCoat, 'The raised strap stays outside the coat through lift and shutter motion');
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-camera.png'), omitBackground: true });
   await page.evaluate(() => {
     sendNative('kuro-screenshot', { phase: 'cancelled' });
@@ -575,12 +601,15 @@ try {
   await page.evaluate(() => {
     sendNative('kuro-screenshot', { phase: 'selecting' });
     advance(.56);
-    sendNative('kuro-screenshot', { phase: 'saved', path: 'Pictures/KuroCat/example.png' });
+    sendNative('kuro-screenshot', { phase: 'saved', path: 'Pictures/KuroCat/example.png', copied: true });
     advance(.06);
   });
-  assert.match(await screenshotStatus.textContent(), /已保存/);
+  assert.equal(await screenshotStatus.textContent(), '咔嚓！已复制到剪贴板');
   assert.ok(await page.evaluate(() => g.hachiware.screenshotCamera.flash.visible));
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-shutter.png'), omitBackground: true });
+  await page.evaluate(() =>
+    sendNative('kuro-screenshot', { phase: 'saved', path: 'Pictures/KuroCat/example.png', copied: false }));
+  assert.equal(await screenshotStatus.textContent(), '截图已保存，复制到剪贴板失败');
   await page.evaluate(() => {
     advance(1.10);
     sendNative('kuro-screenshot', { phase: 'error', message: '截图失败' });
