@@ -21,6 +21,7 @@
 
 - `npm run preview:hachiware -- <输出目录> hachiware` 输出桌宠实渲染正面、斜侧、侧面、后侧和菜单截图。安装 Playwright Chromium 后可直接运行，也可通过 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定本机 Chromium。
 - `npm run preview:hachiware -- <输出目录> --typing` 输出趴姿打字的正面、斜侧和侧面截图。
+- [DEV-173 打字姿势评审](typing-study/README.md) 收录待机到打字的实渲染和三张坐椅伏桌概念图。
 - `npm run preview:hachiware -- <输出目录> --turntable` 输出同尺度、无道具的正面、斜侧、侧面和背面实渲染。
 - `npm run preview:hachiware -- <输出目录> hachiware --headphones` 输出小八戴漫画风耳机的正面、斜侧和侧面截图；对其他外观（如 `tudou`）同样生效，可回归原电竞风耳机。
 - `npm run preview:hachiware -- <输出目录> --expressions` 输出各表情正面和 126 像素宽的缩小样张。
