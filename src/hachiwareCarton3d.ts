@@ -98,15 +98,17 @@ export class HachiwareCarton3D {
     if (!this.root.visible) return;
 
     // Grow from the base, with the lid spreading before it comes up to meet the cat.
+    // The stretched footprint keeps the seat under Hachiware in both the keyboard
+    // pose and the further-left mouse pose.
     const spread = Math.sqrt(unfold);
-    this.box.scale.set(spread, unfold, spread);
+    this.box.scale.set(spread * 1.2, unfold, spread * 1.26);
     const glint = reducedMotion ? 0 : 4 * unfold * (1 - unfold);
     this.glintMaterial.opacity = .82 * glint;
     this.glints.forEach((spark, i) => {
       spark.visible = glint > .025;
       spark.scale.setScalar(glint * (i === 0 ? .075 : .091));
-      spark.position.set((i === 0 ? -1 : 1) * mix(.48, .76, unfold),
-        mix(.08, .21, unfold) + i * .045, .37);
+      spark.position.set((i === 0 ? -1 : 1) * mix(.56, .9, unfold),
+        mix(.08, .21, unfold) + i * .045, .42);
     });
   }
 }

@@ -2156,8 +2156,8 @@ export class KuroCatEngine3D {
         this.hachiware = new HachiwareModel3D(skin);
         this.catRoot.add(this.hachiware.root);
         this.hachiwareCarton = new HachiwareCarton3D();
-        this.hachiwareCarton.root.position.set(this.homePos.x - .09,
-          this.homePos.y - HACHIWARE_SEAT_DROP + .035 - HACHIWARE_CARTON_HEIGHT, this.homePos.z - .25);
+        this.hachiwareCarton.root.position.set(this.homePos.x - .19,
+          this.homePos.y - HACHIWARE_SEAT_DROP + .09 - HACHIWARE_CARTON_HEIGHT, this.homePos.z - .163);
         this.scene.add(this.hachiwareCarton.root);
       } else this.hachiware.setSkin(skin);
     }
