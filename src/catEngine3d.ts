@@ -2256,7 +2256,11 @@ export class KuroCatEngine3D {
     const next = Boolean(hidden);
     if (next === this.keyboardHidden) return;
     this.keyboardHidden = next;
-    if (this.isKeyboardHiddenNow()) this.clearHachiwarePaws();
+    if (this.isKeyboardHiddenNow()) {
+      this.clearHachiwarePaws();
+      this.tailTap.down = false;
+      this.tailTap.keyId = null;
+    }
     this.applyKeyboardVisibility();
   }
 
@@ -2384,6 +2388,8 @@ export class KuroCatEngine3D {
     if (!k) return;
     this.wake();
     if (repeat) return;
+    // 隐藏键盘时不响应打字交互：不伸手触键、不用尾巴拍键、不弹气泡，保持纯站立姿势
+    if (this.isKeyboardHiddenNow()) return;
 
     if (this.cooperation) {
       if (!this.tailPickerActive) {
@@ -3390,7 +3396,7 @@ export class KuroCatEngine3D {
         paw.last.copy(paw.pos);
         return;
       }
-      const activeForMouse = isLeft && mousing && !swatFreesMousePaw;
+      const activeForMouse = isLeft && mousing && !swatFreesMousePaw && !this.isKeyboardHiddenNow();
       const release = hachiware ? this.hachiwarePawReturn(paw) : 1;
       const activeForKey = hachiware ? release < 1
         : Boolean(paw.keyId && (paw.down || t - paw.t0 < 0.52)) && !this.asleep && !this.privacyMode;
