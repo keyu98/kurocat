@@ -85,12 +85,6 @@ export const hachiwareFaceShader = `
       mouthInk = max(omega(closedMouth, 0.046, 0.037),
         line(closedMouth, vec2(-0.006, 0.027), vec2(0.0, -0.013), 0.012));
       mouthInk = max(mouthInk, oval(closedMouth + vec2(0.0, 0.080), vec2(0.014, 0.010)));
-      vec2 opening = lip + vec2(0.0, 0.044);
-      float deskMouth = max(omega(lip, 0.058, 0.035), oval(opening, vec2(0.035, 0.027)));
-      deskMouth = max(deskMouth, line(lip, vec2(0.0, 0.028), vec2(0.0, -0.024), 0.012));
-      deskMouth *= 1.0 - oval(opening, vec2(0.015, 0.010));
-      deskMouth = max(deskMouth, oval(lip + vec2(0.0, 0.110), vec2(0.015, 0.011)));
-      mouthInk = mix(mouthInk, deskMouth, deskExpression);
     }
 
     vec2 pupil = eyeSize * vec2(1.0, max(0.18, uFace.x));
