@@ -766,9 +766,13 @@ try {
     const arm = g.arms[lead.side === -1 ? 0 : 1];
     const model = g.hachiware;
     const rest = g.desk.typingPawRestWorld(quick.side * .37 - .16 + g.sHachiwareStepX.x * .76, g.tmpV1.clone());
+    const faceBounds = g.desktopHeads()[0];
+    const mouthY = model.head.localToWorld(g.tmpV1.clone().set(0, 0, .665)).project(g.camera).y;
+    const keyY = g.desk.keyTopWorld(id).project(g.camera).y;
+    const mouthGap = (mouthY - keyY) / (2 * (faceBounds[2] - faceBounds[0]) * g.camera.aspect);
     return { key: vk, touched, beforeContact, startingSeat, startingDepth, pressedAtContact, released, alternate: lead !== quick,
       reach: arm.shoulder.distanceTo(arm.hand), contact: lead.pos.distanceTo(g.desk.keyTopWorld(id)), depth: g.catRoot.position.z - g.homePos.z,
-      faceInFrame: g.desktopHeads()[0].every((v) => v > .025 && v < .975),
+      faceInFrame: faceBounds.every((v) => v > .025 && v < .975), mouthGap,
       seated: g.catRoot.position.y < -.28 && model.palette.uSeated.value > .86,
       feetForward: model.feet.every((foot) => foot.visible && foot.position.z > .25),
       tailVisible: model.tail.mesh.visible,
@@ -781,6 +785,8 @@ try {
     typing.pressedAtContact && typing.released && typing.faceInFrame && typing.seated &&
     typing.feetForward && typing.tailVisible && typing.restError < .12 && typing.reach < .86 &&
     typing.depth < -.08, JSON.stringify(typing));
+  assert.ok(typing.mouthGap > .18 && typing.mouthGap < .33,
+    `Hachiware's seated face stays close to the keys with visible clearance: ${typing.mouthGap}`);
   assert.ok(typing.references.length === 2 && typing.references.every((fraction) => fraction > .28));
   assert.equal(typing.expression, 'focused');
   assert.deepEqual(await page.evaluate(() => {

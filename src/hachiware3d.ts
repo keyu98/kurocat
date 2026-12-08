@@ -237,9 +237,10 @@ export class HachiwareModel3D {
       const ear = .78 * smoothstep(.025, .71, earWeights[i]);
       bones.push(0, 1, positions.getX(i) < 0 ? 2 : 3, 0);
       weights.push(1 - head, head - ear, ear, 0);
-      // Settle into a wider, rounded seat while leaving the chest and face in place.
+      // Round out the seat and carry the lower cheek contour into the shoulders.
       const hip = 1 - smoothstep(.15, .64, y);
-      seatedPositions.setXYZ(i, positions.getX(i) * (1 + .23 * hip), y - .115 * hip,
+      const cheek = smoothstep(.53, .81, y) * (1 - smoothstep(.81, 1.08, y));
+      seatedPositions.setXYZ(i, positions.getX(i) * (1 + .23 * hip + .08 * cheek), y - .115 * hip,
         positions.getZ(i) * (1 + .12 * hip) - .058 * hip);
     }
     seated.computeVertexNormals();
@@ -315,7 +316,7 @@ export class HachiwareModel3D {
     rotation: { pitch: number; yaw: number; roll: number },
     sleep: number,
   ): void {
-    this.head.position.set(bend.x * 0.63, HEAD_PIVOT + .25 * this.palette.uSeated.value -
+    this.head.position.set(bend.x * 0.63, HEAD_PIVOT + .055 * this.palette.uSeated.value -
       sleep * 0.14 - bend.squash * 0.12, bend.z * 0.60);
     this.head.rotation.set(rotation.pitch, rotation.yaw, rotation.roll, 'YXZ');
   }
