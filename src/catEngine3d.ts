@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
 import { HACHIWARE_TAIL, hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
-import { HACHIWARE_CARTON_HEIGHT, HachiwareCarton3D } from './hachiwareCarton3d';
+import { HACHIWARE_CARTON_HEIGHT, HACHIWARE_CARTON_SEAT_Z, HachiwareCarton3D } from './hachiwareCarton3d';
 import { MAX_PAW_HANDOFF_FRAME_SECONDS, PawHandoff3D } from './pawHandoff3d';
 import { DuoCooperation3D } from './duoCooperation3d';
 import {
@@ -2157,7 +2157,8 @@ export class KuroCatEngine3D {
         this.catRoot.add(this.hachiware.root);
         this.hachiwareCarton = new HachiwareCarton3D();
         this.hachiwareCarton.root.position.set(this.homePos.x - .19,
-          this.homePos.y - HACHIWARE_SEAT_DROP + .09 - HACHIWARE_CARTON_HEIGHT, this.homePos.z - .15);
+          this.homePos.y - HACHIWARE_SEAT_DROP + .09 - HACHIWARE_CARTON_HEIGHT,
+          this.homePos.z + HACHIWARE_CARTON_SEAT_Z);
         this.scene.add(this.hachiwareCarton.root);
       } else this.hachiware.setSkin(skin);
     }
@@ -2964,7 +2965,11 @@ export class KuroCatEngine3D {
     const hachiwareDeskReach = smoothstep(.27, .90, hachiwareSeated);
     if (hachiware) {
       hachiware.setSeatedPose(hachiwareSeated);
-      this.hachiwareCarton?.setSeatedPose(hachiwareSeated, dt, this.reducedMotion.matches);
+      if (this.hachiwareCarton) {
+        // Slide with the seated cat so the seat stays supported and the feet stay clear.
+        this.hachiwareCarton.root.position.z = this.catRoot.position.z + HACHIWARE_CARTON_SEAT_Z;
+        this.hachiwareCarton.setSeatedPose(hachiwareSeated, dt, this.reducedMotion.matches);
+      }
       // The edge overlay draws both gripping paws.
       hachiware.setFrontPawsVisible(!this.edgePeek);
     }

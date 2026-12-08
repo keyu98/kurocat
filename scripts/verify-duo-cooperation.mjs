@@ -664,11 +664,16 @@ try {
         clipped ||= leftEdge.some((value, index) => index % 4 === 3 && value > 240);
       }
       const feetForward = g.hachiware.feet.every((foot) => foot.visible && foot.position.z > .25);
+      const cartonFront = carton.root.position.z + .34 * carton.box.scale.z;
+      const feetClearCarton = g.hachiware.feet.every((foot) =>
+        foot.getWorldPosition(g.tmpV1).z - .112 > cartonFront - .005);
       const cartonSupportsSeat = carton.root.visible && carton.box.scale.y > .98 &&
-        carton.root.position.equals(cartonAnchor) && carton.glints.every((glint) => !glint.visible);
+        carton.root.position.x === cartonAnchor.x &&
+        Math.abs(carton.root.position.z - (g.catRoot.position.z - .171)) < .01 &&
+        carton.glints.every((glint) => !glint.visible);
       return { margin, clipped, touch, cheekGap, seated, feetForward, tailVisible: g.hachiware.tail.mesh.visible,
         rearward: g.catRoot.position.z < g.homePos.z, canvasStable, cameraTravel, keyboardDrift,
-        widthRatio, firstHits, turnedHits, cartonStartsHidden, cartonOpens, cartonSupportsSeat };
+        widthRatio, firstHits, turnedHits, cartonStartsHidden, cartonOpens, cartonSupportsSeat, feetClearCarton };
     }, layout);
     assert.ok(mouse.widthRatio > .75 && mouse.widthRatio < .81 && mouse.firstHits && mouse.turnedHits,
       `The compact keyboard keeps hit targets aligned in both orientations: ${JSON.stringify({ layout, ...mouse })}`);
@@ -676,7 +681,8 @@ try {
       `Mouse activity keeps the desktop view stable: ${JSON.stringify({ layout, ...mouse })}`);
     assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04 && mouse.cheekGap < .07 &&
       mouse.seated > .86 && mouse.feetForward && mouse.tailVisible && mouse.rearward, JSON.stringify({ layout, ...mouse }));
-    assert.ok(mouse.cartonStartsHidden && mouse.cartonOpens && mouse.cartonSupportsSeat, JSON.stringify({ layout, ...mouse }));
+    assert.ok(mouse.cartonStartsHidden && mouse.cartonOpens && mouse.cartonSupportsSeat && mouse.feetClearCarton,
+      JSON.stringify({ layout, ...mouse }));
     if (capture && layout === '65') {
       await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-mouse.png'), omitBackground: true });
     }

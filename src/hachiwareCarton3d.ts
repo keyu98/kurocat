@@ -3,6 +3,9 @@ import { HACHIWARE } from './catSkins';
 import { approach, makeRoundedSlabGeo, mergeStaticGeometries, mix, smoothstep } from './keyboard3d';
 
 export const HACHIWARE_CARTON_HEIGHT = .28;
+// Behind the seated cat's origin, so the unfolded front wall stays just clear of
+// the dangling feet while the lid keeps supporting the seat in every desk pose.
+export const HACHIWARE_CARTON_SEAT_Z = -.171;
 
 const ink = HACHIWARE.outlineColor || '#412521';
 const kraft = '#cea071';

@@ -377,7 +377,7 @@ export class HachiwareModel3D {
       foot.position.set(
         side * mix(.109, .17, seated),
         mix(.095, .08, seated) + .16 * gait * Math.max(0, step) + .06 * lift,
-        mix(.107, .56, seated) + .19 * gait * Math.cos(stride + i * Math.PI) - .10 * lift,
+        mix(.107, .36, seated) + .19 * gait * Math.cos(stride + i * Math.PI) - .10 * lift,
       );
       foot.rotation.x = .46 * gait * step + .30 * lift - .43 * seated;
     }
