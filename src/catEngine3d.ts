@@ -3034,12 +3034,14 @@ export class KuroCatEngine3D {
     this.desk.update(dt, this.leftMouseDown, this.rightMouseDown, deskHopY, this.privacyClose);
 
     // 4) Spine lean, hunch, squash & breathing on continuous one-piece body
-    const mousing = this.isMousing();
+    const keyboardHidden = this.isKeyboardHiddenNow();
+    // Gate the desk pose while letting mouse movement continue to wake the cat.
+    const mousing = !keyboardHidden && this.isMousing();
     // The desk mouse keeps moving by itself; Facai's paws stay off it while
     // preparing and delivering a swat, without rerouting the tail to the mouse.
     const swatFreesMousePaw = Boolean(swatPose && mousing &&
       this.currentSkin?.id === ORANGE_WHITE_LONGHAIR.id);
-    const typingActive = t - this.lastKey < 0.65 || this.paws.L.down || this.paws.R.down;
+    const typingActive = !keyboardHidden && (t - this.lastKey < 0.65 || this.paws.L.down || this.paws.R.down);
     const striking =
       this.paws.L.down && (!this.paws.R.down || this.paws.L.t0 >= this.paws.R.t0)
         ? this.paws.L
@@ -3054,7 +3056,7 @@ export class KuroCatEngine3D {
     else if (striking && striking.keyId) {
       const kt = this.desk.keyTopWorld(striking.keyId, this.tmpV1);
       targetShift = clamp((kt.x - 0.14) * 0.15, -0.22, 0.22);
-    } else if (this.tailTap.reach > 0.1) {
+    } else if (!keyboardHidden && this.tailTap.reach > 0.1) {
       targetShift = 0.08 * this.tailTap.reach;
     }
 
@@ -3111,13 +3113,11 @@ export class KuroCatEngine3D {
       targetYaw = this.petX * 0.16;
       targetPitch = -0.10;
       targetRoll = Math.sin(this.rub) * 0.14;
-    } else if (lookCursor && (!this.edgePeek || edgeCursor) && (curiousNow || t - this.lastKey > 0.65)) {
-      // 隐藏键盘时头部保持正直不随鼠标偏转，双眼仍然看向鼠标
-      if (!this.isKeyboardHiddenNow()) {
-        targetYaw = gx * (0.20 + curious * 0.14);
-        targetPitch = -0.04 - gy * 0.14;
-        targetRoll = gx * (0.05 + curious * 0.13);
-      }
+    } else if (lookCursor && (!this.edgePeek || edgeCursor) && (keyboardHidden || curiousNow || t - this.lastKey > 0.65)) {
+      // The standing head turns gently around its centered pivot and stays level.
+      targetYaw = gx * (keyboardHidden ? 0.14 : 0.20 + curious * 0.14);
+      targetPitch = -0.04 - gy * (keyboardHidden ? 0.085 : 0.14);
+      if (!keyboardHidden) targetRoll = gx * (0.05 + curious * 0.13);
       targetGazeX = gx;
       targetGazeY = gy;
     } else if (striking && striking.keyId) {
@@ -3141,20 +3141,21 @@ export class KuroCatEngine3D {
       targetRoll += .075 + .12 * peek;
     }
 
-    if (act) {
+    if (act && !keyboardHidden) {
       if (act.kind === 'tilt') targetRoll += act.side * 0.19 * actEnv;
       if (act.kind === 'look') {
         targetYaw += act.side * 0.22 * actEnv;
         targetGazeX = mix(targetGazeX, act.side * 0.85, actEnv);
       }
     }
-    if (cross > 0.05 && !swatPose) {
+    if (cross > 0.05 && !swatPose && !keyboardHidden) {
       targetYaw = mix(targetYaw, this.crossHuffDir * 0.20, cross * 0.65);
       targetGazeX = mix(targetGazeX, this.crossHuffDir * 0.72, cross * 0.65);
     }
 
     const wakeEl = t - this.wakeAt;
-    const wakeShake = wakeEl >= 0 && wakeEl < 0.55 ? Math.sin(wakeEl * 36) * 0.20 * (1 - wakeEl / 0.55) : 0;
+    const wakeShake = !keyboardHidden && wakeEl >= 0 && wakeEl < 0.55
+      ? Math.sin(wakeEl * 36) * 0.20 * (1 - wakeEl / 0.55) : 0;
 
     this.headRot.pitch = this.sPitch.step(mix(targetPitch, 0.11, pickup.relax * 0.75), dt);
     this.headRot.yaw = this.sYaw.step(targetYaw, dt);
@@ -3399,7 +3400,7 @@ export class KuroCatEngine3D {
         paw.last.copy(paw.pos);
         return;
       }
-      const activeForMouse = isLeft && mousing && !swatFreesMousePaw && !this.isKeyboardHiddenNow();
+      const activeForMouse = isLeft && mousing && !swatFreesMousePaw;
       const release = hachiware ? this.hachiwarePawReturn(paw) : 1;
       const activeForKey = hachiware ? release < 1
         : Boolean(paw.keyId && (paw.down || t - paw.t0 < 0.52)) && !this.asleep && !this.privacyMode;
