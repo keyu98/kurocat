@@ -3112,9 +3112,12 @@ export class KuroCatEngine3D {
       targetPitch = -0.10;
       targetRoll = Math.sin(this.rub) * 0.14;
     } else if (lookCursor && (!this.edgePeek || edgeCursor) && (curiousNow || t - this.lastKey > 0.65)) {
-      targetYaw = gx * (0.20 + curious * 0.14);
-      targetPitch = -0.04 - gy * 0.14;
-      targetRoll = gx * (0.05 + curious * 0.13);
+      // 隐藏键盘时头部保持正直不随鼠标偏转，双眼仍然看向鼠标
+      if (!this.isKeyboardHiddenNow()) {
+        targetYaw = gx * (0.20 + curious * 0.14);
+        targetPitch = -0.04 - gy * 0.14;
+        targetRoll = gx * (0.05 + curious * 0.13);
+      }
       targetGazeX = gx;
       targetGazeY = gy;
     } else if (striking && striking.keyId) {
