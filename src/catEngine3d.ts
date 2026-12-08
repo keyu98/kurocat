@@ -1033,6 +1033,9 @@ export class KuroCatEngine3D {
   private readonly sHachiwareStepZ = new Spring1D(0, 7, .91);
   private readonly sHachiwareSeat = new Spring1D(0, 2.45, 1);
   private hachiwareCheekSupport = 0;
+  private screenshotSelecting = false;
+  private screenshotShutterAt = -Infinity;
+  private screenshotLift = 0;
   private nextHachiwarePaw: 'L' | 'R' = 'L';
   private keyboardHidden = false;
 
@@ -1906,6 +1909,8 @@ export class KuroCatEngine3D {
     // Sleep particles continue drawing at the idle rate.
     const busy =
       this.pawHandoff !== null ||
+      Math.abs(this.screenshotLift - Number(this.screenshotSelecting)) > .01 ||
+      this.elapsed - this.screenshotShutterAt < .42 ||
       this.pickup.moving ||
       this.cooperation?.isTransitioning ||
       this.elapsed - this.dizzyAt < DRAG_DIZZY_SECONDS ||
@@ -2121,7 +2126,13 @@ export class KuroCatEngine3D {
       this.sHachiwareSeat.set(0);
       this.hachiwareCarton?.hide();
       this.hachiwareCheekSupport = 0;
-      if (previousSkin?.id === HACHIWARE.id) this.clearHachiwarePaws();
+      if (previousSkin?.id === HACHIWARE.id) {
+        this.clearHachiwarePaws();
+        this.screenshotSelecting = false;
+        this.screenshotShutterAt = -Infinity;
+        this.screenshotLift = 0;
+        this.hachiware?.poseScreenshot(0, 0, 0);
+      }
       if (previousSkin?.id === HACHIWARE.id || skin.id === HACHIWARE.id) {
         this.clearKeyPopups();
         this.petting = false;
@@ -2402,7 +2413,16 @@ export class KuroCatEngine3D {
     }, 180);
   }
 
+  public setScreenshotPose(phase: 'selecting' | 'saved' | 'cancelled'): void {
+    if (!this.hachiware?.root.visible) return;
+    this.screenshotSelecting = phase === 'selecting';
+    this.screenshotShutterAt = phase === 'saved' ? this.elapsed : -Infinity;
+    this.clearHachiwarePaws();
+    this.wake();
+  }
+
   public onKeyDown(vk: number, repeat = false): void {
+    if (this.screenshotSelecting) return;
     if (this.privacyMode) {
       if (!repeat) {
         this.sSquash.kick(0.25);
@@ -2891,6 +2911,17 @@ export class KuroCatEngine3D {
     if (this.pendingDuoExit && this.cooperation?.exitFinished(t)) this.setCatSkin(this.pendingDuoExit);
     const longhair = this.longhairActive ? this.longhairModel : null;
     const hachiware = !this.cooperation && this.hachiware?.root.visible ? this.hachiware : null;
+    const shutterAge = t - this.screenshotShutterAt;
+    const takingPhoto = Boolean(hachiware) && !this.privacyMode &&
+      (this.screenshotSelecting || shutterAge < .42);
+    this.screenshotLift = this.reducedMotion.matches
+      ? Number(takingPhoto)
+      : mix(this.screenshotLift, Number(takingPhoto), approach(takingPhoto ? 19 : 14, dt));
+    if (!takingPhoto && this.screenshotLift < .005) this.screenshotLift = 0;
+    const press = !this.reducedMotion.matches && shutterAge < .18
+      ? (1 - smoothstep(.035, .18, shutterAge)) : 0;
+    const cameraProp = hachiware?.poseScreenshot(this.screenshotLift, press,
+      this.reducedMotion.matches ? 0 : 1 - smoothstep(.03, .19, shutterAge));
     const swatPose = this.headPatSwat.pose(t * 1000);
     const dizzyAge = t - this.dizzyAt;
     const dizzy = smoothstep(0, 0.15, dizzyAge) * (1 - smoothstep(1.2, DRAG_DIZZY_SECONDS, dizzyAge));
@@ -2957,7 +2988,7 @@ export class KuroCatEngine3D {
     placePickedUpCat(this.catRoot, hachiware?.shadow ?? this.catShadow, pickup);
     const keyboardHidden = this.isKeyboardHiddenNow();
     const mouseActive = this.isMousing();
-    const canUseHachiwareDesk = Boolean(hachiware) && !keyboardHidden && !this.privacyMode && !this.edgePeek &&
+    const canUseHachiwareDesk = Boolean(hachiware) && !takingPhoto && !keyboardHidden && !this.privacyMode && !this.edgePeek &&
       !this.tailPickerActive && !this.asleep && !this.pickup.moving && pickup.amount < .01 && !swatPose;
     const hachiwareUsingMouse = canUseHachiwareDesk && mouseActive &&
       (this.leftMouseDown || this.rightMouseDown || this.lastMouse >= this.lastKey);
@@ -2982,7 +3013,7 @@ export class KuroCatEngine3D {
 
     const sleepAfterSec = this.embedded ? 18 : 28;
     const idleSec = t - this.lastInput;
-    if (!this.asleep && !this.privacyMode && !this.petting && idleSec > sleepAfterSec) {
+    if (!this.asleep && !takingPhoto && !this.privacyMode && !this.petting && idleSec > sleepAfterSec) {
       this.asleep = true;
       this.isCross = false;
       this.idleAct = null;
@@ -3197,6 +3228,13 @@ export class KuroCatEngine3D {
       targetGazeX = mix(targetGazeX, this.crossHuffDir * 0.72, cross * 0.65);
     }
 
+    if (takingPhoto) {
+      targetYaw = mix(targetYaw, 0, this.screenshotLift);
+      targetPitch = mix(targetPitch, .055, this.screenshotLift);
+      targetRoll *= 1 - this.screenshotLift;
+      targetGazeX *= 1 - this.screenshotLift;
+      targetGazeY = mix(targetGazeY, -.36, this.screenshotLift);
+    }
     targetRoll -= .09 * cheekSupport;
     const wakeEl = t - this.wakeAt;
     const wakeShake = !keyboardHidden && wakeEl >= 0 && wakeEl < 0.55
@@ -3282,6 +3320,7 @@ export class KuroCatEngine3D {
     );
     if (hachiware) {
       const expression = this.privacyMode || this.privacyClose > .45 ? 'privacy'
+        : takingPhoto ? shutterAge < .16 ? 'smile' : 'neutral'
         : this.asleep || this.sleepAmt > .45 ? 'sleepy'
         : dizzy > .25 ? 'tearful'
         : cross > .34 ? 'angry'
@@ -3569,6 +3608,15 @@ export class KuroCatEngine3D {
         );
       };
       if (hachiware) {
+        if (cameraProp && this.screenshotLift > 0) {
+          const grip = this.attachLocal(cameraProp.grip(arm.s, this.tmpPawLocal), this.tmpV1);
+          arm.hand.lerp(grip, this.screenshotLift);
+          // Bend around the bottom corners so the paws overlap the front of the camera.
+          const elbow = this.tmpPawLocal.set(arm.s * .67, -.49, .022).applyMatrix4(cameraProp.root.matrix);
+          arm.c1.lerp(this.attachLocal(elbow, this.tmpV2), this.screenshotLift);
+          const wrist = this.tmpPawLocal.set(arm.s * .51, -.29, .29).applyMatrix4(cameraProp.root.matrix);
+          arm.c2.lerp(this.attachLocal(wrist, this.tmpV2), this.screenshotLift);
+        }
         hachiware.updateArm(arm.s < 0 ? 0 : 1, traceArm);
         continue;
       }

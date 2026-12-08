@@ -14,6 +14,7 @@ mod macos_window;
 mod mcp;
 mod obs;
 mod privacy;
+mod screenshot;
 mod tray;
 mod updater;
 #[cfg(windows)]
@@ -283,6 +284,7 @@ pub struct AppState {
     pub paused_guard: Arc<AtomicBool>,
     wand: feather_wand::WandState,
     fishing: fishing::FishingState,
+    screenshot: screenshot::ScreenshotState,
 }
 
 #[derive(Clone, Serialize)]
@@ -421,6 +423,8 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
                 patch.y = s.y;
             }
         }
+        // Only the shortcut command can change the stored binding.
+        patch.screenshot_shortcut.clone_from(&s.screenshot_shortcut);
         *s = patch.clone();
         save_settings(&s);
     }
@@ -1988,7 +1992,9 @@ fn start_hit_test_loop(
             // - Runs EnumWindows immediately on foreground switches and every ~900ms steady-state
             //   instead of every 150ms, saving CPU during active gameplay.
             #[cfg(windows)]
-            if always_on_top && !is_menu && picker_bounds.is_none() && !is_drag {
+            if always_on_top && !is_menu && picker_bounds.is_none() && !is_drag
+                && !screenshot::is_selecting(&app)
+            {
                 let fg_raw = win_foreground_hwnd();
                 let fg_id = fg_raw as isize;
                 if fg_id != last_fg_hwnd {
@@ -2521,7 +2527,9 @@ pub fn run() {
     let banner_for_setup = update_banner_open.clone();
     let paused_for_setup = paused_guard.clone();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    let builder = screenshot::install_shortcuts(builder);
+    builder
         .manage(AppState {
             settings: settings_arc,
             menu_open,
@@ -2535,6 +2543,7 @@ pub fn run() {
             paused_guard,
             wand: feather_wand::WandState::default(),
             fishing: fishing::FishingState::default(),
+            screenshot: screenshot::ScreenshotState::default(),
         })
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -2627,6 +2636,7 @@ pub fn run() {
             }
 
             tray::setup_tray(&handle, &s)?;
+            screenshot::setup(&handle);
             input_hook::start_global_hooks(handle.clone());
             privacy::start_password_privacy_watcher(
                 handle.clone(),
@@ -2725,6 +2735,9 @@ pub fn run() {
             update_settings,
             open_context_menu,
             close_context_menu,
+            screenshot::get_screenshot_shortcut,
+            screenshot::set_screenshot_shortcut,
+            screenshot::take_screenshot,
             feather_wand::toggle_feather_wand,
             feather_wand::attach_feather_wand,
             feather_wand::set_feather_wand_reference,

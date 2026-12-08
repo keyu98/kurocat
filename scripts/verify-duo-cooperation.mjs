@@ -55,6 +55,7 @@ try {
     window.installCalls = [];
     window.wandCalls = [];
     window.fishingCalls = [];
+    window.screenshotCalls = 0;
     window.headReferences = [];
     if (location.pathname === '/fishing.html') localStorage.setItem('fishing-boat-anchor', '[0.58,0.53]');
     if (location.pathname === '/obs.html') {
@@ -72,6 +73,17 @@ try {
       async invoke(cmd, args) {
         if (cmd === 'get_settings') return settings;
         if (cmd === 'get_cats') return [];
+        if (cmd === 'get_screenshot_shortcut') {
+          return settings.catBreed === 'hachiware'
+            ? { shortcut: sessionStorage.getItem('testScreenshotShortcut') ?? 'CommandOrControl+Shift+9', warning: null }
+            : null;
+        }
+        if (cmd === 'set_screenshot_shortcut') {
+          if (args.shortcut.endsWith('KeyP')) throw new Error('快捷键已被占用');
+          sessionStorage.setItem('testScreenshotShortcut', args.shortcut);
+          return { shortcut: args.shortcut, warning: null };
+        }
+        if (cmd === 'take_screenshot') { window.screenshotCalls++; return null; }
         if (cmd === 'get_app_version') return '5.1.0';
         if (cmd === 'toggle_feather_wand' || cmd === 'stop_feather_wand') {
           window.wandCalls.push(cmd);
@@ -540,6 +552,41 @@ try {
   await page.locator('#edge-peek-canvas').waitFor({ state: 'hidden' });
   await page.locator('#edge-peek-paws').waitFor({ state: 'hidden' });
   assert.deepEqual(await page.evaluate(() => g.hachiware.arms.map(({ mesh }) => mesh.visible)), [true, true]);
+  const screenshotStatus = page.locator('#screenshot-status');
+  await page.evaluate(() => {
+    sendNative('kuro-screenshot', { phase: 'selecting' });
+    advance(.56);
+  });
+  await screenshotStatus.waitFor({ state: 'visible' });
+  assert.match(await screenshotStatus.textContent(), /拍照中/);
+  assert.ok(await page.evaluate(() => {
+    const prop = g.hachiware.screenshotCamera;
+    return prop.root.visible && g.screenshotLift > .98 &&
+      g.arms.every(({ s, hand }) =>
+        g.hachiware.root.localToWorld(prop.grip(s, g.tmpV1.clone())).distanceTo(hand) < .015);
+  }), 'Both paws hold the modeled camera during selection');
+  if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-camera.png'), omitBackground: true });
+  await page.evaluate(() => {
+    sendNative('kuro-screenshot', { phase: 'cancelled' });
+    advance(.65);
+  });
+  await screenshotStatus.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => g.hachiware.screenshotCamera.root.visible), false);
+  await page.evaluate(() => {
+    sendNative('kuro-screenshot', { phase: 'selecting' });
+    advance(.56);
+    sendNative('kuro-screenshot', { phase: 'saved', path: 'Pictures/KuroCat/example.png' });
+    advance(.06);
+  });
+  assert.match(await screenshotStatus.textContent(), /已保存/);
+  assert.ok(await page.evaluate(() => g.hachiware.screenshotCamera.flash.visible));
+  if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-shutter.png'), omitBackground: true });
+  await page.evaluate(() => {
+    advance(1.10);
+    sendNative('kuro-screenshot', { phase: 'error', message: '截图失败' });
+  });
+  assert.equal(await page.evaluate(() => g.hachiware.screenshotCamera.root.visible), false);
+  assert.equal(await screenshotStatus.textContent(), '截图失败');
   const hachiwareDetails = await page.evaluate(async () => {
     const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
     window.hachiwareFace = (model = g.hachiware) =>
@@ -990,6 +1037,34 @@ try {
   assert.equal(await page.evaluate(() => g.getStateSummary().orbitAz), 0);
 
   await page.goto(`http://127.0.0.1:${port}/menu.html`);
+  if (!hachiwareOnly) {
+    await page.locator('[data-breed="hachiware"]').click();
+  }
+  const screenshotButton = page.getByRole('button', { name: '区域截图' });
+  const shortcutButton = page.getByRole('button', { name: /更改截图快捷键/ });
+  const shortcutHint = page.locator('#screenshot-hint');
+  await screenshotButton.click();
+  assert.equal(await page.evaluate(() => screenshotCalls), 1);
+  await shortcutButton.click();
+  await page.keyboard.press('Control+Shift+K');
+  await shortcutHint.waitFor({ state: 'visible' });
+  assert.equal(await shortcutHint.textContent(), '快捷键已保存');
+  assert.equal(await shortcutButton.textContent(), 'Ctrl+Shift+K');
+  await shortcutButton.click();
+  await page.keyboard.press('Control+Shift+P');
+  await shortcutHint.waitFor({ state: 'visible' });
+  assert.match(await shortcutHint.textContent(), /已被占用/);
+  assert.equal(await shortcutButton.textContent(), 'Ctrl+Shift+K');
+  await shortcutButton.click();
+  await page.keyboard.press('Escape');
+  assert.equal(await shortcutButton.getAttribute('aria-pressed'), 'false');
+  await page.goto(`http://127.0.0.1:${port}/menu.html?appearance=hachiware`);
+  await shortcutButton.waitFor({ state: 'visible' });
+  assert.equal(await shortcutButton.textContent(), 'Ctrl+Shift+K');
+  if (!hachiwareOnly) {
+    await page.locator('[data-breed="tudou"]').click();
+    await screenshotButton.waitFor({ state: 'hidden' });
+  }
   await page.locator('#btn-check-update').click();
   assert.match(await page.locator('#update-hint').textContent(), /更新 v5\.1\.2/);
   await page.locator('#btn-check-update').click();

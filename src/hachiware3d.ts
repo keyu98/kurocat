@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HACHIWARE, type CatSkinConfig } from './catSkins';
+import { HachiwareCamera3D } from './hachiwareCamera3d';
 import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
@@ -213,6 +214,17 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
 }
 
 export class HachiwareModel3D {
+  private screenshotCamera: HachiwareCamera3D | null = null;
+
+  poseScreenshot(lift: number, press: number, flash: number): HachiwareCamera3D | null {
+    if (lift > .005 && !this.screenshotCamera) {
+      this.screenshotCamera = new HachiwareCamera3D();
+      this.root.add(this.screenshotCamera.root);
+    }
+    this.screenshotCamera?.pose(lift, press, flash);
+    return this.screenshotCamera;
+  }
+
   readonly root = new THREE.Group();
   readonly head = new THREE.Bone();
   readonly coat: THREE.SkinnedMesh;

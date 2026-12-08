@@ -24,6 +24,19 @@
         <span class="wand-menu-start" aria-hidden="true"><span data-fishing-action>开始</span> <span>›</span></span>
       </button>
 
+      <section id="screenshot-controls" aria-label="小八截图" hidden>
+        <button class="menu-item wand-menu-action" id="screenshot-start" type="button">
+          <span class="wand-menu-icon" aria-hidden="true">📷</span>
+          <span class="wand-menu-label">区域截图</span>
+          <span class="wand-menu-start" aria-hidden="true">开始 <span>›</span></span>
+        </button>
+        <div class="menu-item screenshot-shortcut-row">
+          <span>截图快捷键</span>
+          <button class="kb-pill" id="screenshot-shortcut" type="button" aria-label="更改截图快捷键" aria-describedby="screenshot-hint"></button>
+        </div>
+        <p class="screenshot-hint" id="screenshot-hint" role="status" hidden></p>
+      </section>
+
       <div class="menu-tabs" role="tablist" aria-label="设置分类">
         <button class="menu-tab-btn active" data-tab="appearance" type="button" role="tab" aria-selected="true">
           🐱 外观与互动

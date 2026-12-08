@@ -1021,6 +1021,37 @@ async function bootstrap(): Promise<void> {
     console.error('Failed to load settings or cats:', err);
   }
 
+  if (INTERACTION_MODES) {
+    const status = document.getElementById('screenshot-status')!;
+    let statusTimer = 0;
+    await listen<
+      { phase: 'selecting' | 'cancelled' } |
+      { phase: 'saved'; path: string } |
+      { phase: 'error'; message: string }
+    >('kuro-screenshot', ({ payload }) => {
+      window.clearTimeout(statusTimer);
+      status.removeAttribute('title');
+      if (payload.phase === 'selecting') {
+        closeTailPicker();
+        applyEdgePeek(null);
+        engine3d?.setScreenshotPose('selecting');
+        status.textContent = '拍照中 · 拖动选区，Esc 取消';
+        status.hidden = false;
+      } else if (payload.phase === 'cancelled') {
+        engine3d?.setScreenshotPose('cancelled');
+        status.hidden = true;
+      } else {
+        engine3d?.setScreenshotPose(payload.phase === 'saved' ? 'saved' : 'cancelled');
+        status.textContent = payload.phase === 'saved'
+          ? '咔嚓！已保存到「图片 / KuroCat」'
+          : payload.phase === 'error' ? payload.message : '';
+        if (payload.phase === 'saved') status.title = payload.path;
+        status.hidden = false;
+        statusTimer = window.setTimeout(() => { status.hidden = true; }, 5200);
+      }
+    }, { target: 'main' });
+  }
+
   await listen<UpdateProgressEvent>('kuro-update-status', (ev) => {
     handleUpdateProgressEvent(ev.payload, false);
   });
