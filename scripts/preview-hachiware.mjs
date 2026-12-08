@@ -1,6 +1,6 @@
 // Renders the Hachiware (小八) appearance in the duo build and saves PNG captures
 // from the desktop engine. Usage: node scripts/preview-hachiware.mjs [outDir] [appearance...]
-// --typing  captures the prone typing pose instead of the standing views
+// --typing  captures seated typing instead of the standing views
 // --turntable  captures the shared model at matched scale from front, side and rear
 // --expressions  captures the face presets and two small-size proofs
 // --compare <reference.png>  also captures a clean no-keyboard view and writes
@@ -113,7 +113,7 @@ try {
           engine.desk.deskGroup.visible = engine.catRoot.visible = false;
           engine.scene.add(model.root);
           model.shadow.matrixAutoUpdate = true;
-          model.setTypingPose(0);
+          model.setSeatedPose(0);
           model.poseHead({ x: 0, z: 0, squash: 0 }, { pitch: 0, yaw: 0, roll: 0 }, 0);
           model.poseFace('neutral', 1, 0, 0, 0, 0);
           model.poseFeet(0, 0);

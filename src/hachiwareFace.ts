@@ -25,7 +25,7 @@ export const hachiwareFaceShader = `
     return fill(length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - radius);
   }
 
-  vec3 paintHachiwareFace(vec3 base, vec2 p) {
+  vec3 paintHachiwareFace(vec3 base, vec2 p, float deskExpression) {
     float side = sign(p.x);
     vec2 mirrored = vec2(abs(p.x), p.y);
     vec2 eye = p - vec2(side * 0.276 + uFace.y * 0.020, 1.443 + uFace.z * 0.012);
@@ -79,7 +79,7 @@ export const hachiwareFaceShader = `
       mouthInk = omega(lip + vec2(0.0, 0.014), 0.032, 0.018);
     } else if (uExpression == ${expression.focused}) {
       eye.y += 0.016;
-      eyeSize = vec2(0.108, 0.100);
+      eyeSize = mix(vec2(0.108, 0.100), vec2(0.107, 0.106), deskExpression);
       browInk = oval(brow - vec2(0.013, 0.007), vec2(0.015, 0.011));
       vec2 closedMouth = lip + vec2(0.0, 0.015);
       mouthInk = max(omega(closedMouth, 0.046, 0.037),
@@ -97,8 +97,11 @@ export const hachiwareFaceShader = `
       float bottomGlint = oval(glint - vec2(0.0, -0.37), vec2(0.48, 0.32));
       eyeWhite = max(topGlint, bottomGlint * fill(glint.y + 0.34 - 0.19 * glint.x * glint.x));
     } else if (uExpression == ${expression.focused}) {
-      eyeWhite = max(oval(glint - vec2(0.0, 0.33), vec2(0.44, 0.20)),
-        oval(glint - vec2(0.0, -0.31), vec2(0.37, 0.15)));
+      vec2 upperLight = mix(vec2(0.0, 0.33), vec2(-0.14, 0.28), deskExpression);
+      vec2 upperSize = mix(vec2(0.44, 0.20), vec2(0.49, 0.38), deskExpression);
+      vec2 lowerSize = mix(vec2(0.37, 0.15), vec2(0.42, 0.12), deskExpression);
+      eyeWhite = max(oval(glint - upperLight, upperSize),
+        oval(glint - vec2(0.0, -0.31), lowerSize));
     } else if (uExpression == ${expression.tearful}) {
       eyeWhite = max(oval(glint - vec2(0.04, 0.23), vec2(0.54, 0.40)),
         oval(glint - vec2(-side * 0.15, -0.41), vec2(0.31, 0.11)));

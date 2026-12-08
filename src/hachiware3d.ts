@@ -44,17 +44,31 @@ function sculptCoat() {
   const curve = new THREE.CatmullRomCurve3(coatProfile.map(([y, x, z]) => new THREE.Vector3(x, y, z)));
   const rings = curve.getSpacedPoints(96);
   const positions: number[] = [];
+  const seatedPositions: number[] = [];
   const indices: number[] = [];
   const earWeights: number[] = [];
   for (const [ring, point] of rings.entries()) {
+    const width = Math.max(0, point.x);
+    const depth = Math.max(0, point.z);
+    const hip = 1 - smoothstep(.15, .64, point.y);
+    const cheek = smoothstep(.54, .78, point.y) * (1 - smoothstep(1.02, 1.31, point.y));
+    // Blend the lower face into an oval so the cheek keeps curving into the chin.
+    const cheekHeight = (point.y - 1.25) / .84;
+    const cheekWidth = .955 * Math.sqrt(Math.max(0, 1 - cheekHeight * cheekHeight));
+    const seatedWidth = mix(width, cheekWidth, cheek) * (1 + .23 * hip);
+    const seatedDepth = depth * (1 + .12 * hip + .045 * cheek);
     for (let side = 0; side < COAT_SIDES; side++) {
       const angle = 2 * Math.PI * side / COAT_SIDES;
-      const x = Math.max(0, point.x) * Math.sin(angle);
-      const z = Math.max(0, point.z) * Math.cos(angle);
+      const sin = Math.sin(angle);
+      const cos = Math.cos(angle);
+      const x = width * sin;
+      const z = depth * cos;
       // Raise the ear tips out of the crown itself, avoiding internal join lines.
       const earDistance = Math.hypot((Math.abs(x) - EAR_X) / .255, (z - EAR_Z) / .31);
       const ear = Math.max(0, 1 - earDistance) * smoothstep(1.65, 1.88, point.y);
-      positions.push(x, point.y + .355 * ear, z);
+      const y = point.y + .355 * ear;
+      positions.push(x, y, z);
+      seatedPositions.push(seatedWidth * sin, y - .115 * hip, seatedDepth * cos - .058 * hip);
       earWeights.push(ear);
       if (ring === rings.length - 1) continue;
       const a = ring * COAT_SIDES + side;
@@ -71,7 +85,7 @@ function sculptCoat() {
     normals.setXYZ(side, 0, -1, 0);
     normals.setXYZ((rings.length - 1) * COAT_SIDES + side, 0, 1, 0);
   }
-  return { geometry, earWeights };
+  return { geometry, earWeights, seatedPositions: new THREE.Float32BufferAttribute(seatedPositions, 3) };
 }
 
 type Part = 'COAT' | 'COAT_OUTLINE' | 'LIMB' | 'TAIL' | 'OUTLINE';
@@ -80,15 +94,15 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
   const outline = part === 'OUTLINE' || part === 'COAT_OUTLINE';
   const coat = part === 'COAT' || part === 'COAT_OUTLINE';
   return new THREE.ShaderMaterial({
-    defines: { [part]: 1, ...(outline ? { OUTLINE: 1 } : {}), ...(coat ? { TUCK: 1 } : {}) },
+    defines: { [part]: 1, ...(outline ? { OUTLINE: 1 } : {}), ...(coat ? { SEATED_COAT: 1 } : {}) },
     uniforms: palette,
     side: outline ? THREE.BackSide : THREE.FrontSide,
     vertexShader: `
       #include <skinning_pars_vertex>
       attribute float along;
-      #ifdef TUCK
-        attribute vec3 tuckedPosition, tuckedNormal;
-        uniform float uTypingTuck;
+      #ifdef SEATED_COAT
+        attribute vec3 seatedPosition, seatedNormal;
+        uniform float uSeated;
       #endif
       varying vec3 vRest;
       varying float vAlong;
@@ -97,15 +111,15 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
         vAlong = along;
         #include <skinbase_vertex>
         #include <begin_vertex>
-        #ifdef TUCK
-          transformed = mix(position, tuckedPosition, uTypingTuck);
+        #ifdef SEATED_COAT
+          transformed = mix(position, seatedPosition, uSeated);
         #endif
         #ifdef OUTLINE
           vec3 outlineNormal = normal;
-          #ifdef TUCK
-            outlineNormal = normalize(mix(normal, tuckedNormal, uTypingTuck));
+          #ifdef SEATED_COAT
+            outlineNormal = normalize(mix(normal, seatedNormal, uSeated));
           #endif
-          #ifdef TUCK
+          #ifdef SEATED_COAT
             transformed += outlineNormal * 0.042;
           #else
             transformed += outlineNormal * 0.038;
@@ -113,7 +127,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
         #endif
         #include <skinning_vertex>
         #include <project_vertex>
-        #if defined(OUTLINE) && defined(TUCK)
+        #if defined(OUTLINE) && defined(SEATED_COAT)
           // Keep the inflated hull behind the sharp ear joins without shrinking its silhouette.
           vec4 edgeDepth = projectionMatrix * (mvPosition - vec4(0.0, 0.0, 0.075, 0.0));
           gl_Position.z = gl_Position.w * edgeDepth.z / edgeDepth.w;
@@ -124,6 +138,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
       uniform vec3 uWhite, uBlue, uTailTip, uInk, uEye, uMouth, uBlush;
       uniform vec3 uFace;
       uniform int uExpression;
+      uniform float uSeated;
       varying vec3 vRest;
       varying float vAlong;
 
@@ -174,17 +189,20 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             float face = fill(0.19 - vRest.z);
             vec2 cheek = vec2(x - 0.515, p.y - 1.268);
             color = mix(color, uBlush, face * oval(cheek, vec2(0.16, 0.098)));
+            float deskExpression = uExpression == ${HACHIWARE_EXPRESSIONS.focused} ? smoothstep(.22, .82, uSeated) : 0.0;
             // The comic hatch marks stay parallel on both cheeks, so they use
             // the signed x axis instead of the mirrored one.
             vec2 cheekSigned = vec2(p.x - sign(p.x) * 0.515, cheek.y);
             float marks = 0.0;
             for (int i = 0; i < 4; ++i) {
-              vec2 q = cheekSigned - vec2((float(i) - 1.5) * 0.052, 0.0);
-              marks = max(marks, line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
+              float offset = mix((float(i) - 1.5) * .052, (float(i) - 1.0) * .062, deskExpression);
+              float opacity = i == 3 ? 1.0 - deskExpression : 1.0;
+              vec2 q = cheekSigned - vec2(offset, 0.0);
+              marks = max(marks, opacity * line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
             }
             color = mix(color, uInk, face * marks);
 
-            color = mix(color, paintHachiwareFace(color, p), face);
+            color = mix(color, paintHachiwareFace(color, p, deskExpression), face);
           #endif
         #endif
         gl_FragColor = vec4(color, 1.0);
@@ -210,8 +228,6 @@ export class HachiwareModel3D {
   private readonly point = new THREE.Vector3();
   private readonly gestureArm = new THREE.QuadraticBezierCurve3();
   private readonly gestureTail = new THREE.CatmullRomCurve3(HACHIWARE_TAIL.rest.map((p) => p.clone()));
-  private readonly tailBase = new THREE.Vector3();
-  private typingTuck = 0;
   private readonly palette = {
     uWhite: { value: new THREE.Color() },
     uBlue: { value: new THREE.Color() },
@@ -222,38 +238,31 @@ export class HachiwareModel3D {
     uBlush: { value: new THREE.Color() },
     uFace: { value: new THREE.Vector3(1, 0, 0) },
     uExpression: { value: HACHIWARE_EXPRESSIONS.neutral as number },
-    uTypingTuck: { value: 0 },
+    uSeated: { value: 0 },
   };
 
   constructor(skin: CatSkinConfig) {
     const outline = material('OUTLINE', this.palette);
-    const { geometry: coat, earWeights } = sculptCoat();
+    const { geometry: coat, earWeights, seatedPositions } = sculptCoat();
     const bones: number[] = [];
     const weights: number[] = [];
     const positions = coat.getAttribute('position');
-    const tuckedPositions = positions.clone();
-    const tucked = new THREE.BufferGeometry().setIndex(coat.index).setAttribute('position', tuckedPositions);
+    const seated = new THREE.BufferGeometry().setIndex(coat.index).setAttribute('position', seatedPositions);
     for (let i = 0; i < positions.count; i++) {
       const y = positions.getY(i);
       const head = smoothstep(0.62, 0.94, y);
       const ear = .78 * smoothstep(.025, .71, earWeights[i]);
       bones.push(0, 1, positions.getX(i) < 0 ? 2 : 3, 0);
       weights.push(1 - head, head - ear, ear, 0);
-      // Keep a closed silhouette from the side, with the lower rings folded into the chest.
-      if (y < .83) {
-        const u = (y - .13) / .70;
-        const width = mix(.55, 1, smoothstep(.13, .83, y));
-        tuckedPositions.setXYZ(i, positions.getX(i) * width, .62 + .21 * (.1 * u + .9 * u ** 3), positions.getZ(i) * width);
-      }
     }
-    tucked.computeVertexNormals();
-    const tuckedNormals = tucked.getAttribute('normal');
+    seated.computeVertexNormals();
+    const seatedNormals = seated.getAttribute('normal');
     for (let i = 0; i < COAT_SIDES; i++) {
-      tuckedNormals.setXYZ(i, 0, -1, 0);
-      tuckedNormals.setXYZ(positions.count - 1 - i, 0, 1, 0);
+      seatedNormals.setXYZ(i, 0, -1, 0);
+      seatedNormals.setXYZ(positions.count - 1 - i, 0, 1, 0);
     }
-    coat.setAttribute('tuckedPosition', tuckedPositions);
-    coat.setAttribute('tuckedNormal', tuckedNormals);
+    coat.setAttribute('seatedPosition', seatedPositions);
+    coat.setAttribute('seatedNormal', seatedNormals);
     coat.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(bones, 4));
     coat.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
 
@@ -319,8 +328,8 @@ export class HachiwareModel3D {
     rotation: { pitch: number; yaw: number; roll: number },
     sleep: number,
   ): void {
-    this.head.position.set(bend.x * 0.63, HEAD_PIVOT - sleep * 0.14 - bend.squash * 0.12,
-      bend.z * 0.60 - .096 * this.palette.uTypingTuck.value);
+    this.head.position.set(bend.x * 0.63, HEAD_PIVOT + .055 * this.palette.uSeated.value -
+      sleep * 0.14 - bend.squash * 0.12, bend.z * 0.60);
     this.head.rotation.set(rotation.pitch, rotation.yaw, rotation.roll, 'YXZ');
   }
 
@@ -333,14 +342,13 @@ export class HachiwareModel3D {
     }
   }
 
-  setTypingPose(amount: number): void {
-    this.palette.uTypingTuck.value = amount;
-    this.typingTuck = smoothstep(.04, .70, amount);
-    for (const foot of this.feet) {
-      foot.visible = this.typingTuck < 1;
-      foot.scale.setScalar(1 - this.typingTuck);
-    }
-    this.tail.mesh.visible = this.shadow.visible = this.typingTuck < 1;
+  setSeatedPose(amount: number): void {
+    this.palette.uSeated.value = amount;
+    this.shadow.material.opacity = .45 * (1 - amount);
+  }
+
+  cheekSupportWorld(out: THREE.Vector3): THREE.Vector3 {
+    return this.head.localToWorld(out.set(.78, -.24, .44));
   }
 
   projectHead(camera: THREE.Camera): HeadBounds {
@@ -362,11 +370,16 @@ export class HachiwareModel3D {
   }
 
   poseFeet(stride: number, gait: number, lift = 0): void {
+    const seated = this.palette.uSeated.value;
     for (const [i, foot] of this.feet.entries()) {
+      const side = i === 0 ? -1 : 1;
       const step = Math.sin(stride + i * Math.PI);
-      foot.position.y = .095 + .16 * gait * Math.max(0, step) + .06 * lift;
-      foot.position.z = .107 + .19 * gait * Math.cos(stride + i * Math.PI) - .10 * lift;
-      foot.rotation.x = .46 * gait * step + .30 * lift;
+      foot.position.set(
+        side * mix(.109, .17, seated),
+        mix(.095, .08, seated) + .16 * gait * Math.max(0, step) + .06 * lift,
+        mix(.107, .36, seated) + .19 * gait * Math.cos(stride + i * Math.PI) - .10 * lift,
+      );
+      foot.rotation.x = .46 * gait * step + .30 * lift - .43 * seated;
     }
   }
 
@@ -405,17 +418,14 @@ export class HachiwareModel3D {
   }
 
   updateTail(point: (u: number, out: THREE.Vector3) => void, worldSpace = true): void {
-    if (!this.tail.mesh.visible) return;
     if (worldSpace) {
       this.root.updateWorldMatrix(true, false);
       this.fromWorld.copy(this.root.matrixWorld).invert();
     }
-    if (this.typingTuck > 0) point(0, this.tailBase);
     this.tail.update((u, out) => {
       point(u, out);
-      out.lerp(this.tailBase, this.typingTuck);
       if (worldSpace) out.applyMatrix4(this.fromWorld);
-    }, (u) => mix(.044, .073, smoothstep(.30, .81, u)) * roundedEnd(u, .85) * (1 - this.typingTuck));
+    }, (u) => mix(.044, .073, smoothstep(.30, .81, u)) * roundedEnd(u, .85));
     this.tail.mesh.geometry.computeVertexNormals();
   }
 }
