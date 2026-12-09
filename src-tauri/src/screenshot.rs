@@ -9,7 +9,7 @@ use tauri::WebviewWindow;
 use tauri::{AppHandle, Emitter, Listener, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod picker;
 
 #[cfg(target_os = "macos")]
@@ -225,6 +225,8 @@ fn start(app: &AppHandle) -> Result<(), String> {
     {
         return Err("请先退出隐私、暂停或桌面小游戏，再开始截图".into());
     }
+    #[cfg(target_os = "macos")]
+    macos_capture::ensure_permission()?;
     if state.screenshot.active.swap(true, Ordering::AcqRel) {
         return Ok(());
     }
