@@ -214,6 +214,10 @@ pub fn normalize_tail_key_ids(raw: &[String]) -> Vec<String> {
     out
 }
 
+pub(crate) fn default_screenshot_shortcut() -> String {
+    "CommandOrControl+Shift+9".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -265,6 +269,8 @@ pub struct AppSettings {
     pub head_pat_swat_chance: f64,
     #[serde(default = "default_hide_keyboard")]
     pub hide_keyboard: bool,
+    #[serde(default = "default_screenshot_shortcut")]
+    pub(crate) screenshot_shortcut: String,
     #[serde(default, rename = "duoCooperation", skip_serializing)]
     legacy_duo_cooperation: bool,
 }
@@ -310,6 +316,7 @@ impl Default for AppSettings {
             headphone_mode: default_headphone_mode(),
             head_pat_swat_chance: default_head_pat_swat_chance(),
             hide_keyboard: default_hide_keyboard(),
+            screenshot_shortcut: default_screenshot_shortcut(),
             legacy_duo_cooperation: false,
         }
     }

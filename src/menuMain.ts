@@ -8,6 +8,7 @@ import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DEFAULT_OBS_PORT, HA
 import { toggleFeatherWand } from './wandMenu';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import { bindFacingAngleSlider } from './facingAngleSlider';
+import { bindScreenshotMenu } from './screenshotMenu';
 
 interface AppSettings {
   x: number | null;
@@ -479,6 +480,7 @@ async function bootstrap(): Promise<void> {
     document.documentElement.classList.add('win7-ulw-mode');
   }
   if (INTERACTION_MODES && !isWin7) {
+    bindScreenshotMenu(isMacPlatform());
     document.querySelector('[data-action="feather-wand"]')?.classList.remove('hidden');
     document.querySelector('[data-action="fishing"]')?.classList.remove('hidden');
     await listen<boolean>('kuro-fishing-active', ({ payload }) => syncFishingAction(payload));

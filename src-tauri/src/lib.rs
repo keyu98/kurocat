@@ -14,6 +14,7 @@ mod macos_window;
 mod mcp;
 mod obs;
 mod privacy;
+mod screenshot;
 mod tray;
 mod updater;
 #[cfg(windows)]
@@ -199,6 +200,9 @@ pub fn is_pet_visible(app: &AppHandle) -> bool {
 }
 
 pub fn set_pet_visible(app: &AppHandle, visible: bool) {
+    app.state::<AppState>()
+        .pet_window_requested_visible
+        .store(visible, Ordering::Release);
     feather_wand::stop(app, false);
     fishing::stop(app, false);
     set_pet_window_visible(app, visible);
@@ -281,8 +285,10 @@ pub struct AppState {
     pub mcp_enabled: Arc<AtomicBool>,
     pub update_banner_open: Arc<AtomicBool>,
     pub paused_guard: Arc<AtomicBool>,
+    pet_window_requested_visible: AtomicBool,
     wand: feather_wand::WandState,
     fishing: fishing::FishingState,
+    screenshot: screenshot::ScreenshotState,
 }
 
 #[derive(Clone, Serialize)]
@@ -421,6 +427,8 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
                 patch.y = s.y;
             }
         }
+        // Only the shortcut command can change the stored binding.
+        patch.screenshot_shortcut.clone_from(&s.screenshot_shortcut);
         *s = patch.clone();
         save_settings(&s);
     }
@@ -1504,6 +1512,13 @@ fn win_foreground_hwnd() -> windows_sys::Win32::Foundation::HWND {
 }
 
 #[cfg(windows)]
+fn win_set_window_visible(hwnd: isize, visible: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE};
+    let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
+    unsafe { ShowWindow(hwnd as windows_sys::Win32::Foundation::HWND, command) };
+}
+
+#[cfg(windows)]
 fn win_is_topmost(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TOPMOST,
@@ -1876,6 +1891,45 @@ pub(crate) fn banner_hit_ry_limit(win_log_h: f64) -> f64 {
     (54.0 / win_log_h.max(1.0)).clamp(0.19, 0.55)
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+fn should_restore_hidden_pet(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    state.pet_window_requested_visible.load(Ordering::Acquire)
+        && !state.paused_guard.load(Ordering::Relaxed)
+        && !screenshot::is_selecting(app)
+        && state
+            .settings
+            .try_lock()
+            .is_ok_and(|settings| settings.always_on_top)
+        && app.get_webview_window(feather_wand::LABEL).is_none()
+        && app.get_webview_window(fishing::SCENE).is_none()
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn restore_hidden_pet(app: &AppHandle) {
+    if !should_restore_hidden_pet(app) {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if !matches!(window.is_visible(), Ok(false)) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = window.show();
+        if matches!(window.is_visible(), Ok(false)) {
+            if let Ok(hwnd) = window.hwnd() {
+                win_set_window_visible(hwnd.0 as isize, true);
+            }
+        }
+        win_gentle_reassert_topmost(&window);
+    }
+    #[cfg(target_os = "macos")]
+    let _ = macos_window::raise_pet_window(&window, false);
+}
+
 fn start_hit_test_loop(
     app: AppHandle,
     settings: Arc<Mutex<AppSettings>>,
@@ -1896,6 +1950,8 @@ fn start_hit_test_loop(
         let mut last_effective_locked = false;
         let mut last_cursor_emit = Instant::now() - Duration::from_secs(1);
         let mut sleep_ms: u64 = 25;
+        #[cfg(any(windows, target_os = "macos"))]
+        let mut last_visibility_check = Instant::now() - Duration::from_secs(1);
         #[cfg(windows)]
         let mut drift_ticks: u8 = 0;
         #[cfg(windows)]
@@ -1924,6 +1980,14 @@ fn start_hit_test_loop(
                 sleep_ms = 120;
                 continue;
             };
+            if screenshot::is_selecting(&app) {
+                if last_ignore != Some(true) {
+                    let _ = win.set_ignore_cursor_events(true);
+                    last_ignore = Some(true);
+                }
+                sleep_ms = 60;
+                continue;
+            }
             #[cfg(windows)]
             let is_win7_ulw = win_needs_win7_ulw();
             #[cfg(not(windows))]
@@ -1936,6 +2000,14 @@ fn start_hit_test_loop(
                     continue;
                 }
             } else if !win.is_visible().unwrap_or(false) {
+                #[cfg(any(windows, target_os = "macos"))]
+                if last_visibility_check.elapsed() >= Duration::from_millis(750) {
+                    last_visibility_check = Instant::now();
+                    if should_restore_hidden_pet(&app) {
+                        let handle = app.clone();
+                        let _ = app.run_on_main_thread(move || restore_hidden_pet(&handle));
+                    }
+                }
                 sleep_ms = 120;
                 continue;
             }
@@ -2521,7 +2593,9 @@ pub fn run() {
     let banner_for_setup = update_banner_open.clone();
     let paused_for_setup = paused_guard.clone();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    let builder = screenshot::install_shortcuts(builder);
+    builder
         .manage(AppState {
             settings: settings_arc,
             menu_open,
@@ -2533,8 +2607,12 @@ pub fn run() {
             mcp_enabled,
             update_banner_open,
             paused_guard,
+            pet_window_requested_visible: AtomicBool::new(
+                !(initial_settings.obs_enabled && initial_settings.obs_hide_pet),
+            ),
             wand: feather_wand::WandState::default(),
             fishing: fishing::FishingState::default(),
+            screenshot: screenshot::ScreenshotState::default(),
         })
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -2627,6 +2705,7 @@ pub fn run() {
             }
 
             tray::setup_tray(&handle, &s)?;
+            screenshot::setup(&handle);
             input_hook::start_global_hooks(handle.clone());
             privacy::start_password_privacy_watcher(
                 handle.clone(),
@@ -2725,6 +2804,11 @@ pub fn run() {
             update_settings,
             open_context_menu,
             close_context_menu,
+            screenshot::get_screenshot_shortcut,
+            screenshot::set_screenshot_shortcut,
+            screenshot::picker::screenshot_frame,
+            screenshot::picker::screenshot_picker_ready,
+            screenshot::picker::finish_screenshot_selection,
             feather_wand::toggle_feather_wand,
             feather_wand::attach_feather_wand,
             feather_wand::set_feather_wand_reference,

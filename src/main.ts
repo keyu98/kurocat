@@ -1021,6 +1021,41 @@ async function bootstrap(): Promise<void> {
     console.error('Failed to load settings or cats:', err);
   }
 
+  let screenshotSelecting = false;
+  if (INTERACTION_MODES) {
+    const status = document.getElementById('screenshot-status')!;
+    let statusTimer = 0;
+    await listen<
+      { phase: 'selecting' | 'cancelled' } |
+      { phase: 'saved'; path: string; copied: boolean } |
+      { phase: 'error'; message: string }
+    >('kuro-screenshot', ({ payload }) => {
+      screenshotSelecting = payload.phase === 'selecting';
+      window.clearTimeout(statusTimer);
+      status.removeAttribute('title');
+      if (payload.phase === 'selecting') {
+        closeTailPicker();
+        applyEdgePeek(null);
+        engine3d?.setScreenshotPose('selecting');
+        // The picker shows its own instructions while the pet keeps its live pose.
+        status.hidden = true;
+      } else if (payload.phase === 'cancelled') {
+        engine3d?.setScreenshotPose('cancelled');
+        status.hidden = true;
+      } else {
+        engine3d?.setScreenshotPose(payload.phase === 'saved' ? 'saved' : 'cancelled');
+        if (payload.phase === 'saved') {
+          status.textContent = payload.copied ? '咔嚓！已复制到剪贴板' : '截图已保存，复制到剪贴板失败';
+          status.title = payload.path;
+        } else if (payload.phase === 'error') {
+          status.textContent = payload.message;
+        }
+        status.hidden = false;
+        statusTimer = window.setTimeout(() => { status.hidden = true; }, 5200);
+      }
+    }, { target: 'main' });
+  }
+
   await listen<UpdateProgressEvent>('kuro-update-status', (ev) => {
     handleUpdateProgressEvent(ev.payload, false);
   });
@@ -1164,6 +1199,7 @@ async function bootstrap(): Promise<void> {
 
   await listen<InputEvent>('kuro-input', (ev) => {
     const p = ev.payload;
+    if (screenshotSelecting && (p.kind === 'mouseMove' || p.kind === 'mouseDown' || p.kind === 'keyDown')) return;
     switch (p.kind) {
       case 'keyDown':
         if (tailPickerOpen) {

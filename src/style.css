@@ -1079,3 +1079,36 @@ html.win7-ulw-mode .floating-side-menu {
   font-size: 13px;
   text-align: center;
 }
+
+#screenshot-controls[hidden] {
+  display: none;
+}
+
+#screenshot-shortcut {
+  align-self: flex-start;
+}
+
+.screenshot-hint {
+  margin: 0;
+  color: #e4d7cb;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.screenshot-status {
+  position: fixed;
+  z-index: 9999;
+  inset: 8px 8px auto;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 0 auto;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(30, 24, 25, .94);
+  border: 1px solid #7ba6c4;
+  color: #fff7ee;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}

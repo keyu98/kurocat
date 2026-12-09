@@ -74,6 +74,10 @@ static PASSWORD_PRIVACY_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub fn set_password_privacy_active(active: bool) {
     PASSWORD_PRIVACY_ACTIVE.store(active, Ordering::SeqCst);
 }
+pub(crate) fn password_privacy_active() -> bool {
+    PASSWORD_PRIVACY_ACTIVE.load(Ordering::Relaxed)
+}
+
 #[cfg(windows)]
 static WIN_HOOK_TID: AtomicU32 = AtomicU32::new(0);
 #[cfg(windows)]
@@ -378,6 +382,9 @@ pub fn start_global_hooks(app: AppHandle) {
 
         let emit_input = |app: &AppHandle, ev: InputEvent| {
             crate::obs::broadcast_input(&ev);
+            if matches!(ev, InputEvent::MouseMove { .. }) && crate::screenshot::is_selecting(app) {
+                return;
+            }
             let _ = app.emit("kuro-input", ev);
         };
 
