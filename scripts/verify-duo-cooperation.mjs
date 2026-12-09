@@ -1432,6 +1432,34 @@ try {
     ['focused', 'surprise', 'focused', 'smile']);
   await page.locator('#basket').click();
   await page.waitForFunction(() => fishingCalls.includes('open_fishing_journal'));
+  const fishingMirror = () => page.evaluate(() => {
+    const rect = (selector) => {
+      const box = document.querySelector(selector).getBoundingClientRect();
+      return [box.left, box.right];
+    };
+    return {
+      transform: getComputedStyle(document.querySelector('#fishing-canvas')).transform,
+      width: innerWidth,
+      grip: rect('#boat-grip'),
+      basket: rect('#basket'),
+      boatHitbox: fishingState.scene.boatHitbox,
+      hitbox: fishingState.scene.hitbox,
+    };
+  });
+  const unmirroredFishing = await fishingMirror();
+  assert.equal(unmirroredFishing.transform, 'none');
+  assert.ok(Math.abs(unmirroredFishing.grip[0] - unmirroredFishing.boatHitbox[0]) < 1 &&
+    Math.abs(unmirroredFishing.grip[1] - unmirroredFishing.boatHitbox[2]) < 1, JSON.stringify(unmirroredFishing));
+  await page.evaluate(() => updateTestSettings({ mirrorPet: true }));
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#fishing-canvas')).transform === 'matrix(-1, 0, 0, 1, 0, 0)');
+  const mirroredFishing = await fishingMirror();
+  assert.ok(Math.abs(mirroredFishing.grip[0] - (mirroredFishing.width - mirroredFishing.boatHitbox[2])) < 1 &&
+    Math.abs(mirroredFishing.grip[1] - (mirroredFishing.width - mirroredFishing.boatHitbox[0])) < 1, JSON.stringify(mirroredFishing));
+  assert.ok(Math.abs(mirroredFishing.basket[0] - (mirroredFishing.width - mirroredFishing.hitbox[2])) < 1 &&
+    Math.abs(mirroredFishing.basket[1] - (mirroredFishing.width - mirroredFishing.hitbox[0])) < 1, JSON.stringify(mirroredFishing));
+  await page.evaluate(() => updateTestSettings({ mirrorPet: false }));
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#fishing-canvas')).transform === 'none');
+  assert.ok(Math.abs((await fishingMirror()).grip[0] - unmirroredFishing.boatHitbox[0]) < 1, 'Unmirroring restores the boat grip');
   if (!hachiwareOnly) {
     await page.evaluate(() => updateTestSettings({ catBreed: 'tudou-facai' }));
     await page.waitForFunction(() => fishingState.scene.pets.length === 2);
