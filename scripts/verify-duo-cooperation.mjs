@@ -1052,8 +1052,9 @@ try {
   assert.equal(await mirrorButton.getAttribute('aria-pressed'), 'false');
   const mirrorBounds = await mirrorButton.boundingBox();
   const hideKeyboardBounds = await hideKeyboardButton.boundingBox();
-  assert.equal(mirrorBounds.y, hideKeyboardBounds.y);
-  assert.ok(mirrorBounds.x >= hideKeyboardBounds.x + hideKeyboardBounds.width);
+  assert.equal(mirrorBounds.x, hideKeyboardBounds.x);
+  assert.equal(mirrorBounds.width, hideKeyboardBounds.width);
+  assert.ok(mirrorBounds.y >= hideKeyboardBounds.y + hideKeyboardBounds.height);
   const originalKeyboard = await page.evaluate(() => g.getKeyboardClientBounds().toJSON());
   await mirrorButton.click();
   for (const hidden of [false, true]) {
@@ -1139,6 +1140,7 @@ try {
   await resetAngle.click();
   assert.equal(await page.evaluate(() => g.getStateSummary().orbitAz), 0);
 
+  await page.setViewportSize({ width: 266, height: 440 });
   await page.goto(`http://127.0.0.1:${port}/menu.html`);
   if (!hachiwareOnly) {
     await mirrorButton.waitFor({ state: 'hidden' });
@@ -1153,7 +1155,14 @@ try {
   const shortcutButton = page.getByRole('button', { name: /更改截图快捷键/ });
   const shortcutHint = page.locator('#screenshot-hint');
   await shortcutButton.waitFor();
-  assert.equal(await page.locator('#headphone-row + #screenshot-controls').count(), 1);
+  const shortcutLabel = page.locator('#hachiware-controls').getByText('截图快捷键', { exact: true });
+  const shortcutLabelBounds = await shortcutLabel.boundingBox();
+  const shortcutButtonBounds = await shortcutButton.boundingBox();
+  const menuMirrorBounds = await mirrorButton.boundingBox();
+  assert.ok(shortcutLabelBounds.y >= menuMirrorBounds.y + menuMirrorBounds.height);
+  assert.ok(shortcutButtonBounds.x >= shortcutLabelBounds.x + shortcutLabelBounds.width);
+  const centerY = ({ y, height }) => y + height / 2;
+  assert.ok(Math.abs(centerY(shortcutButtonBounds) - centerY(shortcutLabelBounds)) < 1);
   await shortcutButton.click();
   await page.keyboard.press('Control+Shift+K');
   await shortcutHint.waitFor({ state: 'visible' });
@@ -1217,6 +1226,7 @@ try {
   }
   await wandButton.click();
   assert.deepEqual(await page.evaluate(() => wandCalls), ['toggle_feather_wand']);
+  await page.setViewportSize({ width: 420, height: 440 });
   await page.goto(`http://127.0.0.1:${port}/screenshot.html`);
   await page.waitForFunction(() => screenshotReady);
   const frozenPixel = await page.evaluate(() => {

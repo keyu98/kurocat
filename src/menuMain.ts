@@ -291,7 +291,7 @@ function syncUI(): void {
     // 小八是会说话的猫，没有摸头呼噜声
     soundBtnEl.classList.toggle('hidden', activeCat?.id === HACHIWARE.id);
   }
-  document.getElementById('hachiware-toggles')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
+  document.getElementById('hachiware-controls')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
   document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
   document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
 

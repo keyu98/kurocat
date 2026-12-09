@@ -80,12 +80,6 @@
             </div>
           </div>
 
-          <div id="screenshot-controls" class="menu-scale-row" hidden>
-            <span class="menu-scale-label">截图快捷键</span>
-            <button class="kb-pill" id="screenshot-shortcut" type="button" aria-label="更改截图快捷键" aria-describedby="screenshot-hint"></button>
-            <p class="screenshot-hint" id="screenshot-hint" role="status" hidden></p>
-          </div>
-
           <div class="menu-sep"></div>
 
           <button class="menu-item" data-action="toggle-privacy" title="检测到输入密码时猫猫自动闭眼、大肥鱼双手捂眼并隐藏全部按键">
@@ -112,7 +106,7 @@
             <span>开机自动启动</span>
             <span class="menu-check" id="chk-autostart"></span>
           </button>
-          <div class="hachiware-toggles" id="hachiware-toggles" hidden>
+          <div id="hachiware-controls" hidden>
             <button class="menu-item" data-action="toggle-hide-keyboard" id="btn-toggle-hide-keyboard" type="button" aria-pressed="false" title="隐藏键盘和鼠标，小八保持默认站立姿势">
               <span>隐藏键盘</span>
               <span class="menu-check" id="chk-hide-keyboard" aria-hidden="true"></span>
@@ -121,6 +115,13 @@
               <span>镜像</span>
               <span class="menu-check" id="chk-mirror-pet" aria-hidden="true"></span>
             </button>
+            <div id="screenshot-controls" hidden>
+              <div class="menu-item">
+                <span>截图快捷键</span>
+                <button class="kb-pill" id="screenshot-shortcut" type="button" aria-label="更改截图快捷键" aria-describedby="screenshot-hint"></button>
+              </div>
+              <p class="screenshot-hint" id="screenshot-hint" role="status" hidden></p>
+            </div>
           </div>
         </div>
 
