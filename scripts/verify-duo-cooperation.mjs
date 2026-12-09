@@ -55,7 +55,9 @@ try {
     window.installCalls = [];
     window.wandCalls = [];
     window.fishingCalls = [];
-    window.screenshotCalls = 0;
+    window.screenshotSelections = [];
+    window.screenshotReady = false;
+    window.screenshotFrameReads = 0;
     window.headReferences = [];
     if (location.pathname === '/fishing.html') localStorage.setItem('fishing-boat-anchor', '[0.58,0.53]');
     if (location.pathname === '/obs.html') {
@@ -83,7 +85,32 @@ try {
           sessionStorage.setItem('testScreenshotShortcut', args.shortcut);
           return { shortcut: args.shortcut, warning: null };
         }
-        if (cmd === 'take_screenshot') { window.screenshotCalls++; return null; }
+        if (cmd === 'screenshot_frame') {
+          window.screenshotFrameReads++;
+          // A top-down BGRX bitmap, as the Windows capture worker sends it.
+          const width = 840;
+          const height = 880;
+          const bytes = new Uint8Array(54 + width * height * 4);
+          const view = new DataView(bytes.buffer);
+          bytes.set([66, 77]);
+          view.setUint32(2, bytes.length, true);
+          view.setUint32(10, 54, true);
+          view.setUint32(14, 40, true);
+          view.setInt32(18, width, true);
+          view.setInt32(22, -height, true);
+          view.setUint16(26, 1, true);
+          view.setUint16(28, 32, true);
+          for (let i = 54; i < bytes.length; i += 4) bytes.set([185, 145, 76, 0], i);
+          return bytes.buffer;
+        }
+        if (cmd === 'screenshot_picker_ready') {
+          window.screenshotReady = args.loaded;
+          return null;
+        }
+        if (cmd === 'finish_screenshot_selection') {
+          window.screenshotSelections.push(args.area);
+          return null;
+        }
         if (cmd === 'get_app_version') return '5.1.0';
         if (cmd === 'toggle_feather_wand' || cmd === 'stop_feather_wand') {
           window.wandCalls.push(cmd);
@@ -557,8 +584,7 @@ try {
     sendNative('kuro-screenshot', { phase: 'selecting' });
     advance(.56);
   });
-  await screenshotStatus.waitFor({ state: 'visible' });
-  assert.match(await screenshotStatus.textContent(), /拍照中/);
+  await screenshotStatus.waitFor({ state: 'hidden' });
   assert.ok(await page.evaluate(() => {
     const prop = g.hachiware.screenshotCamera;
     return prop.root.visible && g.screenshotLift > .98 &&
@@ -1069,11 +1095,11 @@ try {
   if (!hachiwareOnly) {
     await page.locator('[data-breed="hachiware"]').click();
   }
-  const screenshotButton = page.getByRole('button', { name: '区域截图' });
+  assert.equal(await page.getByRole('button', { name: '区域截图' }).count(), 0);
   const shortcutButton = page.getByRole('button', { name: /更改截图快捷键/ });
   const shortcutHint = page.locator('#screenshot-hint');
-  await screenshotButton.click();
-  assert.equal(await page.evaluate(() => screenshotCalls), 1);
+  await shortcutButton.waitFor();
+  assert.equal(await page.locator('#headphone-row + #screenshot-controls').count(), 1);
   await shortcutButton.click();
   await page.keyboard.press('Control+Shift+K');
   await shortcutHint.waitFor({ state: 'visible' });
@@ -1092,7 +1118,7 @@ try {
   assert.equal(await shortcutButton.textContent(), 'Ctrl+Shift+K');
   if (!hachiwareOnly) {
     await page.locator('[data-breed="tudou"]').click();
-    await screenshotButton.waitFor({ state: 'hidden' });
+    await shortcutButton.waitFor({ state: 'hidden' });
   }
   await page.locator('#btn-check-update').click();
   assert.match(await page.locator('#update-hint').textContent(), /更新 v5\.1\.2/);
@@ -1137,6 +1163,52 @@ try {
   }
   await wandButton.click();
   assert.deepEqual(await page.evaluate(() => wandCalls), ['toggle_feather_wand']);
+  await page.goto(`http://127.0.0.1:${port}/screenshot.html`);
+  await page.waitForFunction(() => screenshotReady);
+  const frozenPixel = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    context.drawImage(document.querySelector('#frozen-frame'), 0, 0, 1, 1);
+    return Array.from(context.getImageData(0, 0, 1, 1).data);
+  });
+  assert.deepEqual(frozenPixel, [76, 145, 185, 255], 'The frozen Windows bitmap displays as opaque');
+  const confirmSelection = page.getByRole('button', { name: /确认截图/ });
+  assert.ok(await confirmSelection.isHidden());
+  await page.keyboard.press('Enter');
+  await page.mouse.move(240, 270);
+  await page.mouse.down();
+  await page.mouse.move(100, 120, { steps: 12 });
+  await page.mouse.up();
+  await confirmSelection.waitFor();
+  assert.deepEqual(await page.evaluate(() => screenshotSelections), [], 'Releasing the drag does not save');
+  await page.locator('#selection').waitFor();
+  await page.mouse.move(150, 170);
+  await page.mouse.down();
+  await page.mouse.move(180, 200, { steps: 8 });
+  await page.mouse.up();
+  await confirmSelection.click();
+  assert.deepEqual(await page.evaluate(() => screenshotSelections), [{ x: 260, y: 300, width: 280, height: 300 }]);
+  assert.equal(await page.evaluate(() => screenshotFrameReads), 1, 'Dragging reuses the initial snapshot');
+
+  await page.reload();
+  await page.waitForFunction(() => screenshotReady);
+  await page.mouse.move(90, 85);
+  await page.mouse.down();
+  await page.mouse.move(160, 140);
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await page.evaluate(() => screenshotSelections), [null]);
+
+  await page.reload();
+  await page.waitForFunction(() => screenshotReady);
+  await page.mouse.move(35, 80);
+  await page.mouse.down();
+  await page.mouse.move(85, 120);
+  await page.mouse.up();
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await page.evaluate(() => screenshotSelections), [{ x: 70, y: 160, width: 100, height: 80 }]);
+
   await page.setViewportSize({ width: 960, height: 540 });
   const wandAppearances = hachiwareOnly ? [['hachiware', '小八']] : [
     ['tudou', '土豆'], ['orange-white-longhair', '发财'], ['tudou-facai', '土豆和发财'], ['hachiware', '小八'],

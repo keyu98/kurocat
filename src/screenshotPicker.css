@@ -1,0 +1,97 @@
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #111;
+  color: #fff;
+  user-select: none;
+  font: 14px system-ui, sans-serif;
+}
+
+#frozen-frame, #picker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#frozen-frame {
+  pointer-events: none;
+}
+
+#picker {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.shade {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  background: rgba(13, 19, 31, .45);
+  transform-origin: left top;
+  will-change: transform;
+  pointer-events: none;
+}
+
+#selection {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #9bdeff;
+  outline: 1px solid rgba(16, 36, 61, .72);
+  will-change: transform;
+  cursor: move;
+}
+
+#picker-hint, #picker-actions {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 8px;
+  background: #1b2432;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .3);
+  white-space: nowrap;
+}
+
+#picker-hint {
+  top: 24px;
+  padding: 8px 14px;
+  pointer-events: none;
+}
+
+#picker-actions {
+  bottom: 24px;
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+}
+
+#picker-actions button {
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 6px 10px;
+  color: #fff;
+  background: #344256;
+  cursor: pointer;
+}
+
+#picker-actions button:hover {
+  border-color: #9bdeff;
+}
+
+#picker-actions button:focus-visible {
+  outline: 2px solid #fff;
+}
+
+#picker-actions #confirm-selection {
+  background: #acdfff;
+  color: #122637;
+}
+
+#picker-actions kbd {
+  margin-left: 4px;
+  opacity: .76;
+}

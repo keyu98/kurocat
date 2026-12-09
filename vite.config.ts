@@ -41,6 +41,7 @@ export default defineConfig(({ mode }) => ({
         menu: path.resolve(__dirname, 'menu.html'),
         obs: path.resolve(__dirname, 'obs.html'),
         ...(mode === 'duo' || mode === 'hachiware' ? {
+          screenshot: path.resolve(__dirname, 'screenshot.html'),
           wand: path.resolve(__dirname, 'wand.html'),
           fishing: path.resolve(__dirname, 'fishing.html'),
           fishingJournal: path.resolve(__dirname, 'fishing-journal.html'),

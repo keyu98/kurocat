@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>区域截图</title>
+  </head>
+  <body>
+    <img id="frozen-frame" alt="" draggable="false">
+    <div id="picker" aria-label="截图选区">
+      <div class="shade"></div>
+      <div class="shade"></div>
+      <div class="shade"></div>
+      <div class="shade"></div>
+      <div id="selection" hidden></div>
+    </div>
+    <div id="picker-hint" role="status">拍照中 · 拖动选择区域</div>
+    <div id="picker-actions">
+      <button type="button" id="cancel-selection">取消 <kbd>Esc</kbd></button>
+      <button type="button" id="confirm-selection" hidden>确认截图 <kbd>Enter</kbd></button>
+    </div>
+    <script type="module" src="/src/screenshotPicker.ts"></script>
+  </body>
+</html>

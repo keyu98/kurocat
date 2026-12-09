@@ -1902,16 +1902,17 @@ version = "5.1.12"
 dependencies = [
  "arboard",
  "block2",
+ "image",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-foundation",
- "png",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-global-shortcut",
+ "tempfile",
  "windows 0.58.0",
  "windows-sys 0.59.0",
 ]
@@ -3708,6 +3709,19 @@ dependencies = [
  "dunce",
  "embed-resource",
  "toml 1.2.2+spec-1.1.0",
+]
+
+[[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "getrandom 0.4.3",
+ "once_cell",
+ "rustix",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

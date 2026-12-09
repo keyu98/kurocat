@@ -5,6 +5,11 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Listener, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) mod picker;
+
+#[cfg(target_os = "macos")]
+mod macos_capture;
 #[cfg(windows)]
 mod windows_capture;
 
@@ -12,6 +17,7 @@ mod windows_capture;
 pub(crate) struct ScreenshotState {
     active: AtomicBool,
     binding: Mutex<Binding>,
+    picker: picker::Picker,
 }
 
 #[derive(Default)]
@@ -194,11 +200,6 @@ pub(crate) async fn set_screenshot_shortcut(
     .map_err(|error| error.to_string())?
 }
 
-#[tauri::command]
-pub(crate) fn take_screenshot(app: AppHandle) -> Result<(), String> {
-    start(&app)
-}
-
 fn emit(app: &AppHandle, event: CaptureEvent) {
     let _ = app.emit_to("main", "kuro-screenshot", event);
 }
@@ -237,12 +238,12 @@ fn start(app: &AppHandle) -> Result<(), String> {
             Ok(None) => CaptureEvent::Cancelled,
             Err(message) => CaptureEvent::Error { message },
         };
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         let saved = matches!(&event, CaptureEvent::Saved { .. });
         emit(&handle, event);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if saved {
-            windows_capture::play_shutter();
+            play_shutter();
         }
         handle
             .state::<AppState>()
@@ -276,10 +277,21 @@ fn capture(app: &AppHandle) -> Result<Option<SavedScreenshot>, String> {
     let pending = directory.join(format!(".{name}.part.png"));
     let destination = directory.join(format!("{name}.png"));
 
-    let result = platform_capture(&pending).and_then(|saved| {
-        if !saved {
-            return Ok(None);
-        }
+    // Allow the pet to raise the camera before it becomes part of the frozen desktop.
+    std::thread::sleep(std::time::Duration::from_millis(140));
+    #[cfg(windows)]
+    let frames =
+        vec![windows_capture::freeze_desktop()
+            .map_err(|error| format!("无法定格屏幕（{error}）"))?];
+    #[cfg(target_os = "macos")]
+    let frames = macos_capture::freeze_desktop(app)?;
+    let Some((frame, area)) = picker::select(app, frames)? else {
+        return Ok(None);
+    };
+    let result = (|| {
+        picker::crop_frame(&frame.bytes, area)?
+            .save(&pending)
+            .map_err(|error| format!("截图保存失败（{error}）"))?;
         fs::rename(&pending, &destination).map_err(|error| format!("截图保存失败（{error}）"))?;
         let copied = match copy_screenshot(&destination) {
             Ok(()) => true,
@@ -292,7 +304,7 @@ fn capture(app: &AppHandle) -> Result<Option<SavedScreenshot>, String> {
             path: destination.to_string_lossy().into_owned(),
             copied,
         }))
-    });
+    })();
     let _ = fs::remove_file(pending);
     result
 }
@@ -308,31 +320,41 @@ fn copy_screenshot(path: &std::path::Path) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
-#[cfg(windows)]
-fn platform_capture(path: &std::path::Path) -> Result<bool, String> {
-    let Some(area) = windows_capture::select_region()? else {
-        return Ok(false);
-    };
-    windows_capture::save_png(area, path)?;
-    Ok(true)
-}
-
-#[cfg(target_os = "macos")]
-fn platform_capture(path: &std::path::Path) -> Result<bool, String> {
-    // Let macOS own cross-display selection and play its native shutter sound.
-    let result = std::process::Command::new("/usr/sbin/screencapture")
-        .args(["-i", "-s", "-t", "png"])
-        .arg(path)
-        .output()
-        .map_err(|error| format!("无法打开系统截图工具（{error}）"))?;
-    if !result.status.success() && !result.stderr.is_empty() {
-        eprintln!(
-            "[kurocat] screencapture: {}",
-            String::from_utf8_lossy(&result.stderr).trim()
-        );
-        return Err("系统截图失败。请检查「隐私与安全性」中的屏幕录制权限".into());
+#[cfg(any(windows, target_os = "macos"))]
+fn play_shutter() {
+    const RATE: u32 = 22_050;
+    const FRAMES: u32 = RATE / 8;
+    const SIZE: u32 = FRAMES * 2;
+    let mut wav = Vec::with_capacity(44 + SIZE as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + SIZE).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&[1, 0, 1, 0]); // PCM mono
+    wav.extend_from_slice(&RATE.to_le_bytes());
+    wav.extend_from_slice(&(RATE * 2).to_le_bytes());
+    wav.extend_from_slice(&[2, 0, 16, 0]); // 16 bit samples
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&SIZE.to_le_bytes());
+    let mut seed = 7u32;
+    for i in 0..FRAMES {
+        let t = f64::from(i) / f64::from(RATE);
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let noise = f64::from(seed >> 16) / 32_768.0 - 1.0;
+        let (decay, gain) = if t < 0.043 {
+            (t, 1.0)
+        } else {
+            (t - 0.043, 0.58)
+        };
+        let tone = (decay * 1_650.0).sin() * 0.27;
+        let sample = (noise * 0.73 + tone) * gain * (-decay * 145.0).exp();
+        let sample = (sample * 22_000.0) as i16;
+        wav.extend_from_slice(&sample.to_le_bytes());
     }
-    Ok(result.status.success() && path.metadata().is_ok_and(|file| file.len() > 0))
+    #[cfg(windows)]
+    windows_capture::play_shutter(&wav);
+    #[cfg(target_os = "macos")]
+    macos_capture::play_shutter(&wav);
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]

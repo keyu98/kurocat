@@ -1021,6 +1021,7 @@ async function bootstrap(): Promise<void> {
     console.error('Failed to load settings or cats:', err);
   }
 
+  let screenshotSelecting = false;
   if (INTERACTION_MODES) {
     const status = document.getElementById('screenshot-status')!;
     let statusTimer = 0;
@@ -1029,14 +1030,15 @@ async function bootstrap(): Promise<void> {
       { phase: 'saved'; path: string; copied: boolean } |
       { phase: 'error'; message: string }
     >('kuro-screenshot', ({ payload }) => {
+      screenshotSelecting = payload.phase === 'selecting';
       window.clearTimeout(statusTimer);
       status.removeAttribute('title');
       if (payload.phase === 'selecting') {
         closeTailPicker();
         applyEdgePeek(null);
         engine3d?.setScreenshotPose('selecting');
-        status.textContent = '拍照中 · 拖动选区，Esc 取消';
-        status.hidden = false;
+        // The frozen desktop includes the pose. Selection instructions live above the snapshot.
+        status.hidden = true;
       } else if (payload.phase === 'cancelled') {
         engine3d?.setScreenshotPose('cancelled');
         status.hidden = true;
@@ -1197,6 +1199,7 @@ async function bootstrap(): Promise<void> {
 
   await listen<InputEvent>('kuro-input', (ev) => {
     const p = ev.payload;
+    if (screenshotSelecting && (p.kind === 'mouseMove' || p.kind === 'mouseDown' || p.kind === 'keyDown')) return;
     switch (p.kind) {
       case 'keyDown':
         if (tailPickerOpen) {

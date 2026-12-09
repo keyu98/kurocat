@@ -1080,12 +1080,16 @@ html.win7-ulw-mode .floating-side-menu {
   text-align: center;
 }
 
-.screenshot-shortcut-row {
-  cursor: default;
+#screenshot-controls[hidden] {
+  display: none;
+}
+
+#screenshot-shortcut {
+  align-self: flex-start;
 }
 
 .screenshot-hint {
-  margin: 0 10px 7px;
+  margin: 0;
   color: #e4d7cb;
   font-size: 11px;
   overflow-wrap: anywhere;

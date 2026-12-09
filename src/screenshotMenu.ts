@@ -8,7 +8,6 @@ interface ShortcutInfo {
 
 export function bindScreenshotMenu(isMac: boolean): void {
   const controls = document.querySelector<HTMLElement>('#screenshot-controls')!;
-  const start = document.querySelector<HTMLButtonElement>('#screenshot-start')!;
   const shortcut = document.querySelector<HTMLButtonElement>('#screenshot-shortcut')!;
   const hint = document.querySelector<HTMLElement>('#screenshot-hint')!;
   let info: ShortcutInfo | null = null;
@@ -37,14 +36,6 @@ export function bindScreenshotMenu(isMac: boolean): void {
     info = latest;
     render();
   }
-
-  start.addEventListener('click', async () => {
-    try {
-      await invoke('take_screenshot');
-    } catch (error) {
-      render(String(error));
-    }
-  });
 
   shortcut.addEventListener('click', () => {
     recording = !recording;
