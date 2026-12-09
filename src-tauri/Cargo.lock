@@ -1898,7 +1898,7 @@ dependencies = [
 
 [[package]]
 name = "kuro-cat-pet"
-version = "5.1.12"
+version = "5.2.0"
 dependencies = [
  "arboard",
  "block2",
