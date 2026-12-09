@@ -1,11 +1,15 @@
 use crate::AppState;
+#[cfg(target_os = "macos")]
+use objc2_foundation::NSRect;
 use serde::Deserialize;
+#[cfg(target_os = "macos")]
 use std::collections::HashSet;
 use std::sync::{mpsc, Arc, Mutex};
+#[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
-use tauri::{
-    ipc, AppHandle, Manager, Position, Size, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-};
+use tauri::{ipc, Manager, WebviewWindow};
+#[cfg(target_os = "macos")]
+use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
 
 #[derive(Default)]
 pub(crate) struct Picker {
@@ -13,23 +17,9 @@ pub(crate) struct Picker {
 }
 
 pub(super) struct Frame {
-    position: Position,
-    size: Size,
+    #[cfg(target_os = "macos")]
+    pub(super) bounds: NSRect,
     pub(super) bytes: Vec<u8>,
-}
-
-impl Frame {
-    pub(super) fn new(
-        position: impl Into<Position>,
-        size: impl Into<Size>,
-        bytes: Vec<u8>,
-    ) -> Self {
-        Self {
-            position: position.into(),
-            size: size.into(),
-            bytes,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -58,11 +48,13 @@ impl Session {
     }
 }
 
+#[cfg(target_os = "macos")]
 struct OpenPicker<'a> {
     picker: &'a Picker,
     windows: Vec<WebviewWindow>,
 }
 
+#[cfg(target_os = "macos")]
 impl Drop for OpenPicker<'_> {
     fn drop(&mut self) {
         self.picker.session.lock().unwrap().take();
@@ -114,6 +106,7 @@ pub(crate) fn finish_screenshot_selection(
     send(&window, Message::Finished(window.label().into(), area))
 }
 
+#[cfg(target_os = "macos")]
 pub(super) fn select(
     app: &AppHandle,
     frames: Vec<Frame>,
@@ -161,10 +154,9 @@ pub(super) fn select(
                     let _ = sender.send(Message::Finished(label.clone(), None));
                 }
             });
-            #[cfg(target_os = "macos")]
             crate::macos_window::configure_fullscreen(&window, true);
-            window.set_position(frame.position)?;
-            window.set_size(frame.size)?;
+            // Apply position and size in AppKit's point coordinates in one operation.
+            crate::macos_window::set_screenshot_picker_frame(&window, frame.bounds)?;
         }
         Ok(())
     };

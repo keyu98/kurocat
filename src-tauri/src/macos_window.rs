@@ -34,17 +34,21 @@ struct Display {
 
 struct DisplayMenu(Submenu<tauri::Wry>);
 
+pub(crate) fn screen_number(screen: &NSScreen) -> Option<u32> {
+    let number = screen
+        .deviceDescription()
+        .objectForKey(&NSString::from_str("NSScreenNumber"))?
+        .downcast::<NSNumber>()
+        .ok()?;
+    Some(number.unsignedIntValue())
+}
+
 fn displays(mtm: MainThreadMarker) -> Vec<Display> {
     // AppKit returns the primary display first.
     NSScreen::screens(mtm)
         .iter()
         .filter_map(|screen| {
-            let number = screen
-                .deviceDescription()
-                .objectForKey(&NSString::from_str("NSScreenNumber"))?
-                .downcast::<NSNumber>()
-                .ok()?
-                .unsignedIntValue();
+            let number = screen_number(&screen)?;
             let id = unsafe { CGDisplayCreateUUIDFromDisplayID(number) }
                 .map(|uuid| unsafe { CFRetained::from_raw(uuid) })
                 .and_then(|uuid| CFUUID::new_string(None, Some(&uuid)))
@@ -198,6 +202,18 @@ pub fn configure_fullscreen(window: &WebviewWindow, always_on_top: bool) {
             });
         });
     });
+}
+
+pub(crate) fn set_screenshot_picker_frame(
+    window: &WebviewWindow,
+    bounds: NSRect,
+) -> tauri::Result<()> {
+    let window = window.clone();
+    window.clone().run_on_main_thread(move || {
+        let _ = with_native_window(&window, |_, native| {
+            native.setFrame_display(bounds, true);
+        });
+    })
 }
 
 pub(crate) fn raise_pet_window(
