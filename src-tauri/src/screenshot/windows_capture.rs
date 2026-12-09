@@ -269,12 +269,10 @@ pub(super) fn freeze_desktop() -> io::Result<Desktop> {
     }
 }
 
-pub(super) fn show_pet_above(hwnd: isize) -> Result<(), String> {
-    let window = hwnd as HWND;
+pub(super) fn raise_pet(hwnd: isize) -> Result<(), String> {
     unsafe {
-        ShowWindow(window, SW_SHOWNOACTIVATE);
         if SetWindowPos(
-            window,
+            hwnd as HWND,
             HWND_TOPMOST,
             0,
             0,

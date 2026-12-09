@@ -200,11 +200,18 @@ pub fn configure_fullscreen(window: &WebviewWindow, always_on_top: bool) {
     });
 }
 
-pub(crate) fn raise_screenshot_pet(window: &WebviewWindow) -> tauri::Result<()> {
+pub(crate) fn raise_pet_window(
+    window: &WebviewWindow,
+    above_screenshot: bool,
+) -> tauri::Result<()> {
     let window = window.clone();
     window.clone().run_on_main_thread(move || {
         let _ = with_native_window(&window, |_, native| {
-            native.setLevel(objc2_app_kit::NSPopUpMenuWindowLevel);
+            native.setLevel(if above_screenshot {
+                objc2_app_kit::NSPopUpMenuWindowLevel
+            } else {
+                NSStatusWindowLevel
+            });
             native.orderFrontRegardless();
         });
     })

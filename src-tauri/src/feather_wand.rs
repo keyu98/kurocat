@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
-const LABEL: &str = "feather-wand";
+pub(crate) const LABEL: &str = "feather-wand";
 
 #[derive(Default)]
 pub(crate) struct WandState {

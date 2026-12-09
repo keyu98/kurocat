@@ -11,7 +11,7 @@ use tauri::{
     AppHandle, Emitter, Manager, Monitor, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
-const SCENE: &str = "fishing";
+pub(crate) const SCENE: &str = "fishing";
 const JOURNAL: &str = "fishing-journal";
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]

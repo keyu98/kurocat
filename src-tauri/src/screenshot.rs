@@ -2,6 +2,8 @@ use crate::{close_context_menu, config, AppState};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+#[cfg(any(windows, target_os = "macos", test))]
+use std::time::Duration;
 #[cfg(any(windows, target_os = "macos"))]
 use tauri::WebviewWindow;
 use tauri::{AppHandle, Emitter, Listener, Manager};
@@ -337,9 +339,12 @@ impl PetLayer {
         };
         if let Some(window) = &layer.window {
             window.hide().map_err(|error| error.to_string())?;
-            // The visibility query waits for the main thread to process the preceding hide.
-            if window.is_visible().map_err(|error| error.to_string())? {
-                return Err("无法在定格时排除桌宠窗口".into());
+            let is_visible = || window.is_visible().map_err(|error| error.to_string());
+            if !wait_for_pet_hidden(is_visible, 7, Duration::from_millis(16))? {
+                retry_pet_visibility(window, false)?;
+                if !wait_for_pet_hidden(is_visible, 17, Duration::from_millis(24))? {
+                    return Err("等待桌宠窗口隐藏超时，请再按一次截图快捷键".into());
+                }
             }
         }
         Ok(layer)
@@ -347,19 +352,99 @@ impl PetLayer {
 
     fn show_in_front(&mut self) -> Result<(), String> {
         if let Some(window) = &self.window {
-            window
-                .set_ignore_cursor_events(true)
-                .map_err(|error| error.to_string())?;
+            if !window
+                .state::<AppState>()
+                .pet_window_requested_visible
+                .load(Ordering::Acquire)
+            {
+                self.hidden_for_frame = false;
+                return Ok(());
+            }
+            if self.hidden_for_frame {
+                window
+                    .set_ignore_cursor_events(true)
+                    .map_err(|error| error.to_string())?;
+                #[cfg(windows)]
+                window
+                    .set_always_on_top(true)
+                    .map_err(|error| error.to_string())?;
+            }
             #[cfg(windows)]
-            windows_capture::show_pet_above(
+            windows_capture::raise_pet(
                 window.hwnd().map_err(|error| error.to_string())?.0 as isize,
             )?;
             #[cfg(target_os = "macos")]
-            crate::macos_window::raise_screenshot_pet(window).map_err(|error| error.to_string())?;
-            self.hidden_for_frame = false;
+            crate::macos_window::raise_pet_window(window, true)
+                .map_err(|error| error.to_string())?;
+            if self.hidden_for_frame {
+                restore_pet_visibility(window)?;
+                self.hidden_for_frame = false;
+            }
         }
         Ok(())
     }
+}
+
+#[cfg(any(windows, target_os = "macos", test))]
+fn wait_for_pet_hidden(
+    mut is_visible: impl FnMut() -> Result<bool, String>,
+    checks: usize,
+    interval: Duration,
+) -> Result<bool, String> {
+    let mut was_hidden = false;
+    for check in 0..checks {
+        if check > 0 {
+            std::thread::sleep(interval);
+        }
+        let hidden = !is_visible()?;
+        // Give the compositor time to remove the window and recheck before grabbing pixels.
+        if hidden && was_hidden {
+            return Ok(true);
+        }
+        was_hidden = hidden;
+    }
+    Ok(false)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn restore_pet_visibility(window: &WebviewWindow) -> Result<(), String> {
+    let is_visible = || window.is_visible().map_err(|error| error.to_string());
+    #[cfg(target_os = "macos")]
+    if is_visible()? {
+        return Ok(());
+    }
+    // On Windows, also restore Tao's state when the native window is already visible.
+    window.show().map_err(|error| error.to_string())?;
+    if is_visible()? {
+        return Ok(());
+    }
+    retry_pet_visibility(window, true)?;
+    for check in 0..6 {
+        if check > 0 {
+            std::thread::sleep(Duration::from_millis(16));
+        }
+        if is_visible()? {
+            return Ok(());
+        }
+    }
+    Err("截图后恢复桌宠窗口超时".into())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn retry_pet_visibility(window: &WebviewWindow, visible: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    let result = {
+        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+        // Bypass Tao's cached visibility on the window's owner thread.
+        window.run_on_main_thread(move || crate::win_set_window_visible(hwnd, visible))
+    };
+    #[cfg(target_os = "macos")]
+    let result = if visible {
+        window.show()
+    } else {
+        window.hide()
+    };
+    result.map_err(|error| error.to_string())
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -372,8 +457,10 @@ impl Drop for PetLayer {
             let _ = window.set_always_on_top(always_on_top);
             #[cfg(target_os = "macos")]
             crate::macos_window::configure_fullscreen(window, always_on_top);
-            if self.hidden_for_frame {
-                let _ = window.show();
+            if self.hidden_for_frame && state.pet_window_requested_visible.load(Ordering::Acquire) {
+                if let Err(error) = restore_pet_visibility(window) {
+                    eprintln!("[kurocat] screenshot pet visibility: {error}");
+                }
             }
         }
     }
@@ -434,7 +521,7 @@ fn capture(_: &AppHandle) -> Result<Option<SavedScreenshot>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_shortcut;
+    use super::{parse_shortcut, wait_for_pet_hidden, Duration};
 
     #[test]
     fn shortcut_requires_a_modifier_and_normalizes_aliases() {
@@ -445,5 +532,19 @@ mod tests {
             parse_shortcut("Control+Shift+Digit9").unwrap(),
             parse_shortcut("Shift+Ctrl+9").unwrap()
         );
+    }
+
+    #[test]
+    fn screenshot_waits_until_the_pet_stays_hidden() {
+        let mut visible = [true, false, true, false, false].into_iter();
+        assert!(wait_for_pet_hidden(|| Ok(visible.next().unwrap()), 7, Duration::ZERO).unwrap());
+        assert!(visible.next().is_none());
+    }
+
+    #[test]
+    fn screenshot_does_not_accept_a_pet_still_visible_at_the_limit() {
+        let mut visible = [true, false, true].into_iter();
+        assert!(!wait_for_pet_hidden(|| Ok(visible.next().unwrap()), 3, Duration::ZERO).unwrap());
+        assert!(visible.next().is_none());
     }
 }
