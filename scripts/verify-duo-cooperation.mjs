@@ -268,7 +268,7 @@ try {
     window.advance = (seconds) => {
       for (let i = 0; i < Math.round(seconds * 60); i++) g.update(1 / 60);
       g.renderer.render(g.scene, g.camera);
-      g.edgePeek?.render(g.desktopHeads());
+      g.edgePeek?.render(g.desktopHeads(), g.mirrored);
     };
     window.press = (vk, repeat = false) => sendNative('kuro-input', { kind: 'keyDown', vk, repeat });
     window.release = (vk) => sendNative('kuro-input', { kind: 'keyUp', vk });
@@ -1045,6 +1045,61 @@ try {
     advance(.65);
     return [shake, curious, repeatedInput, sleep, hachiwareFace()];
   }), ['tearful', 'surprise', 'angry', 'sleepy', 'neutral']);
+
+  await canvas.click({ button: 'right' });
+  const mirrorButton = page.getByRole('button', { name: '镜像' });
+  const hideKeyboardButton = page.getByRole('button', { name: '隐藏键盘' });
+  assert.equal(await mirrorButton.getAttribute('aria-pressed'), 'false');
+  const mirrorBounds = await mirrorButton.boundingBox();
+  const hideKeyboardBounds = await hideKeyboardButton.boundingBox();
+  assert.equal(mirrorBounds.y, hideKeyboardBounds.y);
+  assert.ok(mirrorBounds.x >= hideKeyboardBounds.x + hideKeyboardBounds.width);
+  const originalKeyboard = await page.evaluate(() => g.getKeyboardClientBounds().toJSON());
+  await mirrorButton.click();
+  for (const hidden of [false, true]) {
+    assert.equal(await mirrorButton.getAttribute('aria-pressed'), 'true');
+    assert.equal(await hideKeyboardButton.getAttribute('aria-pressed'), String(hidden));
+    const { point, key, deskVisible, transform, keyboardRight, overHead } = await page.evaluate(() => {
+      advance(.18);
+      const head = g.hachiware.head.localToWorld(g.tmpV1.clone().set(0, .28, 0)).project(g.camera);
+      const { width, height } = g.canvas.getBoundingClientRect();
+      const x = (1 - head.x) / 2;
+      const y = (1 - head.y) / 2;
+      sendNative('kuro-cursor', { relX: x, relY: y, insideWindow: true, overCat: true });
+      const key = g.desk.keyTopWorld('a').project(g.camera);
+      return {
+        point: { x: x * width, y: y * height },
+        key: g.hitTestKeyAtClientPoint((1 - key.x) * width / 2, (1 - key.y) * height / 2)?.id ?? null,
+        deskVisible: g.desk.deskGroup.visible,
+        transform: getComputedStyle(g.canvas).transform,
+        keyboardRight: g.getKeyboardClientBounds().right,
+        overHead: g.isCursorOverHead(),
+      };
+    });
+    assert.equal(transform, 'matrix(-1, 0, 0, 1, 0, 0)');
+    assert.equal(deskVisible, !hidden);
+    assert.equal(key, hidden ? null : 'a');
+    assert.ok(Math.abs(keyboardRight - (420 - originalKeyboard.left)) < 1);
+    assert.ok(overHead);
+    await page.keyboard.press('Escape');
+    await canvas.hover({ position: point });
+    await page.mouse.down();
+    await page.waitForFunction(() => typeof window.reportDrag === 'function');
+    await page.evaluate(() => reportDrag({ kind: 'move', dx: 24, dy: 0 }));
+    assert.ok(await page.evaluate(() => g.pickup.moving && g.pickup.rollDrive > 0));
+    await page.mouse.up();
+    await page.evaluate(() => finishDrag());
+    await canvas.click({ button: 'right', position: point });
+    await mirrorButton.waitFor();
+    if (!hidden) await hideKeyboardButton.click();
+  }
+  await mirrorButton.click();
+  assert.equal(await mirrorButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(await hideKeyboardButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.evaluate(() => getComputedStyle(g.canvas).transform), 'none');
+  await hideKeyboardButton.click();
+  await page.keyboard.press('Escape');
+
   if (!hachiwareOnly) {
     await page.evaluate(() => { updateTestSettings({ catBreed: 'tudou' }); advance(0.15); });
     assert.equal(await page.evaluate(() =>
@@ -1086,8 +1141,14 @@ try {
 
   await page.goto(`http://127.0.0.1:${port}/menu.html`);
   if (!hachiwareOnly) {
+    await mirrorButton.waitFor({ state: 'hidden' });
     await page.locator('[data-breed="hachiware"]').click();
   }
+  await mirrorButton.click();
+  assert.equal(await mirrorButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(await hideKeyboardButton.getAttribute('aria-pressed'), 'false');
+  await mirrorButton.click();
+  assert.equal(await mirrorButton.getAttribute('aria-pressed'), 'false');
   assert.equal(await page.getByRole('button', { name: '区域截图' }).count(), 0);
   const shortcutButton = page.getByRole('button', { name: /更改截图快捷键/ });
   const shortcutHint = page.locator('#screenshot-hint');
@@ -1399,8 +1460,8 @@ try {
     !obsEngine.desk.getKeyById('g').down && obsEngine.popups.length === 0);
   assert.deepEqual(errors, []);
   console.log(hachiwareOnly
-    ? 'Hachiware-only catalog, typing, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed'
-    : 'Hachiware and pair appearances, typing, co-op, pickup, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed');
+    ? 'Hachiware-only catalog, mirroring, typing, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed'
+    : 'Hachiware and pair appearances, mirroring, typing, co-op, pickup, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed');
 } finally {
   await browser?.close();
   server.kill();

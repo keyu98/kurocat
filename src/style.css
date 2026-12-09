@@ -48,6 +48,10 @@ html.win7-ulw-mode .tail-picker-bar {
   opacity: 0;
 }
 
+#pet-canvas-3d.pet-mirrored {
+  transform: scaleX(-1);
+}
+
 #edge-peek-canvas,
 .edge-peek-paws {
   position: absolute;
@@ -199,6 +203,11 @@ html.win7-ulw-mode [data-breed="tudou-facai"] {
 
 .menu-item:hover {
   background: rgba(255, 255, 255, 0.1);
+}
+
+.hachiware-toggles:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .wand-menu-action {

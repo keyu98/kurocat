@@ -36,6 +36,7 @@ interface AppSettings {
   headPatSwatChance?: number;
   headphoneMode?: 'auto' | 'on' | 'off';
   hideKeyboard?: boolean;
+  mirrorPet?: boolean;
 }
 
 interface UpdateInfo {
@@ -94,6 +95,7 @@ let settings: AppSettings = {
   collarColor: 'none',
   headphoneMode: 'off',
   hideKeyboard: false,
+  mirrorPet: false,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -283,15 +285,15 @@ function syncUI(): void {
   }
 
   setCheck('chk-hide-keyboard', Boolean(settings.hideKeyboard));
+  setCheck('chk-mirror-pet', Boolean(settings.mirrorPet));
   const soundBtnEl = document.getElementById('btn-toggle-sound');
   if (soundBtnEl) {
     // 小八是会说话的猫，没有摸头呼噜声
     soundBtnEl.classList.toggle('hidden', activeCat?.id === HACHIWARE.id);
   }
-  const hideKeyboardBtnEl = document.getElementById('btn-toggle-hide-keyboard');
-  if (hideKeyboardBtnEl) {
-    hideKeyboardBtnEl.classList.toggle('hidden', activeCat?.id !== HACHIWARE.id);
-  }
+  document.getElementById('hachiware-toggles')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
+  document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
+  document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
 
   const headerEl = document.getElementById('menu-header');
   if (headerEl && activeCat) {
@@ -618,6 +620,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-hide-keyboard':
         void applySettingsPatch({ hideKeyboard: !settings.hideKeyboard });
+        break;
+      case 'toggle-mirror-pet':
+        void applySettingsPatch({ mirrorPet: !settings.mirrorPet });
         break;
       case 'toggle-obs': {
         const nextObs = !settings.obsEnabled;

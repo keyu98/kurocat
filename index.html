@@ -127,10 +127,16 @@
         <span>开机自动启动</span>
         <span class="menu-check" id="chk-autostart"></span>
       </button>
-      <button class="menu-item hidden" data-action="toggle-hide-keyboard" id="btn-toggle-hide-keyboard" title="隐藏键盘和鼠标，小八保持默认站立姿势">
-        <span>隐藏键盘</span>
-        <span class="menu-check" id="chk-hide-keyboard"></span>
-      </button>
+      <div class="hachiware-toggles" id="hachiware-toggles" hidden>
+        <button class="menu-item" data-action="toggle-hide-keyboard" id="btn-toggle-hide-keyboard" type="button" aria-pressed="false" title="隐藏键盘和鼠标，小八保持默认站立姿势">
+          <span>隐藏键盘</span>
+          <span class="menu-check" id="chk-hide-keyboard" aria-hidden="true"></span>
+        </button>
+        <button class="menu-item" data-action="toggle-mirror-pet" id="btn-toggle-mirror-pet" type="button" aria-pressed="false" title="左右翻转桌宠画面">
+          <span>镜像</span>
+          <span class="menu-check" id="chk-mirror-pet" aria-hidden="true"></span>
+        </button>
+      </div>
       <div class="menu-sep" data-standard-only></div>
       <button class="menu-item" data-action="toggle-mcp" data-standard-only>
         <span>开启 MCP 扩展</span>

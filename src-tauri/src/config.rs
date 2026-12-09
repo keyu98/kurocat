@@ -269,6 +269,8 @@ pub struct AppSettings {
     pub head_pat_swat_chance: f64,
     #[serde(default = "default_hide_keyboard")]
     pub hide_keyboard: bool,
+    #[serde(default)]
+    pub mirror_pet: bool,
     #[serde(default = "default_screenshot_shortcut")]
     pub(crate) screenshot_shortcut: String,
     #[serde(default, rename = "duoCooperation", skip_serializing)]
@@ -316,6 +318,7 @@ impl Default for AppSettings {
             headphone_mode: default_headphone_mode(),
             head_pat_swat_chance: default_head_pat_swat_chance(),
             hide_keyboard: default_hide_keyboard(),
+            mirror_pet: false,
             screenshot_shortcut: default_screenshot_shortcut(),
             legacy_duo_cooperation: false,
         }
@@ -721,6 +724,7 @@ mod tests {
         }"#;
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
         assert_eq!(parsed.facing_angle, 0.0);
+        assert!(!parsed.mirror_pet);
         assert_eq!(parsed.tail_key_mode, "smart");
         assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
     }

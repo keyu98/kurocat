@@ -53,6 +53,7 @@ interface AppSettings {
   headPatSwatChance?: number;
   headphoneMode?: HeadphoneMode;
   hideKeyboard?: boolean;
+  mirrorPet?: boolean;
 }
 
 type InputEvent =
@@ -162,6 +163,7 @@ let settings: AppSettings = {
   collarColor: 'none',
   headphoneMode: 'off',
   hideKeyboard: false,
+  mirrorPet: false,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -202,16 +204,17 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
   if (!ctx) return;
   let lastBounds = '';
   let lastSent = -Infinity;
-  const render = (heads: HeadBounds[]) => {
+  const render = (heads: HeadBounds[], mirrored: boolean) => {
     const { clientWidth: width, clientHeight: height } = canvas3d;
     if (!width || !height) return;
     if (peekCanvas.width !== canvas3d.width) peekCanvas.width = canvas3d.width;
     if (peekCanvas.height !== canvas3d.height) peekCanvas.height = canvas3d.height;
     ctx.setTransform(peekCanvas.width / width, 0, 0, peekCanvas.height / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const frames = heads.map((head, index) => placeCatAtEdge(
-      edge, head, width, height, heads.length === 1 ? 0.5 : index === 0 ? 0.30 : 0.70,
-    ));
+    const frames = heads.map(([left, top, right, bottom], index) => {
+      const head: HeadBounds = mirrored ? [1 - right, top, 1 - left, bottom] : [left, top, right, bottom];
+      return placeCatAtEdge(edge, head, width, height, heads.length === 1 ? 0.5 : index === 0 ? 0.30 : 0.70);
+    });
     peekFrames = frames;
     const skins = heads.length === 2 ? duoCooperationSkins(catList)
       : [catList.find((cat) => cat.id === settings.catBreed)];
@@ -226,6 +229,11 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
       for (const point of frame.crop.slice(1)) ctx.lineTo(...point);
       ctx.closePath();
       ctx.clip();
+      // drawImage reads the canvas buffer before the CSS transform.
+      if (mirrored) {
+        ctx.translate(width, 0);
+        ctx.scale(-1, 1);
+      }
       ctx.drawImage(canvas3d, 0, 0, width, height);
       ctx.restore();
 
@@ -334,7 +342,7 @@ function syncEngine3DState(): void {
   engine3d.setHeadPatSwatChance(settings.headPatSwatChance);
   engine3d.setFacingAngle(settings.facingAngle);
   engine3d.showKeyBubbles = settings.showKeyBubbles;
-  engine3d.setKeyboardHidden(Boolean(settings.hideKeyboard));
+  engine3d.setKeyboardHidden(activeCat?.id === HACHIWARE.id && Boolean(settings.hideKeyboard));
   engine3d.setRenderStyle('3d');
   if (!duoSkins && activeCat) engine3d.setCatSkin(activeCat, animateAppearance);
   engine3d.setCollar(collar);
@@ -345,6 +353,7 @@ function syncEngine3DState(): void {
   engine3d.setPrivacyMode(privacyActive);
   engine3d.setTailPickerActive(tailPickerOpen);
   if (duoSkins) engine3d.setDuoCooperation(duoSkins, animateAppearance);
+  engine3d.setMirrored(activeCat?.id === HACHIWARE.id && Boolean(settings.mirrorPet));
   engine3d.resize();
 }
 
@@ -522,15 +531,15 @@ function syncMenuUI(): void {
   }
 
   setCheck('chk-hide-keyboard', Boolean(settings.hideKeyboard));
+  setCheck('chk-mirror-pet', Boolean(settings.mirrorPet));
   const soundBtnEl = document.getElementById('btn-toggle-sound');
   if (soundBtnEl) {
     // 小八是会说话的猫，没有摸头呼噜声
     soundBtnEl.classList.toggle('hidden', activeCat?.id === HACHIWARE.id);
   }
-  const hideKeyboardBtnEl = document.getElementById('btn-toggle-hide-keyboard');
-  if (hideKeyboardBtnEl) {
-    hideKeyboardBtnEl.classList.toggle('hidden', activeCat?.id !== HACHIWARE.id);
-  }
+  document.getElementById('hachiware-toggles')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
+  document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
+  document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
 
   const headerEl = document.getElementById('menu-header');
   if (headerEl && activeCat) {
@@ -1487,6 +1496,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-hide-keyboard':
         void applySettingsPatch({ hideKeyboard: !settings.hideKeyboard });
+        break;
+      case 'toggle-mirror-pet':
+        void applySettingsPatch({ mirrorPet: !settings.mirrorPet });
         break;
       case 'toggle-mcp':
         void applySettingsPatch({ mcpEnabled: !settings.mcpEnabled });

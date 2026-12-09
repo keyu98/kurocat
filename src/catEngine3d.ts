@@ -627,7 +627,7 @@ function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
  */
 export class KuroCatEngine3D {
   private edgePeek: {
-    render(heads: HeadBounds[]): void;
+    render(heads: HeadBounds[], mirrored: boolean): void;
     cursorAt(index: number, relX: number, relY: number): [number, number] | undefined;
   } | null = null;
   private edgePeekAt = -Infinity;
@@ -686,7 +686,7 @@ export class KuroCatEngine3D {
   }
 
   public movePetDrag(dx: number, dy: number): void {
-    if (this.pickup.move(dx, dy)) {
+    if (this.pickup.move(this.mirrored ? -dx : dx, dy)) {
       this.finishPawHandoff();
       this.cancelHeadPatSwat();
       this.cooperation?.shake(this.elapsed);
@@ -729,9 +729,9 @@ export class KuroCatEngine3D {
 
   public hitTestKeyAtClientPoint(clientX: number, clientY: number) {
     const rect = this.canvas.getBoundingClientRect();
-    if (rect.width < 2 || rect.height < 2) return null;
+    if (!this.desk.deskGroup.visible || rect.width < 2 || rect.height < 2) return null;
     this.raycaster.setFromCamera(new THREE.Vector2(
-      (clientX - rect.left) / rect.width * 2 - 1,
+      this.sceneX((clientX - rect.left) / rect.width) * 2 - 1,
       1 - (clientY - rect.top) / rect.height * 2,
     ), this.camera);
     return this.desk.hitTestKey(this.raycaster);
@@ -743,7 +743,7 @@ export class KuroCatEngine3D {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
       const p = new THREE.Vector3(x, y, z).project(this.camera);
-      const cx = rect.left + (p.x + 1) * rect.width / 2;
+      const cx = rect.left + this.sceneX((p.x + 1) / 2) * rect.width;
       const cy = rect.top + (1 - p.y) * rect.height / 2;
       x0 = Math.min(x0, cx); y0 = Math.min(y0, cy);
       x1 = Math.max(x1, cx); y1 = Math.max(y1, cy);
@@ -1038,6 +1038,7 @@ export class KuroCatEngine3D {
   private screenshotLift = 0;
   private nextHachiwarePaw: 'L' | 'R' = 'L';
   private keyboardHidden = false;
+  private mirrored = false;
 
   private paws: { L: PawTrack3D; R: PawTrack3D };
   private tailTap = {
@@ -1898,7 +1899,7 @@ export class KuroCatEngine3D {
     this.update(Math.min(0.05, frameSeconds), frameSeconds);
     this.renderer.render(this.scene, this.camera);
     // Copy the current WebGL frame before the browser clears its drawing buffer.
-    if (this.edgePeek) this.edgePeek.render(this.desktopHeads());
+    if (this.edgePeek) this.edgePeek.render(this.desktopHeads(), this.mirrored);
 
     if (this.rafId !== frameId) return;
 
@@ -2290,6 +2291,20 @@ export class KuroCatEngine3D {
     this.applyKeyboardVisibility();
   }
 
+  public setMirrored(mirrored: boolean): void {
+    if (mirrored === this.mirrored) return;
+    this.mirrored = mirrored;
+    this.canvas.classList.toggle('pet-mirrored', mirrored);
+    this.cursorNdc.x *= -1;
+    this.desk.setMouseNormalized(this.sceneX(this.lastMouseNX), this.lastMouseNY);
+    this.wakeRendering();
+  }
+
+  // A normalized horizontal position maps the same way in either direction.
+  private sceneX(x: number): number {
+    return this.mirrored ? 1 - x : x;
+  }
+
   public setTailKeyConfig(mode: TailKeyMode, keyIds: readonly string[]): void {
     this.tailKeyMode =
       mode === 'custom' || mode === 'edge' || mode === 'off' ? mode : 'smart';
@@ -2554,7 +2569,7 @@ export class KuroCatEngine3D {
     this.lastSampleY = ny;
     this.lastSampleT = this.elapsed;
 
-    this.desk.setMouseNormalized(clamp(nx, 0, 1), clamp(ny, 0, 1));
+    this.desk.setMouseNormalized(this.sceneX(clamp(nx, 0, 1)), clamp(ny, 0, 1));
     this.lastMouse = this.elapsed;
     this.paws.L.lastActive = this.elapsed;
   }
@@ -2563,8 +2578,9 @@ export class KuroCatEngine3D {
     const delta = Math.hypot(relX - this.lastCursorRelX, relY - this.lastCursorRelY);
     this.lastCursorRelX = relX;
     this.lastCursorRelY = relY;
+    const x = this.sceneX(relX);
     if (delta > 0.0015) {
-      this.cursorNdc.set(clamp(relX * 2 - 1, -1.6, 1.6), clamp(1 - relY * 2, -1.4, 1.4));
+      this.cursorNdc.set(clamp(x * 2 - 1, -1.6, 1.6), clamp(1 - relY * 2, -1.4, 1.4));
       this.cursorActiveAt = this.elapsed;
       if (this.edgePeek && !this.privacyMode) this.wake();
       else this.wakeRendering();
@@ -2579,7 +2595,7 @@ export class KuroCatEngine3D {
     }
     const canPet = overCat && !this.pickup.moving;
     const overHead = canPet && this.isCursorOverHead();
-    this.moveHeadPat(relX, relY, canPet, overHead);
+    this.moveHeadPat(x, relY, canPet, overHead);
     if (overHead && !this.privacyMode && !this.headPatSwat.isActive(this.elapsed * 1000) &&
       !this.leftMouseDown && !this.rightMouseDown && delta > 0.006) {
       this.petHead(this.cursorNdc.x * 2.0, 0.36);
@@ -2620,7 +2636,7 @@ export class KuroCatEngine3D {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width < 4 || rect.height < 4) return false;
 
-    const nx = (clientX - rect.left) / rect.width;
+    const nx = this.sceneX((clientX - rect.left) / rect.width);
     const ny = (clientY - rect.top) / rect.height;
     this.cursorNdc.set(nx * 2 - 1, -(ny * 2 - 1));
     this.cursorActiveAt = this.elapsed;
@@ -2689,7 +2705,7 @@ export class KuroCatEngine3D {
   private gazeCursor(index: number): THREE.Vector2 | null {
     if (!this.edgePeek) return this.cursorNdc;
     const point = this.edgePeek.cursorAt(index, this.lastCursorRelX, this.lastCursorRelY);
-    return point ? this.edgeCursorNdc[index].set(...point) : null;
+    return point ? this.edgeCursorNdc[index].set(this.mirrored ? -point[0] : point[0], point[1]) : null;
   }
 
   private wakeRendering(): void {
