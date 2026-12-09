@@ -1805,7 +1805,15 @@ fn win_wait_for_previous_pid_if_requested() {
     }
 }
 
-fn is_over_interactive_silhouette(rx: f64, ry: f64, is_108: bool, duo_cooperation: bool) -> (bool, bool) {
+fn is_over_interactive_silhouette(
+    rx: f64,
+    ry: f64,
+    is_108: bool,
+    duo_cooperation: bool,
+    mirrored: bool,
+    desk_hidden: bool,
+) -> (bool, bool) {
+    let rx = if mirrored { 1.0 - rx } else { rx };
     // Cat body/head oval centered around (0.48, 0.49) for 65% or (0.51, 0.48) for 108-key
     let (cat_cx, cat_rx) = if is_108 { (0.51, 0.21) } else { (0.48, 0.25) };
     let dx_cat = (rx - cat_cx) / cat_rx;
@@ -1827,7 +1835,7 @@ fn is_over_interactive_silhouette(rx: f64, ry: f64, is_108: bool, duo_cooperatio
         rx >= 0.06 && rx <= 0.92 && ry >= 0.65 && ry <= 0.91
     };
 
-    (over_cat || over_desk, over_cat)
+    (over_cat || (!desk_hidden && over_desk), over_cat)
 }
 
 fn tail_picker_captures_cursor(
@@ -2038,14 +2046,27 @@ fn start_hit_test_loop(
             let rx = (cx - win_x) as f64 / w;
             let ry = (cy - win_y) as f64 / h;
             let inside = rx >= 0.0 && rx <= 1.0 && ry >= 0.0 && ry <= 1.0;
-            let (locked, always_on_top, is_108, cur_scale, duo_cooperation) = {
+            let (
+                locked,
+                always_on_top,
+                is_108,
+                cur_scale,
+                duo_cooperation,
+                hachiware,
+                mirrored,
+                desk_hidden,
+            ) = {
                 let s = settings.lock().unwrap();
+                let hachiware = s.cat_breed == "hachiware" && !is_win7_ulw;
                 (
                     s.click_through_locked,
                     s.always_on_top,
                     s.keyboard_layout == "108",
                     s.scale.clamp(0.20, 1.50),
                     config::DUO_EDITION && s.cat_breed == config::DUO_CAT_ID && !is_win7_ulw,
+                    hachiware,
+                    hachiware && s.mirror_pet,
+                    hachiware && s.hide_keyboard,
                 )
             };
             let layout_str = if is_108 { "108" } else { "65" };
@@ -2150,17 +2171,21 @@ fn start_hit_test_loop(
             let alt_override = input_hook::is_alt_pressed();
             let effective_locked = locked && !alt_override;
 
-            // Map window-relative (rx, ry) into exact pet-local (pet_rx, pet_ry),
-            // since at small scales (20%..90%) the pet is anchored bottom-right inside a min-safe menu window!
-            let (bw, bh) = base_dimensions(layout_str);
             let win_log_w = (w / sf).max(1.0);
             let win_log_h = (h / sf).max(1.0);
-            let pet_w_frac = ((bw * cur_scale) / win_log_w).clamp(0.05, 1.0);
-            let pet_h_frac = ((bh * cur_scale) / win_log_h).clamp(0.05, 1.0);
-            let pet_x0 = 1.0 - pet_w_frac;
-            let pet_y0 = 1.0 - pet_h_frac;
-            let pet_rx = (rx - pet_x0) / pet_w_frac;
-            let pet_ry = (ry - pet_y0) / pet_h_frac;
+            let (pet_rx, pet_ry) = if hachiware {
+                // The 3D canvas fills the window even when the scale is below the minimum window size.
+                (rx, ry)
+            } else {
+                // The pet can be anchored bottom-right inside a larger window at small scales.
+                let (bw, bh) = base_dimensions(layout_str);
+                let pet_w_frac = ((bw * cur_scale) / win_log_w).clamp(0.05, 1.0);
+                let pet_h_frac = ((bh * cur_scale) / win_log_h).clamp(0.05, 1.0);
+                (
+                    (rx - (1.0 - pet_w_frac)) / pet_w_frac,
+                    (ry - (1.0 - pet_h_frac)) / pet_h_frac,
+                )
+            };
             let inside_pet = pet_rx >= 0.0 && pet_rx <= 1.0 && pet_ry >= 0.0 && pet_ry <= 1.0;
 
             let (peek_edge, peek_hit) = if config::INTERACTION_MODES {
@@ -2172,7 +2197,14 @@ fn start_hit_test_loop(
             let (over_interactive, raw_over_cat) = if let Some(over_head) = peek_hit {
                 (over_head, over_head)
             } else if inside_pet {
-                is_over_interactive_silhouette(pet_rx, pet_ry, is_108, duo_cooperation)
+                is_over_interactive_silhouette(
+                    pet_rx,
+                    pet_ry,
+                    is_108,
+                    duo_cooperation,
+                    mirrored,
+                    desk_hidden,
+                )
             } else {
                 (false, false)
             };
@@ -2187,8 +2219,8 @@ fn start_hit_test_loop(
 
             let over_banner = is_banner && inside && ry <= banner_hit_ry_limit(win_log_h);
             // The picker lives inside the pet window, unlike the separate side menu.
-            let over_tail_picker =
-                inside && tail_picker_captures_cursor(picker_bounds, rx, ry, !is_win7_ulw);
+            let over_tail_picker = inside
+                && tail_picker_captures_cursor(picker_bounds, rx, ry, !is_win7_ulw && !desk_hidden);
 
             let should_ignore = if is_drag || over_banner || over_tail_picker {
                 false
@@ -3030,9 +3062,26 @@ mod side_menu_layout_tests {
     #[test]
     fn duo_hit_test_covers_both_pets_and_leaves_outside_space_click_through() {
         for is_108 in [false, true] {
-            assert_eq!(super::is_over_interactive_silhouette(0.32, 0.39, is_108, true), (true, true));
-            assert_eq!(super::is_over_interactive_silhouette(0.72, 0.39, is_108, true), (true, true));
-            assert_eq!(super::is_over_interactive_silhouette(0.04, 0.08, is_108, true), (false, false));
+            let hit = |x, y| super::is_over_interactive_silhouette(x, y, is_108, true, false, false);
+            assert_eq!(hit(0.32, 0.39), (true, true));
+            assert_eq!(hit(0.72, 0.39), (true, true));
+            assert_eq!(hit(0.04, 0.08), (false, false));
+        }
+    }
+
+    #[test]
+    fn mirrored_hit_test_reflects_cat_and_visible_desk() {
+        for (is_108, cat_x, desk_x) in [(false, 0.24, 0.07), (true, 0.71, 0.05)] {
+            for desk_hidden in [false, true] {
+                let hit = |x, y, mirrored| {
+                    super::is_over_interactive_silhouette(x, y, is_108, false, mirrored, desk_hidden)
+                };
+                assert_eq!(hit(cat_x, 0.49, false), (true, true));
+                assert_eq!(hit(cat_x, 0.49, true), (false, false));
+                assert_eq!(hit(1.0 - cat_x, 0.49, true), (true, true));
+                assert_eq!(hit(desk_x, 0.85, true), (false, false));
+                assert_eq!(hit(1.0 - desk_x, 0.85, true), (!desk_hidden, false));
+            }
         }
     }
 

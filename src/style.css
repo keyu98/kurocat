@@ -48,6 +48,10 @@ html.win7-ulw-mode .tail-picker-bar {
   opacity: 0;
 }
 
+#pet-canvas-3d.pet-mirrored {
+  transform: scaleX(-1);
+}
+
 #edge-peek-canvas,
 .edge-peek-paws {
   position: absolute;
@@ -1080,16 +1084,23 @@ html.win7-ulw-mode .floating-side-menu {
   text-align: center;
 }
 
-#screenshot-controls[hidden] {
-  display: none;
+#screenshot-controls .menu-item {
+  cursor: default;
+  background: transparent;
+}
+
+#screenshot-controls .menu-item > span {
+  white-space: nowrap;
 }
 
 #screenshot-shortcut {
-  align-self: flex-start;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .screenshot-hint {
   margin: 0;
+  padding: 0 9px 4px;
   color: #e4d7cb;
   font-size: 11px;
   overflow-wrap: anywhere;

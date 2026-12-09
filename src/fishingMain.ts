@@ -1,9 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { HACHIWARE } from './catSkins';
 import { FISH_SPECIES, FishingLoop, type CaughtFish, type FishKind, type FishingJournal, type Insets } from './fishing';
 import { FishingScene3D, type BoatPosition, type CatReference, type FishingAppearance, type Hitbox } from './fishingScene3d';
 
-interface DesktopAppearance extends FishingAppearance { clickThroughLocked?: boolean }
+interface DesktopAppearance extends FishingAppearance { clickThroughLocked?: boolean; mirrorPet?: boolean }
 interface Session { settings: DesktopAppearance; journal: FishingJournal; insets: Insets; catReference?: CatReference | null }
 interface Pulse { keystrokes: number; nearBasket: boolean }
 
@@ -24,17 +25,31 @@ let noteUntil = 0;
 let revealed = false;
 let drag: { pointer: number; start: BoatPosition; boat: BoatPosition; moved: boolean } | undefined;
 
+function mirrored(): boolean {
+  return session?.settings.catBreed === HACHIWARE.id && Boolean(session.settings.mirrorPet);
+}
+
+// The canvas flips with CSS, so scene hitboxes swap left/right to stay under the cursor.
+function toScreen(box: Hitbox): Hitbox {
+  return mirrored() ? [innerWidth - box[2], box[1], innerWidth - box[0], box[3]] : box;
+}
+
+function applyMirror(): void {
+  canvas.classList.toggle('pet-mirrored', mirrored());
+  if (scene) updateControls(scene);
+}
+
 function positionElement(element: HTMLElement, [left, top, right, bottom]: Hitbox): void {
   Object.assign(element.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
 }
 
 function updateControls(rendering: FishingScene3D): void {
-  positionElement(boatGrip, rendering.boatHitbox);
-  positionElement(basket, rendering.hitbox);
-  const [left, top, right] = rendering.hitbox;
+  positionElement(boatGrip, toScreen(rendering.boatHitbox));
+  positionElement(basket, toScreen(rendering.hitbox));
+  const [left, top, right] = toScreen(rendering.hitbox);
   Object.assign(basketHint.style, { left: `${Math.max(54, Math.min(innerWidth - 54, (left + right) / 2))}px`,
     top: `${Math.max(27, top - 7)}px` });
-  Object.assign(note.style, { left: `${Math.max(66, Math.min(innerWidth - 66, (left + right) / 2 + 8))}px`,
+  Object.assign(note.style, { left: `${Math.max(66, Math.min(innerWidth - 66, (left + right) / 2 + (mirrored() ? -8 : 8)))}px`,
     top: `${Math.max(42, top - 38)}px` });
 }
 
@@ -78,7 +93,7 @@ async function stop(): Promise<void> {
 async function pulse(): Promise<void> {
   if (!scene || closing) return;
   try {
-    const { keystrokes, nearBasket } = await invoke<Pulse>('fishing_pulse', { hitboxes: [scene.boatHitbox, scene.hitbox], captured: !!drag });
+    const { keystrokes, nearBasket } = await invoke<Pulse>('fishing_pulse', { hitboxes: [toScreen(scene.boatHitbox), toScreen(scene.hitbox)], captured: !!drag });
     loop.type(keystrokes);
     basketHint.hidden = !nearBasket || !!drag;
   } catch (error) {
@@ -113,6 +128,7 @@ async function start(): Promise<void> {
     const layoutChanged = payload.keyboardLayout !== session.settings.keyboardLayout;
     const scaleChanged = payload.scale !== session.settings.scale;
     session.settings = payload;
+    applyMirror();
     if (catChanged || layoutChanged || scaleChanged) resize();
   });
   await listen<CatReference>('kuro-fishing-cat-reference', ({ payload }) => {
@@ -139,6 +155,7 @@ async function start(): Promise<void> {
     console.warn('未能读取小船位置', error);
   }
   rendering.setAppearance(session.settings);
+  applyMirror();
   rendering.syncReleased(session.journal.fish.filter((fish) => fish.released));
   if (earlyReleaseState) rendering.syncReleased(earlyReleaseState, loop.time);
   resize();
@@ -193,7 +210,7 @@ for (const control of [boatGrip, basket]) {
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
     drag.moved = true;
     document.body.classList.add('dragging');
-    scene.moveBoat(drag.boat[0] + dx, drag.boat[1] + dy);
+    scene.moveBoat(drag.boat[0] + (mirrored() ? -dx : dx), drag.boat[1] + dy);
     updateControls(scene);
   });
   const finish = (event: PointerEvent) => {
@@ -214,8 +231,9 @@ for (const control of [boatGrip, basket]) {
     event.preventDefault();
     if (!scene || drag?.moved || (session?.settings.clickThroughLocked && !event.altKey)) return;
     basketHint.hidden = true;
-    const [left, top, right, bottom] = scene.boatHitbox;
-    const bounds = [left, top, Math.max(right, scene.hitbox[2]), Math.max(bottom, scene.hitbox[3])];
+    const [left, top, right, bottom] = toScreen(scene.boatHitbox);
+    const basketBox = toScreen(scene.hitbox);
+    const bounds = [left, top, Math.max(right, basketBox[2]), Math.max(bottom, basketBox[3])];
     void invoke('open_fishing_menu', { bounds }).catch((error) => {
       console.error(error);
       announce('暂时无法打开钓鱼菜单', 3);
