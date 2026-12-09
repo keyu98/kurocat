@@ -2,6 +2,8 @@ use crate::{close_context_menu, config, AppState};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+#[cfg(any(windows, target_os = "macos"))]
+use tauri::WebviewWindow;
 use tauri::{AppHandle, Emitter, Listener, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -42,7 +44,6 @@ enum CaptureEvent {
     Error { message: String },
 }
 
-#[cfg(windows)]
 pub(crate) fn is_selecting(app: &AppHandle) -> bool {
     app.state::<AppState>()
         .screenshot
@@ -277,23 +278,31 @@ fn capture(app: &AppHandle) -> Result<Option<SavedScreenshot>, String> {
     let pending = directory.join(format!(".{name}.part.png"));
     let destination = directory.join(format!("{name}.png"));
 
-    // Allow the pet to raise the camera before it becomes part of the frozen desktop.
-    std::thread::sleep(std::time::Duration::from_millis(140));
-    #[cfg(windows)]
-    let frames =
-        vec![windows_capture::freeze_desktop()
-            .map_err(|error| format!("无法定格屏幕（{error}）"))?];
-    #[cfg(target_os = "macos")]
-    let frames = macos_capture::freeze_desktop(app)?;
-    let Some((frame, area)) = picker::select(app, frames)? else {
+    let screenshot = {
+        let mut pet = PetLayer::exclude_from_frame(app)?;
+        #[cfg(windows)]
+        let frozen = windows_capture::freeze_desktop()
+            .map_err(|error| format!("无法定格屏幕（{error}）"))?;
+        #[cfg(target_os = "macos")]
+        let frozen = macos_capture::freeze_desktop(app)?;
+        pet.show_in_front()?;
+        #[cfg(windows)]
+        let selected = windows_capture::select(frozen, || pet.show_in_front())?;
+        #[cfg(target_os = "macos")]
+        let selected = picker::select(app, frozen, || pet.show_in_front())?
+            .map(|(frame, area)| picker::crop_frame(&frame.bytes, area))
+            .transpose()?;
+        selected
+    };
+    let Some(screenshot) = screenshot else {
         return Ok(None);
     };
     let result = (|| {
-        picker::crop_frame(&frame.bytes, area)?
+        screenshot
             .save(&pending)
             .map_err(|error| format!("截图保存失败（{error}）"))?;
         fs::rename(&pending, &destination).map_err(|error| format!("截图保存失败（{error}）"))?;
-        let copied = match copy_screenshot(&destination) {
+        let copied = match copy_screenshot(screenshot) {
             Ok(()) => true,
             Err(error) => {
                 eprintln!("[kurocat] screenshot clipboard: {error}");
@@ -310,12 +319,73 @@ fn capture(app: &AppHandle) -> Result<Option<SavedScreenshot>, String> {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn copy_screenshot(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    let image = tauri::image::Image::from_path(path)?;
+struct PetLayer {
+    window: Option<WebviewWindow>,
+    hidden_for_frame: bool,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl PetLayer {
+    fn exclude_from_frame(app: &AppHandle) -> Result<Self, String> {
+        let window = match app.get_webview_window("main") {
+            Some(window) if window.is_visible().map_err(|error| error.to_string())? => Some(window),
+            _ => None,
+        };
+        let layer = Self {
+            hidden_for_frame: window.is_some(),
+            window,
+        };
+        if let Some(window) = &layer.window {
+            window.hide().map_err(|error| error.to_string())?;
+            // The visibility query waits for the main thread to process the preceding hide.
+            if window.is_visible().map_err(|error| error.to_string())? {
+                return Err("无法在定格时排除桌宠窗口".into());
+            }
+        }
+        Ok(layer)
+    }
+
+    fn show_in_front(&mut self) -> Result<(), String> {
+        if let Some(window) = &self.window {
+            window
+                .set_ignore_cursor_events(true)
+                .map_err(|error| error.to_string())?;
+            #[cfg(windows)]
+            windows_capture::show_pet_above(
+                window.hwnd().map_err(|error| error.to_string())?.0 as isize,
+            )?;
+            #[cfg(target_os = "macos")]
+            crate::macos_window::raise_screenshot_pet(window).map_err(|error| error.to_string())?;
+            self.hidden_for_frame = false;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl Drop for PetLayer {
+    fn drop(&mut self) {
+        if let Some(window) = &self.window {
+            let state = window.state::<AppState>();
+            let always_on_top = state.settings.lock().unwrap().always_on_top;
+            #[cfg(windows)]
+            let _ = window.set_always_on_top(always_on_top);
+            #[cfg(target_os = "macos")]
+            crate::macos_window::configure_fullscreen(window, always_on_top);
+            if self.hidden_for_frame {
+                let _ = window.show();
+            }
+        }
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn copy_screenshot(screenshot: image::DynamicImage) -> Result<(), arboard::Error> {
+    let image = screenshot.into_rgba8();
     arboard::Clipboard::new()?.set_image(arboard::ImageData {
         width: image.width() as usize,
         height: image.height() as usize,
-        bytes: std::borrow::Cow::Borrowed(image.rgba()),
+        bytes: std::borrow::Cow::Borrowed(image.as_raw()),
     })?;
     Ok(())
 }

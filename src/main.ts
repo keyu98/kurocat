@@ -1037,7 +1037,7 @@ async function bootstrap(): Promise<void> {
         closeTailPicker();
         applyEdgePeek(null);
         engine3d?.setScreenshotPose('selecting');
-        // The frozen desktop includes the pose. Selection instructions live above the snapshot.
+        // The picker shows its own instructions while the pet keeps its live pose.
         status.hidden = true;
       } else if (payload.phase === 'cancelled') {
         engine3d?.setScreenshotPose('cancelled');

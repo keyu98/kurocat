@@ -117,6 +117,7 @@ pub(crate) fn finish_screenshot_selection(
 pub(super) fn select(
     app: &AppHandle,
     frames: Vec<Frame>,
+    on_shown: impl FnOnce() -> Result<(), String>,
 ) -> Result<Option<(Arc<Frame>, PixelRect)>, String> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_PICKER: AtomicU64 = AtomicU64::new(0);
@@ -189,6 +190,7 @@ pub(super) fn select(
     if let Some(window) = open.windows.first() {
         let _ = window.set_focus();
     }
+    on_shown()?;
     while let Ok(message) = messages.recv() {
         if let Message::Finished(label, area) = message {
             return match area {

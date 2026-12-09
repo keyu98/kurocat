@@ -1928,6 +1928,14 @@ fn start_hit_test_loop(
                 sleep_ms = 120;
                 continue;
             };
+            if screenshot::is_selecting(&app) {
+                if last_ignore != Some(true) {
+                    let _ = win.set_ignore_cursor_events(true);
+                    last_ignore = Some(true);
+                }
+                sleep_ms = 60;
+                continue;
+            }
             #[cfg(windows)]
             let is_win7_ulw = win_needs_win7_ulw();
             #[cfg(not(windows))]
@@ -1992,9 +2000,7 @@ fn start_hit_test_loop(
             // - Runs EnumWindows immediately on foreground switches and every ~900ms steady-state
             //   instead of every 150ms, saving CPU during active gameplay.
             #[cfg(windows)]
-            if always_on_top && !is_menu && picker_bounds.is_none() && !is_drag
-                && !screenshot::is_selecting(&app)
-            {
+            if always_on_top && !is_menu && picker_bounds.is_none() && !is_drag {
                 let fg_raw = win_foreground_hwnd();
                 let fg_id = fg_raw as isize;
                 if fg_id != last_fg_hwnd {

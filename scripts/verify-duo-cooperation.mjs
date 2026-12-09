@@ -87,21 +87,14 @@ try {
         }
         if (cmd === 'screenshot_frame') {
           window.screenshotFrameReads++;
-          // A top-down BGRX bitmap, as the Windows capture worker sends it.
-          const width = 840;
-          const height = 880;
-          const bytes = new Uint8Array(54 + width * height * 4);
-          const view = new DataView(bytes.buffer);
-          bytes.set([66, 77]);
-          view.setUint32(2, bytes.length, true);
-          view.setUint32(10, 54, true);
-          view.setUint32(14, 40, true);
-          view.setInt32(18, width, true);
-          view.setInt32(22, -height, true);
-          view.setUint16(26, 1, true);
-          view.setUint16(28, 32, true);
-          for (let i = 54; i < bytes.length; i += 4) bytes.set([185, 145, 76, 0], i);
-          return bytes.buffer;
+          const canvas = document.createElement('canvas');
+          canvas.width = 840;
+          canvas.height = 880;
+          const context = canvas.getContext('2d');
+          context.fillStyle = 'rgb(76, 145, 185)';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          const png = await new Promise((done) => canvas.toBlob(done, 'image/png'));
+          return png.arrayBuffer();
         }
         if (cmd === 'screenshot_picker_ready') {
           window.screenshotReady = args.loaded;
@@ -1172,7 +1165,7 @@ try {
     context.drawImage(document.querySelector('#frozen-frame'), 0, 0, 1, 1);
     return Array.from(context.getImageData(0, 0, 1, 1).data);
   });
-  assert.deepEqual(frozenPixel, [76, 145, 185, 255], 'The frozen Windows bitmap displays as opaque');
+  assert.deepEqual(frozenPixel, [76, 145, 185, 255], 'The frozen bitmap displays as opaque');
   const confirmSelection = page.getByRole('button', { name: /确认截图/ });
   assert.ok(await confirmSelection.isHidden());
   await page.keyboard.press('Enter');
@@ -1182,11 +1175,25 @@ try {
   await page.mouse.up();
   await confirmSelection.waitFor();
   assert.deepEqual(await page.evaluate(() => screenshotSelections), [], 'Releasing the drag does not save');
-  await page.locator('#selection').waitFor();
+  const toolbar = await page.locator('#picker-actions').boundingBox();
+  assert.ok(toolbar.y >= 270 && toolbar.y <= 282, 'The toolbar is placed just below the selection');
+  assert.ok(Math.abs(toolbar.x + toolbar.width - 240) < 2, 'The toolbar is aligned with the edge of the selection');
+  await page.waitForFunction(() => {
+    const context = document.querySelector('#picker').getContext('2d');
+    return context.getImageData(120, 145, 1, 1).data[3] === 0;
+  });
   await page.mouse.move(150, 170);
   await page.mouse.down();
   await page.mouse.move(180, 200, { steps: 8 });
   await page.mouse.up();
+  const movedToolbar = await page.locator('#picker-actions').boundingBox();
+  assert.ok(Math.abs(movedToolbar.x - toolbar.x - 30) < 2);
+  assert.ok(Math.abs(movedToolbar.y - toolbar.y - 30) < 2);
+  await page.waitForFunction(() => {
+    const context = document.querySelector('#picker').getContext('2d');
+    return context.getImageData(120, 145, 1, 1).data[3] > 0 &&
+      context.getImageData(250, 280, 1, 1).data[3] === 0;
+  });
   await confirmSelection.click();
   assert.deepEqual(await page.evaluate(() => screenshotSelections), [{ x: 260, y: 300, width: 280, height: 300 }]);
   assert.equal(await page.evaluate(() => screenshotFrameReads), 1, 'Dragging reuses the initial snapshot');
@@ -1202,12 +1209,14 @@ try {
 
   await page.reload();
   await page.waitForFunction(() => screenshotReady);
-  await page.mouse.move(35, 80);
+  await page.mouse.move(35, 355);
   await page.mouse.down();
-  await page.mouse.move(85, 120);
+  await page.mouse.move(85, 431);
   await page.mouse.up();
+  const bottomToolbar = await page.locator('#picker-actions').boundingBox();
+  assert.ok(bottomToolbar.y + bottomToolbar.height <= 355, 'The toolbar flips above a selection at the bottom edge');
   await page.keyboard.press('Enter');
-  assert.deepEqual(await page.evaluate(() => screenshotSelections), [{ x: 70, y: 160, width: 100, height: 80 }]);
+  assert.deepEqual(await page.evaluate(() => screenshotSelections), [{ x: 70, y: 710, width: 100, height: 152 }]);
 
   await page.setViewportSize({ width: 960, height: 540 });
   const wandAppearances = hachiwareOnly ? [['hachiware', '小八']] : [

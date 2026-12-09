@@ -382,6 +382,9 @@ pub fn start_global_hooks(app: AppHandle) {
 
         let emit_input = |app: &AppHandle, ev: InputEvent| {
             crate::obs::broadcast_input(&ev);
+            if matches!(ev, InputEvent::MouseMove { .. }) && crate::screenshot::is_selecting(app) {
+                return;
+            }
             let _ = app.emit("kuro-input", ev);
         };
 
