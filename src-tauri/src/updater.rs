@@ -916,6 +916,12 @@ pub fn open_release_page() {
     open_url_in_browser(info.as_ref().map_or(fallback, |info| &info.release_url));
 }
 
+pub const HACHIWARE_RELEASE_PAGE: &str = "https://kyle-z.com/chiikawa-hachiware/";
+
+pub fn open_hachiware_release_page() {
+    open_url_in_browser(HACHIWARE_RELEASE_PAGE);
+}
+
 pub fn open_url_in_browser(url: &str) {
     #[cfg(windows)]
     {

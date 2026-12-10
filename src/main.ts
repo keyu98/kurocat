@@ -1528,6 +1528,10 @@ async function bootstrap(): Promise<void> {
       case 'check-update':
         void triggerManualUpdateCheck();
         break;
+      case 'open-hachiware-release':
+        closeContextMenu();
+        void invoke('open_hachiware_release_page');
+        break;
       case 'open-tail-picker':
         void openTailPicker();
         break;

@@ -272,9 +272,16 @@
       </div>
 
       <div class="tab-footer">
-        <button class="footer-btn" data-action="check-update" id="btn-check-update" type="button" data-update-menu>
-          <span id="update-hint">检查更新 v5.1.0</span>
-        </button>
+        <div class="footer-update">
+          <button class="footer-btn" data-action="check-update" id="btn-check-update" type="button" data-update-menu>
+            <span id="update-hint">检查更新 v5.1.0</span>
+          </button>
+          <button class="footer-release-icon" data-action="open-hachiware-release" type="button" title="打开小八发布页" aria-label="打开小八发布页">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M6 3H3v10h10v-3M9 3h4v4M13 3 7 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
         <button class="footer-btn danger" data-action="quit" type="button">退出</button>
       </div>
     </div>
