@@ -54,7 +54,6 @@ const EYE_MAX_RY = 0.160;
 const SOLO_CAT_SCALE = 0.90;
 const HACHIWARE_SEAT_DROP = .59;
 const CURSOR_LOOK_SECONDS = 2.5;
-const DESK_ACTIVITY_SECONDS = 1.35;
 const collarRadius = (t: number) => 0.032 * (0.28 + 0.72 * smoothstep(0, 0.22, Math.min(t, 1 - t)));
 
 const SHORTHAIR_TAIL_SLEEP = [
@@ -2909,7 +2908,7 @@ export class KuroCatEngine3D {
       y - HACHIWARE_SEAT_DROP + .015 - HACHIWARE_CARTON_HEIGHT, z - .034);
   }
 
-  private stepHachiwareAtDesk(dt: number, canUseDesk: boolean, useMouse: boolean, idleRest = 0): number {
+  private stepHachiwareAtDesk(dt: number, canUseDesk: boolean, useMouse: boolean, deskRest = false, idleRest = 0): number {
     const sideStep = (keyX: number) => {
       const offset = keyX - this.homePos.x;
       return Math.sign(offset) * clamp((Math.abs(offset) - .32) * .71, 0, .42);
@@ -2919,7 +2918,7 @@ export class KuroCatEngine3D {
     const reach = canUseDesk ? 1 - this.hachiwarePawReturn(lead) : 0;
     const assist = canUseDesk ? (1 - this.hachiwarePawReturn(other)) * (reach > 0 ? .45 : 1) : 0;
     const atKeyboard = canUseDesk &&
-      (reach + assist > 0 || this.tailTap.down || this.elapsed - this.lastKey < DESK_ACTIVITY_SECONDS);
+      (reach + assist > 0 || this.tailTap.down || deskRest);
     const seated = clamp(this.sHachiwareSeat.step(
       atKeyboard || useMouse || this.hachiwareDeskSleep ? 1 : 0, dt), 0, 1);
     let x = 0;
@@ -3055,17 +3054,22 @@ export class KuroCatEngine3D {
     const mouseActive = this.isMousing();
     const canUseHachiwareDesk = Boolean(hachiware) && !takingPhoto && !keyboardHidden && !this.privacyMode && !this.edgePeek &&
       !this.tailPickerActive && !this.asleep && !this.pickup.moving && pickup.amount < .01 && !swatPose;
-    const hachiwareUsingMouse = canUseHachiwareDesk && mouseActive &&
+    const lastDeskActivity = Math.max(this.lastKey, this.lastMouse);
+    const hachiwareDeskRest = canUseHachiwareDesk &&
+      (this.leftMouseDown || this.rightMouseDown ||
+        (lastDeskActivity > -50 && (this.mouseRestSeconds === MOUSE_REST_NEVER_SECONDS ||
+          t - lastDeskActivity < this.mouseRestSeconds)));
+    const hachiwareUsingMouse = hachiwareDeskRest &&
       (this.leftMouseDown || this.rightMouseDown || this.lastMouse >= this.lastKey);
-    // With "never stand" enabled, a long mouse idle slides Hachiware to the
-    // keyboard middle for a chin-rest instead of holding the mouse forever.
-    const idleRestNow = hachiwareUsingMouse && this.mouseRestSeconds === MOUSE_REST_NEVER_SECONDS &&
+    // With "never stand" enabled, a long keyboard/mouse idle slides Hachiware to
+    // the keyboard middle for a chin-rest instead of holding the mouse forever.
+    const idleRestNow = hachiwareDeskRest && this.mouseRestSeconds === MOUSE_REST_NEVER_SECONDS &&
       !this.leftMouseDown && !this.rightMouseDown &&
-      t - this.lastMouse >= MOUSE_IDLE_REST_SECONDS && t - this.lastKey >= DESK_ACTIVITY_SECONDS;
+      t - this.lastMouse >= MOUSE_IDLE_REST_SECONDS && t - this.lastKey >= MOUSE_IDLE_REST_SECONDS;
     this.hachiwareIdleRest = clamp(
       this.hachiwareIdleRest + (idleRestNow ? dt : -dt) / .9, 0, 1);
     const hachiwareSeated = hachiware
-      ? this.stepHachiwareAtDesk(dt, canUseHachiwareDesk, hachiwareUsingMouse, this.hachiwareIdleRest)
+      ? this.stepHachiwareAtDesk(dt, canUseHachiwareDesk, hachiwareUsingMouse, hachiwareDeskRest, this.hachiwareIdleRest)
       : 0;
     const hachiwareDeskReach = smoothstep(.27, .90, hachiwareSeated);
     if (hachiware) {
@@ -3085,7 +3089,7 @@ export class KuroCatEngine3D {
     const idleSec = t - this.lastInput;
     // Falling asleep while parked at the desk keeps Hachiware seated: it
     // dozes off in place and only stands after waking away from the desk.
-    const deskEngaged = Boolean(hachiware) && (hachiwareUsingMouse || this.hachiwareIdleRest > .5);
+    const deskEngaged = Boolean(hachiware) && (hachiwareDeskRest || this.hachiwareIdleRest > .5);
     if (!this.asleep && !takingPhoto && !this.privacyMode && !this.petting && idleSec > sleepAfterSec) {
       this.asleep = true;
       if (deskEngaged) this.hachiwareDeskSleep = true;

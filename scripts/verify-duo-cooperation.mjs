@@ -753,7 +753,7 @@ try {
       const typingContact = seatContact().clone();
       const typingSupported = carton.root.visible && seatSupports(typingContact);
       sendNative('kuro-input', { kind: 'keyUp', vk: typingKey });
-      advance(1.9);
+      advance(g.mouseRestSeconds + .6);
       const orientation = g.desk.getOrientation();
       const compactWidth = g.desk.getBoardWidth();
       g.desk.setComicKeyboard(false);
@@ -1139,12 +1139,39 @@ try {
       [g.paws.L, g.paws.R].some((paw) => paw.keyId === 'j' && paw.pos.distanceTo(g.desk.keyTopWorld('j')) < .04);
     release(0x4a);
     advance(1.85);
+    const restsAfterKey = g.hachiware.palette.uSeated.value > .95;
+    advance(g.mouseRestSeconds + .5 - 1.85);
     const stands = Math.abs(g.catRoot.position.z - g.homePos.z) < .03 && g.hachiware.palette.uSeated.value < .02;
-    return { restsWhileMousing, typesWhileMousing, resumesCheekSupport, usesKey, stands };
+    return { restsWhileMousing, typesWhileMousing, resumesCheekSupport, usesKey, restsAfterKey, stands };
   });
   assert.deepEqual(mouseAndKeys, {
-    restsWhileMousing: true, typesWhileMousing: true, resumesCheekSupport: true, usesKey: true, stands: true,
+    restsWhileMousing: true, typesWhileMousing: true, resumesCheekSupport: true, usesKey: true, restsAfterKey: true, stands: true,
   });
+  const keyboardNeverStand = await page.evaluate(() => {
+    updateTestSettings({ mouseRestSeconds: -1 });
+    g.lastMouse = -100;
+    g.lastKey = -100;
+    for (let i = 0; i < 8; i++) {
+      press(0x41);
+      release(0x41);
+      advance(.04);
+    }
+    const angry = g.isCross;
+    advance(6);
+    const seatedAfterAnger = g.hachiware.palette.uSeated.value > .95 && Math.abs(g.catRoot.position.y - g.homePos.y) > .5;
+    advance(16);
+    const chinRestAfterIdle = g.hachiwareIdleRest > .9 && g.hachiware.palette.uSeated.value > .95;
+    g.annoy = 0;
+    g.isCross = false;
+    g.lastKey = -100;
+    updateTestSettings({ mouseRestSeconds: 4 });
+    advance(1.2);
+    const standsAfterTimed = Math.abs(g.catRoot.position.y - g.homePos.y) < .02;
+    return { angry, seatedAfterAnger, chinRestAfterIdle, standsAfterTimed };
+  });
+  assert.deepEqual(keyboardNeverStand, {
+    angry: true, seatedAfterAnger: true, chinRestAfterIdle: true, standsAfterTimed: true,
+  }, JSON.stringify(keyboardNeverStand));
   await page.evaluate(() => {
     updateTestSettings({ tailKeyMode: 'custom', tailKeyIds: ['enter'] });
     press(0x41);
