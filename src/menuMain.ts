@@ -9,6 +9,7 @@ import { toggleFeatherWand } from './wandMenu';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import { bindFacingAngleSlider } from './facingAngleSlider';
 import { bindMouseRestSlider } from './mouseRestSlider';
+import { bindHachiwareFocusTongueSlider } from './hachiwareFocus';
 import { bindScreenshotMenu } from './screenshotMenu';
 
 interface AppSettings {
@@ -36,6 +37,7 @@ interface AppSettings {
   collarColor?: CollarColorId;
   headPatSwatChance?: number;
   mouseRestSeconds?: number;
+  hachiwareFocusTongueChance?: number;
   headphoneMode?: 'auto' | 'on' | 'off';
   hideKeyboard?: boolean;
   hideHachiwareDeskProps?: boolean;
@@ -121,6 +123,9 @@ const syncFacingAngleSlider = bindFacingAngleSlider(
 );
 const syncMouseRestSlider = bindMouseRestSlider(
   (seconds) => { void applySettingsPatch({ mouseRestSeconds: seconds }); },
+);
+const syncHachiwareFocusTongueSlider = bindHachiwareFocusTongueSlider(
+  (chance) => { void applySettingsPatch({ hachiwareFocusTongueChance: chance }); },
 );
 const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanElement;
 const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
@@ -280,6 +285,7 @@ function syncUI(): void {
   swatRow?.classList.toggle('hidden', !supportsHeadPatSwat(settings.catBreed) || renderMode === '2d');
 
   syncMouseRestSlider(settings.mouseRestSeconds);
+  syncHachiwareFocusTongueSlider(settings.hachiwareFocusTongueChance);
 
   const headphoneMode =
     settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'

@@ -140,6 +140,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
       uniform vec3 uFace;
       uniform int uExpression;
       uniform float uSeated;
+      uniform bool uShowFocusTongue;
       varying vec3 vRest;
       varying float vAlong;
 
@@ -251,6 +252,7 @@ export class HachiwareModel3D {
     uFace: { value: new THREE.Vector3(1, 0, 0) },
     uExpression: { value: HACHIWARE_EXPRESSIONS.neutral as number },
     uSeated: { value: 0 },
+    uShowFocusTongue: { value: false },
   };
 
   constructor(skin: CatSkinConfig) {
@@ -345,9 +347,11 @@ export class HachiwareModel3D {
     this.head.rotation.set(rotation.pitch, rotation.yaw, rotation.roll, 'YXZ');
   }
 
-  poseFace(expression: HachiwareExpression, open: number, gazeX: number, gazeY: number, cross: number, earState: number): void {
+  poseFace(expression: HachiwareExpression, open: number, gazeX: number, gazeY: number, cross: number,
+    earState: number, showFocusTongue = false): void {
     this.palette.uExpression.value = HACHIWARE_EXPRESSIONS[expression];
     this.palette.uFace.value.set(expression === 'privacy' ? 0 : open, gazeX, gazeY);
+    this.palette.uShowFocusTongue.value = expression === 'focused' && showFocusTongue;
     for (const [index, ear] of this.ears.entries()) {
       const side = index === 0 ? -1 : 1;
       ear.rotation.z = side * (earState * .22 - cross * .26);

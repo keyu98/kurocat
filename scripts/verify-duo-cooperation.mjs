@@ -37,6 +37,7 @@ try {
       soundEnabled: false, renderMode: '3d', keyboardLayout: '65', keyboardOrientation: 'viewer', tailKeyIds: [],
       facingAngle: Number(sessionStorage.getItem('testFacingAngle') ?? 0),
       hideHachiwareDeskProps: sessionStorage.getItem('testHideHachiwareDeskProps') === 'true',
+      hachiwareFocusTongueChance: Number(sessionStorage.getItem('testFocusTongueChance') ?? .2),
     };
     window.sendNative = (event, payload) => {
       for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ payload });
@@ -162,6 +163,7 @@ try {
         if (cmd === 'update_settings') {
           sessionStorage.setItem('testHideHachiwareDeskProps', String(Boolean(args.patch.hideHachiwareDeskProps)));
           sessionStorage.setItem('testFacingAngle', String(args.patch.facingAngle));
+          sessionStorage.setItem('testFocusTongueChance', String(args.patch.hachiwareFocusTongueChance));
           updateTestSettings(args.patch);
           return settings;
         }
@@ -1108,6 +1110,54 @@ try {
   assert.deepEqual(mouseAndKeys, {
     restsWhileMousing: true, typesWhileMousing: true, resumesCheekSupport: true, usesKey: true, stands: true,
   });
+  const focusTongue = await page.evaluate(() => {
+    const showsTongue = () => g.hachiware.palette.uShowFocusTongue.value;
+    const random = Math.random;
+    try {
+      updateTestSettings({ hachiwareFocusTongueChance: .2 });
+      Math.random = () => .1;
+      press(0x46);
+      advance(.35);
+      const typing = hachiwareFace() === 'focused' && showsTongue();
+      release(0x46);
+      Math.random = () => .9;
+      sendNative('kuro-input', { kind: 'mouseMove', nx: g.lastMouseNX < .5 ? .6 : .4, ny: .5 });
+      advance(.35);
+      const continuesOnMouse = hachiwareFace() === 'focused' && showsTongue();
+      advance(g.mouseRestSeconds);
+      const stopsAtIdle = !showsTongue();
+      sendNative('kuro-input', { kind: 'mouseMove', nx: .5, ny: .5 });
+      advance(.35);
+      const nextFocusCanMiss = hachiwareFace() === 'focused' && !showsTongue();
+      Math.random = () => .1;
+      advance(.35);
+      const missedFocusStaysMissed = !showsTongue();
+      updateTestSettings({ hachiwareFocusTongueChance: 1 });
+      advance(.1);
+      return { typing, continuesOnMouse, stopsAtIdle, nextFocusCanMiss, missedFocusStaysMissed,
+        always: hachiwareFace() === 'focused' && showsTongue() };
+    } finally {
+      Math.random = random;
+    }
+  });
+  assert.deepEqual(focusTongue, { typing: true, continuesOnMouse: true, stopsAtIdle: true,
+    nextFocusCanMiss: true, missedFocusStaysMissed: true, always: true });
+  if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-focus-tongue.png'), omitBackground: true });
+  assert.deepEqual(await page.evaluate(() => {
+    sendNative('kuro-privacy', true);
+    advance(.15);
+    const privacy = hachiwareFace() === 'privacy' && !g.hachiware.palette.uShowFocusTongue.value;
+    sendNative('kuro-privacy', false);
+    updateTestSettings({ hachiwareFocusTongueChance: 0 });
+    advance(.45);
+    press(0x46);
+    advance(.35);
+    const disabled = hachiwareFace() === 'focused' && !g.hachiware.palette.uShowFocusTongue.value;
+    release(0x46);
+    advance(1.8);
+    updateTestSettings({ hachiwareFocusTongueChance: .2 });
+    return { privacy, disabled };
+  }), { privacy: true, disabled: true });
   await page.evaluate(() => {
     updateTestSettings({ tailKeyMode: 'custom', tailKeyIds: ['enter'] });
     press(0x41);
@@ -1283,8 +1333,12 @@ try {
   assert.equal(await page.getByRole('button', { name: '区域截图' }).count(), 0);
   await hidePropsButton.click();
   assert.equal(await hidePropsButton.getAttribute('aria-pressed'), 'true');
+  const focusTongueSlider = page.getByRole('slider', { name: '专注吐舌概率' });
+  assert.equal(await focusTongueSlider.inputValue(), '20');
+  await focusTongueSlider.press('End');
   await page.goto(`http://127.0.0.1:${port}/menu.html?appearance=hachiware`);
   assert.equal(await hidePropsButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(await focusTongueSlider.inputValue(), '100');
   await hidePropsButton.click();
   const shortcutButton = page.getByRole('button', { name: /更改截图快捷键/ });
   const shortcutHint = page.locator('#screenshot-hint');
@@ -1615,12 +1669,14 @@ try {
     KuroCatEngine3D.prototype.resize = function () { window.obsEngine = this; resize.call(this); };
     try { window.dispatchEvent(new Event('resize')); }
     finally { KuroCatEngine3D.prototype.resize = resize; }
+    emitObs('state', { settings: { hachiwareFocusTongueChance: 1 } });
     emitObs('input', { kind: 'keyDown', vk: 0x47, repeat: false });
   });
   await page.waitForFunction(() => obsEngine.hachiware.root.visible && obsEngine.hachiware.tail.mesh.visible &&
     obsEngine.hachiware.palette.uSeated.value > .86 && obsEngine.hachiware.feet.every((foot) => foot.visible) &&
     obsEngine.hachiwareCarton.root.visible &&
     obsEngine.hachiware.palette.uExpression.value === obsExpressions.focused &&
+    obsEngine.hachiware.palette.uShowFocusTongue.value &&
     [obsEngine.paws.L, obsEngine.paws.R].some((paw) => paw.keyId === 'g' && paw.down &&
       paw.pos.distanceTo(obsEngine.desk.keyTopWorld('g')) < .04));
   assert.equal(await page.evaluate(() => obsEngine.desk.comicKeyboard && !obsEngine.collarGroup.visible), true);
@@ -1628,6 +1684,7 @@ try {
   await page.evaluate(() => emitObs('privacy', true));
   await page.waitForFunction(() => obsEngine.privacyClose > .96 && obsEngine.hachiware.palette.uFace.value.x === 0 &&
     obsEngine.hachiware.palette.uExpression.value === obsExpressions.privacy &&
+    !obsEngine.hachiware.palette.uShowFocusTongue.value &&
     obsEngine.hachiware.palette.uSeated.value === 0 && !obsEngine.hachiwareCarton.root.visible &&
     !obsEngine.desk.getKeyById('g').down && obsEngine.popups.length === 0);
   assert.deepEqual(errors, []);

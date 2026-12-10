@@ -85,6 +85,21 @@ export const hachiwareFaceShader = `
       mouthInk = max(omega(closedMouth, 0.046, 0.037),
         line(closedMouth, vec2(-0.006, 0.027), vec2(0.0, -0.013), 0.012));
       mouthInk = max(mouthInk, oval(closedMouth + vec2(0.0, 0.080), vec2(0.014, 0.010)));
+      if (uShowFocusTongue) {
+        const float lipWidth = 0.048;
+        const float lipDepth = 0.046;
+        vec2 raisedLip = lip - vec2(0.0, 0.011);
+        // The tongue starts behind both curves of the closed mouth.
+        float lipX = (mirrored.x - lipWidth) / (lipWidth - 0.002);
+        float belowLip = fill(raisedLip.y + lipDepth * sqrt(max(0.0, 1.0 - lipX * lipX)));
+        vec2 tongue = lip + vec2(0.0, 0.031);
+        float tongueOutline = oval(tongue, vec2(0.045, 0.054)) * belowLip;
+        float lipInk = omega(raisedLip, lipWidth, lipDepth);
+        float centerStroke = line(lip, vec2(-0.001, 0.040), vec2(0.002, -0.044), 0.008);
+        float topInk = max(lipInk, centerStroke);
+        mouthInk = max(tongueOutline, topInk);
+        mouthPink = oval(tongue - vec2(0.0, 0.005), vec2(0.033, 0.046)) * belowLip * (1.0 - topInk);
+      }
     }
 
     vec2 pupil = eyeSize * vec2(1.0, max(0.18, uFace.x));

@@ -1,6 +1,7 @@
 import './style.css';
 import { normalizeSwatChance } from './headPatSwat';
 import { bindMouseRestSlider } from './mouseRestSlider';
+import { bindHachiwareFocusTongueSlider } from './hachiwareFocus';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -53,6 +54,7 @@ interface AppSettings {
   collarColor?: CollarColorId;
   headPatSwatChance?: number;
   mouseRestSeconds?: number;
+  hachiwareFocusTongueChance?: number;
   headphoneMode?: HeadphoneMode;
   hideKeyboard?: boolean;
   hideHachiwareDeskProps?: boolean;
@@ -281,6 +283,9 @@ const syncFacingAngleSlider = bindFacingAngleSlider(
 const syncMouseRestSlider = bindMouseRestSlider(
   (seconds) => { void applySettingsPatch({ mouseRestSeconds: seconds }); },
 );
+const syncHachiwareFocusTongueSlider = bindHachiwareFocusTongueSlider(
+  (chance) => { void applySettingsPatch({ hachiwareFocusTongueChance: chance }); },
+);
 const updateToastEl = document.getElementById('update-toast') as HTMLDivElement;
 const updateToastTextEl = document.getElementById('update-toast-text') as HTMLSpanElement;
 const btnToastInstallEl = document.getElementById('btn-toast-install') as HTMLButtonElement;
@@ -348,6 +353,7 @@ function syncEngine3DState(): void {
 
   engine3d.setHeadPatSwatChance(settings.headPatSwatChance);
   engine3d.setMouseRestSeconds(settings.mouseRestSeconds);
+  engine3d.setHachiwareFocusTongueChance(settings.hachiwareFocusTongueChance);
   engine3d.setFacingAngle(settings.facingAngle);
   engine3d.showKeyBubbles = settings.showKeyBubbles;
   engine3d.setKeyboardHidden(activeCat?.id === HACHIWARE.id && Boolean(settings.hideKeyboard));
@@ -528,6 +534,7 @@ function syncMenuUI(): void {
   swatRow?.classList.toggle('hidden', !supportsHeadPatSwat(settings.catBreed) || renderMode === '2d');
 
   syncMouseRestSlider(settings.mouseRestSeconds);
+  syncHachiwareFocusTongueSlider(settings.hachiwareFocusTongueChance);
 
   const headphoneMode: HeadphoneMode =
     settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
