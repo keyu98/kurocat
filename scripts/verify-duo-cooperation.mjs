@@ -922,6 +922,22 @@ try {
   await page.mouse.up();
   await page.evaluate(() => finishDrag());
   await page.locator('.pet-dragging').waitFor({ state: 'detached' });
+  const releaseFrames = await page.evaluate(() => {
+    // Step the release frame by frame: the desk-fit projection must ease back
+    // in with the pickup spring instead of snapping the scene size (DEV-182).
+    const scale = [];
+    for (let frame = 0; frame < 90; frame++) {
+      g.update(1 / 60);
+      scale.push(g.camera.projectionMatrix.elements[0]);
+    }
+    let maxStep = 0;
+    for (let i = 1; i < scale.length; i++) {
+      maxStep = Math.max(maxStep, Math.abs(scale[i] - scale[i - 1]) / scale[i - 1]);
+    }
+    return { maxStep, first: scale[0], last: scale[scale.length - 1] };
+  });
+  assert.ok(releaseFrames.maxStep < .055,
+    `Dropping Hachiware back on the desk eases the frame in without a size snap: ${JSON.stringify(releaseFrames)}`);
   await page.evaluate(() => {
     advance(1.7);
   });
