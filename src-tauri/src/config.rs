@@ -116,6 +116,24 @@ pub fn default_head_pat_swat_chance() -> f64 {
     1.0
 }
 
+pub fn default_mouse_rest_seconds() -> f64 {
+    4.0
+}
+
+/// -1 is the "never stand" sentinel: once Hachiware holds the mouse it stays
+/// at the desk; other values clamp to the supported 0.5-30s range.
+pub fn normalize_mouse_rest_seconds(value: f64) -> f64 {
+    if value.is_finite() {
+        if value < 0.0 {
+            -1.0
+        } else {
+            value.clamp(0.5, 30.0)
+        }
+    } else {
+        default_mouse_rest_seconds()
+    }
+}
+
 pub fn default_hide_keyboard() -> bool {
     false
 }
@@ -267,6 +285,8 @@ pub struct AppSettings {
     pub headphone_mode: String,
     #[serde(default = "default_head_pat_swat_chance")]
     pub head_pat_swat_chance: f64,
+    #[serde(default = "default_mouse_rest_seconds")]
+    pub mouse_rest_seconds: f64,
     #[serde(default = "default_hide_keyboard")]
     pub hide_keyboard: bool,
     #[serde(default)]
@@ -319,6 +339,7 @@ impl Default for AppSettings {
             collar_color: default_collar_color(),
             headphone_mode: default_headphone_mode(),
             head_pat_swat_chance: default_head_pat_swat_chance(),
+            mouse_rest_seconds: default_mouse_rest_seconds(),
             hide_keyboard: default_hide_keyboard(),
             hide_hachiware_desk_props: false,
             mirror_pet: false,
@@ -384,6 +405,7 @@ pub fn load_settings() -> AppSettings {
             parsed.collar_color = normalize_collar_color(&parsed.collar_color);
             parsed.headphone_mode = normalize_headphone_mode(&parsed.headphone_mode);
             parsed.head_pat_swat_chance = normalize_head_pat_swat_chance(parsed.head_pat_swat_chance);
+            parsed.mouse_rest_seconds = normalize_mouse_rest_seconds(parsed.mouse_rest_seconds);
             return parsed;
         }
     }
@@ -687,6 +709,24 @@ mod tests {
         assert_eq!(normalize_head_pat_swat_chance(2.0), 1.0);
         assert_eq!(normalize_head_pat_swat_chance(f64::NAN), 1.0);
         assert_eq!(normalize_head_pat_swat_chance(0.3), 0.3);
+    }
+
+    #[test]
+    fn mouse_rest_seconds_defaults_and_normalizes() {
+        let mut legacy = serde_json::to_value(AppSettings::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("mouseRestSeconds");
+        let restored: AppSettings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(restored.mouse_rest_seconds, 4.0);
+        let mut explicit = serde_json::to_value(AppSettings::default()).unwrap();
+        explicit["mouseRestSeconds"] = serde_json::json!(8.0);
+        let preserved: AppSettings = serde_json::from_value(explicit).unwrap();
+        assert_eq!(preserved.mouse_rest_seconds, 8.0);
+        assert_eq!(normalize_mouse_rest_seconds(0.0), 0.5);
+        assert_eq!(normalize_mouse_rest_seconds(60.0), 30.0);
+        assert_eq!(normalize_mouse_rest_seconds(f64::NAN), 4.0);
+        assert_eq!(normalize_mouse_rest_seconds(6.0), 6.0);
+        assert_eq!(normalize_mouse_rest_seconds(-1.0), -1.0);
+        assert_eq!(normalize_mouse_rest_seconds(-8.0), -1.0);
     }
 
     #[test]

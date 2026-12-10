@@ -347,6 +347,12 @@ html.win7-ulw-mode [data-breed="tudou-facai"] {
   justify-content: space-between;
 }
 
+.scale-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .pet-size-and-angle {
   display: grid;
   grid-auto-flow: column;

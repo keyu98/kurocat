@@ -160,6 +160,32 @@
             </button>
           </div>
 
+          <div class="menu-scale-row" id="mouse-rest-row">
+            <div class="scale-header">
+              <label class="menu-scale-label" for="mouse-rest-slider">握鼠标停留时长</label>
+              <div class="scale-header-actions">
+                <button class="scale-value-btn" id="mouse-rest-value" type="button" title="点击复位 4 秒" aria-label="将停留时长复位到 4 秒">4 秒</button>
+                <button class="kb-pill" id="mouse-rest-never" type="button" aria-pressed="false" title="小八一直坐在桌前不站起来；长时间不动鼠标时会挪到键盘中间托腮，再久一点就坐着睡着">永不</button>
+              </div>
+            </div>
+            <div class="scale-slider-wrap">
+              <input
+                type="range"
+                id="mouse-rest-slider"
+                class="scale-slider"
+                min="0.5"
+                max="30"
+                step="0.5"
+                value="4"
+              />
+              <div class="scale-ticks" aria-hidden="true">
+                <span>0.5 秒</span>
+                <span class="scale-tick-mid">4 秒</span>
+                <span>30 秒</span>
+              </div>
+            </div>
+          </div>
+
           <div class="pet-size-and-angle">
             <div class="menu-scale-row">
               <div class="scale-header">

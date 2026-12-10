@@ -1,5 +1,6 @@
 import './style.css';
 import { normalizeSwatChance } from './headPatSwat';
+import { bindMouseRestSlider } from './mouseRestSlider';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -51,6 +52,7 @@ interface AppSettings {
   renderMode?: DesktopRenderMode;
   collarColor?: CollarColorId;
   headPatSwatChance?: number;
+  mouseRestSeconds?: number;
   headphoneMode?: HeadphoneMode;
   hideKeyboard?: boolean;
   hideHachiwareDeskProps?: boolean;
@@ -276,6 +278,9 @@ const syncFacingAngleSlider = bindFacingAngleSlider(
   (angle) => engine3d?.setFacingAngle(angle),
   (angle) => { void applySettingsPatch({ facingAngle: angle }); },
 );
+const syncMouseRestSlider = bindMouseRestSlider(
+  (seconds) => { void applySettingsPatch({ mouseRestSeconds: seconds }); },
+);
 const updateToastEl = document.getElementById('update-toast') as HTMLDivElement;
 const updateToastTextEl = document.getElementById('update-toast-text') as HTMLSpanElement;
 const btnToastInstallEl = document.getElementById('btn-toast-install') as HTMLButtonElement;
@@ -342,6 +347,7 @@ function syncEngine3DState(): void {
   }
 
   engine3d.setHeadPatSwatChance(settings.headPatSwatChance);
+  engine3d.setMouseRestSeconds(settings.mouseRestSeconds);
   engine3d.setFacingAngle(settings.facingAngle);
   engine3d.showKeyBubbles = settings.showKeyBubbles;
   engine3d.setKeyboardHidden(activeCat?.id === HACHIWARE.id && Boolean(settings.hideKeyboard));
@@ -520,6 +526,8 @@ function syncMenuUI(): void {
   });
   const swatRow = document.getElementById('swat-chance-row');
   swatRow?.classList.toggle('hidden', !supportsHeadPatSwat(settings.catBreed) || renderMode === '2d');
+
+  syncMouseRestSlider(settings.mouseRestSeconds);
 
   const headphoneMode: HeadphoneMode =
     settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
