@@ -674,6 +674,10 @@ async function bootstrap(): Promise<void> {
       case 'check-update':
         void triggerManualUpdateCheck();
         break;
+      case 'open-hachiware-release':
+        closeMenu();
+        void invoke('open_hachiware_release_page');
+        break;
       case 'quit':
         void invoke('quit_app');
         break;
