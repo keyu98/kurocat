@@ -1,3 +1,5 @@
+import { hachiwareFocusFaceShader } from './hachiwareFocusFace';
+
 export const HACHIWARE_EXPRESSIONS = {
   neutral: 0,
   smile: 1,
@@ -26,7 +28,10 @@ export const hachiwareFaceShader = `
     return fill(length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - radius);
   }
 
+  ${hachiwareFocusFaceShader}
+
   vec3 paintHachiwareFace(vec3 base, vec2 p, float deskExpression) {
+    if (uFocusTongue != 0) return paintFocusFace(base, p);
     float side = sign(p.x);
     vec2 mirrored = vec2(abs(p.x), p.y);
     vec2 eye = p - vec2(side * 0.276 + uFace.y * 0.020, 1.443 + uFace.z * 0.012);

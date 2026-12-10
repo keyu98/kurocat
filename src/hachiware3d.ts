@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HACHIWARE, type CatSkinConfig } from './catSkins';
 import { HachiwareCamera3D } from './hachiwareCamera3d';
+import { getHachiwareFocusFaceTexture, HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
@@ -140,6 +141,8 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
       uniform vec3 uFace;
       uniform int uExpression;
       uniform float uSeated;
+      uniform int uFocusTongue;
+      uniform sampler2D uFocusFace;
       varying vec3 vRest;
       varying float vAlong;
 
@@ -190,32 +193,34 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             float face = fill(0.19 - vRest.z);
             bool idleSmile = uExpression == ${HACHIWARE_EXPRESSIONS.idleSmile};
             vec2 facePoint = idleSmile ? p + vec2(0.044, p.x * 0.027) : p;
-            float cheekX = idleSmile ? 0.475 : 0.515;
-            float cheekY = idleSmile ? 1.333 : 1.268;
-            vec2 cheek = vec2(facePoint.x - sign(facePoint.x) * cheekX, facePoint.y - cheekY);
-            vec2 blush = vec2(abs(facePoint.x) - cheekX, cheek.y + (idleSmile ? cheek.x * 0.12 : 0.0));
-            vec3 blushColor = idleSmile ? uBlush * vec3(0.94, 0.84, 0.89) : uBlush;
-            float cheekMask = face * step(0.28, abs(facePoint.x));
-            color = mix(color, blushColor, cheekMask * oval(blush, vec2(0.16, idleSmile ? 0.103 : 0.098)));
             float deskExpression = uExpression == ${HACHIWARE_EXPRESSIONS.focused} ? smoothstep(.22, .82, uSeated) : 0.0;
-            // The comic hatch marks stay parallel on both cheeks, so they use
-            // the signed x axis instead of the mirrored one.
-            float marks = 0.0;
-            for (int i = 0; i < 4; ++i) {
-              float index = float(i);
-              float offset = mix((index - 1.5) * .052, (index - 1.0) * .062, deskExpression);
-              float opacity = i == 3 ? 1.0 - deskExpression : 1.0;
-              vec2 q = cheek - vec2(offset, 0.0);
-              if (idleSmile) {
-                q.y += index * 0.012 - 0.016;
-                q.x -= 6.5 * q.y * q.y;
-                float height = 0.041 - index * 0.004;
-                marks = max(marks, line(q, vec2(-0.025, -height), vec2(0.025, height), 0.012));
-              } else {
-                marks = max(marks, opacity * line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
+            if (uFocusTongue == 0) {
+              float cheekX = idleSmile ? 0.475 : 0.515;
+              float cheekY = idleSmile ? 1.333 : 1.268;
+              vec2 cheek = vec2(facePoint.x - sign(facePoint.x) * cheekX, facePoint.y - cheekY);
+              vec2 blush = vec2(abs(facePoint.x) - cheekX, cheek.y + (idleSmile ? cheek.x * 0.12 : 0.0));
+              vec3 blushColor = idleSmile ? uBlush * vec3(0.94, 0.84, 0.89) : uBlush;
+              float cheekMask = face * step(0.28, abs(facePoint.x));
+              color = mix(color, blushColor, cheekMask * oval(blush, vec2(0.16, idleSmile ? 0.103 : 0.098)));
+              // The comic hatch marks stay parallel on both cheeks, so they use
+              // the signed x axis instead of the mirrored one.
+              float marks = 0.0;
+              for (int i = 0; i < 4; ++i) {
+                float index = float(i);
+                float offset = mix((index - 1.5) * .052, (index - 1.0) * .062, deskExpression);
+                float opacity = i == 3 ? 1.0 - deskExpression : 1.0;
+                vec2 q = cheek - vec2(offset, 0.0);
+                if (idleSmile) {
+                  q.y += index * 0.012 - 0.016;
+                  q.x -= 6.5 * q.y * q.y;
+                  float height = 0.041 - index * 0.004;
+                  marks = max(marks, line(q, vec2(-0.025, -height), vec2(0.025, height), 0.012));
+                } else {
+                  marks = max(marks, opacity * line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
+                }
               }
+              color = mix(color, uInk, cheekMask * marks);
             }
-            color = mix(color, uInk, cheekMask * marks);
 
             color = mix(color, paintHachiwareFace(color, facePoint, deskExpression), face);
           #endif
@@ -265,6 +270,8 @@ export class HachiwareModel3D {
     uFace: { value: new THREE.Vector3(1, 0, 0) },
     uExpression: { value: HACHIWARE_EXPRESSIONS.neutral as number },
     uSeated: { value: 0 },
+    uFocusTongue: { value: HACHIWARE_FOCUS_EXPRESSIONS.none as number },
+    uFocusFace: { value: getHachiwareFocusFaceTexture() },
   };
 
   constructor(skin: CatSkinConfig) {
@@ -359,9 +366,11 @@ export class HachiwareModel3D {
     this.head.rotation.set(rotation.pitch, rotation.yaw, rotation.roll, 'YXZ');
   }
 
-  poseFace(expression: HachiwareExpression, open: number, gazeX: number, gazeY: number, cross: number, earState: number): void {
+  poseFace(expression: HachiwareExpression, open: number, gazeX: number, gazeY: number, cross: number,
+    earState: number, focusTongue: HachiwareFocusExpression = HACHIWARE_FOCUS_EXPRESSIONS.none): void {
     this.palette.uExpression.value = HACHIWARE_EXPRESSIONS[expression];
     this.palette.uFace.value.set(expression === 'privacy' ? 0 : open, gazeX, gazeY);
+    this.palette.uFocusTongue.value = expression === 'focused' ? focusTongue : HACHIWARE_FOCUS_EXPRESSIONS.none;
     for (const [index, ear] of this.ears.entries()) {
       const side = index === 0 ? -1 : 1;
       ear.rotation.z = side * (earState * .22 - cross * .26);

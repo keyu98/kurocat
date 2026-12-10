@@ -763,7 +763,8 @@ mod tests {
             "clickThroughLocked": false,
             "showKeyBubbles": true,
             "soundEnabled": true,
-            "autostart": false
+            "autostart": false,
+            "hachiwareFocusTongueChance": 0.2
         }"#;
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
         assert_eq!(parsed.facing_angle, 0.0);
@@ -771,6 +772,8 @@ mod tests {
         assert!(!parsed.hide_hachiware_desk_props);
         assert_eq!(parsed.tail_key_mode, "smart");
         assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
+        let saved = serde_json::to_value(parsed).unwrap();
+        assert!(saved.get("hachiwareFocusTongueChance").is_none());
     }
 
     #[test]

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
 import { HACHIWARE_TAIL, hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
+import { HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_CARTON_HEIGHT, HachiwareCarton3D } from './hachiwareCarton3d';
 import { MAX_PAW_HANDOFF_FRAME_SECONDS, PawHandoff3D } from './pawHandoff3d';
 import { DuoCooperation3D } from './duoCooperation3d';
@@ -54,6 +55,7 @@ const EYE_MAX_RY = 0.160;
 const SOLO_CAT_SCALE = 0.90;
 const HACHIWARE_SEAT_DROP = .59;
 const CURSOR_LOOK_SECONDS = 2.5;
+const HACHIWARE_FOCUS_TONGUE_CHANCE = 0.5;
 const collarRadius = (t: number) => 0.032 * (0.28 + 0.72 * smoothstep(0, 0.22, Math.min(t, 1 - t)));
 
 const SHORTHAIR_TAIL_SLEEP = [
@@ -1072,6 +1074,7 @@ export class KuroCatEngine3D {
   private lastKey = -100;
   private lastMouse = -100;
   private mouseRestSeconds = DEFAULT_MOUSE_REST_SECONDS;
+  private hachiwareFocusTongue: HachiwareFocusExpression | null = null;
   private hachiwareIdleRest = 0;
   private hachiwareDeskSleep = false;
   private lastMouseNX = 0.5;
@@ -2080,6 +2083,7 @@ export class KuroCatEngine3D {
       this.desk.setComicKeyboard(false);
       this.hachiwareCarton?.hide();
       this.sHachiwareSeat.set(0);
+      this.hachiwareFocusTongue = null;
       for (const paw of [this.paws.L, this.paws.R]) {
         paw.keyId = null;
         paw.down = false;
@@ -2138,6 +2142,7 @@ export class KuroCatEngine3D {
       this.sHachiwareSeat.set(0);
       this.hachiwareCarton?.hide();
       this.hachiwareCheekSupport = 0;
+      this.hachiwareFocusTongue = null;
       if (previousSkin?.id === HACHIWARE.id) {
         this.clearHachiwarePaws();
         this.screenshotSelecting = false;
@@ -2908,7 +2913,7 @@ export class KuroCatEngine3D {
       y - HACHIWARE_SEAT_DROP + .015 - HACHIWARE_CARTON_HEIGHT, z - .034);
   }
 
-  private stepHachiwareAtDesk(dt: number, canUseDesk: boolean, useMouse: boolean, deskRest = false, idleRest = 0): number {
+  private stepHachiwareAtDesk(dt: number, canUseDesk: boolean, useMouse: boolean, deskRest = false, idleRest = 0) {
     const sideStep = (keyX: number) => {
       const offset = keyX - this.homePos.x;
       return Math.sign(offset) * clamp((Math.abs(offset) - .32) * .71, 0, .42);
@@ -2952,7 +2957,7 @@ export class KuroCatEngine3D {
     this.catRoot.position.z += this.sHachiwareStepZ.step(z * seated, dt) - .16 * seated - .10 * rock;
     this.catRoot.scale.y *= 1 - .035 * seated;
     this.catRoot.rotateX(.045 * seated - .10 * rock);
-    return seated;
+    return { seated, atKeyboard };
   }
 
   private update(dt: number, handoffDt = dt): void {
@@ -3068,9 +3073,10 @@ export class KuroCatEngine3D {
       t - this.lastMouse >= MOUSE_IDLE_REST_SECONDS && t - this.lastKey >= MOUSE_IDLE_REST_SECONDS;
     this.hachiwareIdleRest = clamp(
       this.hachiwareIdleRest + (idleRestNow ? dt : -dt) / .9, 0, 1);
-    const hachiwareSeated = hachiware
+    const hachiwareDesk = hachiware
       ? this.stepHachiwareAtDesk(dt, canUseHachiwareDesk, hachiwareUsingMouse, hachiwareDeskRest, this.hachiwareIdleRest)
-      : 0;
+      : null;
+    const hachiwareSeated = hachiwareDesk?.seated ?? 0;
     const hachiwareDeskReach = smoothstep(.27, .90, hachiwareSeated);
     if (hachiware) {
       hachiware.setSeatedPose(hachiwareSeated);
@@ -3418,7 +3424,21 @@ export class KuroCatEngine3D {
         : curious > .50 || (this.edgePeek && t - this.edgePeekAt < .72) ? 'surprise'
         : act?.kind === 'idleSmile' ? 'idleSmile'
         : 'neutral';
-      hachiware.poseFace(expression, showOpenEye ? 1 - blinkClose : 0, gazeX, gazeY, cross, earState + .32 * hachiwareTap);
+      const focusedAtDesk = expression === 'focused' && (hachiwareDesk?.atKeyboard || (hachiwareUsingMouse && !idleRestNow));
+      // Roll once per stretch of focus, independent of input rate and frame rate.
+      if (!focusedAtDesk) {
+        this.hachiwareFocusTongue = null;
+      } else if (this.hachiwareFocusTongue === null) {
+        const roll = Math.random();
+        this.hachiwareFocusTongue = HACHIWARE_FOCUS_EXPRESSIONS.none;
+        if (roll < HACHIWARE_FOCUS_TONGUE_CHANCE) {
+          this.hachiwareFocusTongue = roll < HACHIWARE_FOCUS_TONGUE_CHANCE / 2
+            ? HACHIWARE_FOCUS_EXPRESSIONS.tongueOut
+            : HACHIWARE_FOCUS_EXPRESSIONS.lickRight;
+        }
+      }
+      hachiware.poseFace(expression, showOpenEye ? 1 - blinkClose : 0, gazeX, gazeY, cross,
+        earState + .32 * hachiwareTap, this.hachiwareFocusTongue ?? HACHIWARE_FOCUS_EXPRESSIONS.none);
       const shuffle = clamp(Math.hypot(this.sHachiwareStepX.v, this.sHachiwareStepZ.v) * .20, 0, .55);
       hachiware.poseFeet(t * 39, shuffle * (1 - Math.max(pickup.amount, hachiwareSeated)), pickup.relax);
     }
