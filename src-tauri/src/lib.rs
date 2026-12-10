@@ -374,8 +374,6 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
     patch.headphone_mode = config::normalize_headphone_mode(&patch.headphone_mode);
     patch.head_pat_swat_chance = config::normalize_head_pat_swat_chance(patch.head_pat_swat_chance);
     patch.mouse_rest_seconds = config::normalize_mouse_rest_seconds(patch.mouse_rest_seconds);
-    patch.hachiware_focus_tongue_chance =
-        config::normalize_hachiware_focus_tongue_chance(patch.hachiware_focus_tongue_chance);
 
     let (prev_autostart, prev_scale, prev_layout, prev_obs_hide) = {
         let s = state.settings.lock().unwrap();

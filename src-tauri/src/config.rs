@@ -138,18 +138,6 @@ pub fn default_hide_keyboard() -> bool {
     false
 }
 
-fn default_hachiware_focus_tongue_chance() -> f64 {
-    0.2
-}
-
-pub fn normalize_hachiware_focus_tongue_chance(value: f64) -> f64 {
-    if value.is_finite() {
-        value.clamp(0.0, 1.0)
-    } else {
-        default_hachiware_focus_tongue_chance()
-    }
-}
-
 pub fn normalize_head_pat_swat_chance(value: f64) -> f64 {
     if value.is_finite() {
         value.clamp(0.0, 1.0)
@@ -299,8 +287,6 @@ pub struct AppSettings {
     pub head_pat_swat_chance: f64,
     #[serde(default = "default_mouse_rest_seconds")]
     pub mouse_rest_seconds: f64,
-    #[serde(default = "default_hachiware_focus_tongue_chance")]
-    pub hachiware_focus_tongue_chance: f64,
     #[serde(default = "default_hide_keyboard")]
     pub hide_keyboard: bool,
     #[serde(default)]
@@ -354,7 +340,6 @@ impl Default for AppSettings {
             headphone_mode: default_headphone_mode(),
             head_pat_swat_chance: default_head_pat_swat_chance(),
             mouse_rest_seconds: default_mouse_rest_seconds(),
-            hachiware_focus_tongue_chance: default_hachiware_focus_tongue_chance(),
             hide_keyboard: default_hide_keyboard(),
             hide_hachiware_desk_props: false,
             mirror_pet: false,
@@ -421,8 +406,6 @@ pub fn load_settings() -> AppSettings {
             parsed.headphone_mode = normalize_headphone_mode(&parsed.headphone_mode);
             parsed.head_pat_swat_chance = normalize_head_pat_swat_chance(parsed.head_pat_swat_chance);
             parsed.mouse_rest_seconds = normalize_mouse_rest_seconds(parsed.mouse_rest_seconds);
-            parsed.hachiware_focus_tongue_chance =
-                normalize_hachiware_focus_tongue_chance(parsed.hachiware_focus_tongue_chance);
             return parsed;
         }
     }
@@ -747,25 +730,6 @@ mod tests {
     }
 
     #[test]
-    fn hachiware_focus_tongue_chance_defaults_and_normalizes() {
-        let mut legacy = serde_json::to_value(AppSettings::default()).unwrap();
-        legacy
-            .as_object_mut()
-            .unwrap()
-            .remove("hachiwareFocusTongueChance");
-        let restored: AppSettings = serde_json::from_value(legacy).unwrap();
-        assert_eq!(restored.hachiware_focus_tongue_chance, 0.2);
-
-        let mut explicit = serde_json::to_value(restored).unwrap();
-        explicit["hachiwareFocusTongueChance"] = serde_json::json!(0.65);
-        let preserved: AppSettings = serde_json::from_value(explicit).unwrap();
-        assert_eq!(preserved.hachiware_focus_tongue_chance, 0.65);
-        assert_eq!(normalize_hachiware_focus_tongue_chance(-0.1), 0.0);
-        assert_eq!(normalize_hachiware_focus_tongue_chance(1.1), 1.0);
-        assert_eq!(normalize_hachiware_focus_tongue_chance(f64::NAN), 0.2);
-    }
-
-    #[test]
     fn tail_key_mode_normalizes_safely() {
         assert_eq!(normalize_tail_key_mode("smart"), "smart");
         assert_eq!(normalize_tail_key_mode(" CUSTOM "), "custom");
@@ -799,7 +763,8 @@ mod tests {
             "clickThroughLocked": false,
             "showKeyBubbles": true,
             "soundEnabled": true,
-            "autostart": false
+            "autostart": false,
+            "hachiwareFocusTongueChance": 0.2
         }"#;
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
         assert_eq!(parsed.facing_angle, 0.0);
@@ -807,6 +772,8 @@ mod tests {
         assert!(!parsed.hide_hachiware_desk_props);
         assert_eq!(parsed.tail_key_mode, "smart");
         assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
+        let saved = serde_json::to_value(parsed).unwrap();
+        assert!(saved.get("hachiwareFocusTongueChance").is_none());
     }
 
     #[test]

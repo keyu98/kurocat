@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
 import { HACHIWARE_TAIL, hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
-import { DEFAULT_HACHIWARE_FOCUS_TONGUE_CHANCE, normalizeHachiwareFocusTongueChance } from './hachiwareFocus';
 import { HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_CARTON_HEIGHT, HachiwareCarton3D } from './hachiwareCarton3d';
 import { MAX_PAW_HANDOFF_FRAME_SECONDS, PawHandoff3D } from './pawHandoff3d';
@@ -57,6 +56,7 @@ const SOLO_CAT_SCALE = 0.90;
 const HACHIWARE_SEAT_DROP = .59;
 const CURSOR_LOOK_SECONDS = 2.5;
 const DESK_ACTIVITY_SECONDS = 1.35;
+const HACHIWARE_FOCUS_TONGUE_CHANCE = 0.5;
 const collarRadius = (t: number) => 0.032 * (0.28 + 0.72 * smoothstep(0, 0.22, Math.min(t, 1 - t)));
 
 const SHORTHAIR_TAIL_SLEEP = [
@@ -778,13 +778,6 @@ export class KuroCatEngine3D {
     this.mouseRestSeconds = normalizeMouseRestSeconds(seconds);
   }
 
-  public setHachiwareFocusTongueChance(chance: number | undefined): void {
-    const normalized = normalizeHachiwareFocusTongueChance(chance);
-    if (this.hachiwareFocusTongueChance === normalized) return;
-    this.hachiwareFocusTongueChance = normalized;
-    this.hachiwareFocusTongue = null;
-  }
-
   private isCursorOverHead(): boolean {
     this.raycaster.setFromCamera(this.cursorNdc, this.camera);
     const hachiware = this.hachiware?.root.visible ? this.hachiware : null;
@@ -1082,7 +1075,6 @@ export class KuroCatEngine3D {
   private lastKey = -100;
   private lastMouse = -100;
   private mouseRestSeconds = DEFAULT_MOUSE_REST_SECONDS;
-  private hachiwareFocusTongueChance = DEFAULT_HACHIWARE_FOCUS_TONGUE_CHANCE;
   private hachiwareFocusTongue: HachiwareFocusExpression | null = null;
   private hachiwareIdleRest = 0;
   private hachiwareDeskSleep = false;
@@ -3429,10 +3421,10 @@ export class KuroCatEngine3D {
       if (!focusedAtDesk) {
         this.hachiwareFocusTongue = null;
       } else if (this.hachiwareFocusTongue === null) {
-        const chance = this.hachiwareFocusTongueChance;
+        const roll = Math.random();
         this.hachiwareFocusTongue = HACHIWARE_FOCUS_EXPRESSIONS.none;
-        if (chance === 1 || (chance > 0 && Math.random() < chance)) {
-          this.hachiwareFocusTongue = Math.random() < 0.5
+        if (roll < HACHIWARE_FOCUS_TONGUE_CHANCE) {
+          this.hachiwareFocusTongue = roll < HACHIWARE_FOCUS_TONGUE_CHANCE / 2
             ? HACHIWARE_FOCUS_EXPRESSIONS.tongueOut
             : HACHIWARE_FOCUS_EXPRESSIONS.lickRight;
         }

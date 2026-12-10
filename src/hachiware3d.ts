@@ -184,11 +184,6 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             float slope = clamp(roundedTip / 0.48, 0.0, 1.0);
             float fringe = 1.819 - 0.177 * (1.0 - pow(1.0 - slope, 2.4))
               + 0.088 * smoothstep(0.51, 0.80, fringeX);
-            if (uFocusTongue != 0) {
-              // Both reference frames leave a white gap between the brows and fringe.
-              float lift = mix(.075, .135, smoothstep(.04, .32, fringeX));
-              fringe += lift * (1.0 - smoothstep(.49, .82, fringeX));
-            }
             float nape = 1.652 + 0.077 * (1.0 - smoothstep(0.02, 0.49, x))
               + 0.068 * smoothstep(0.41, 0.83, x);
             float band = mix(nape, fringe, front);
