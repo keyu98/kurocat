@@ -111,7 +111,7 @@ interface Fx3D {
 }
 
 interface IdleAct3D {
-  kind: 'tilt' | 'ear' | 'slowBlink' | 'look' | 'tail';
+  kind: 'tilt' | 'ear' | 'slowBlink' | 'look' | 'tail' | 'idleSmile';
   t0: number;
   dur: number;
   side: -1 | 1;
@@ -3150,10 +3150,7 @@ export class KuroCatEngine3D {
     const cross = Math.max(clamp(this.sCross.step(this.isCross ? 1 : 0, dt), 0, 1), swatPose?.anger ?? 0) * (1 - dizzy);
 
     // Calm idle fidgets
-    if (this.idleAct && t > this.idleAct.t0 + this.idleAct.dur) this.idleAct = null;
-    if (
-      !this.idleAct &&
-      t >= this.nextIdleAct &&
+    const canIdleFidget =
       idleSec > 2.6 &&
       !this.asleep &&
       !this.privacyMode &&
@@ -3161,16 +3158,22 @@ export class KuroCatEngine3D {
       !swatPose &&
       dizzy === 0 &&
       !this.isCross &&
-      !curiousNow
-    ) {
+      !curiousNow;
+    const canIdleSmile = hachiware && canIdleFidget && hachiwareSeated < .02 && !hachiwareUsingMouse &&
+      !this.edgePeek && !this.tailPickerActive && !takingPhoto && !this.pickup.moving && pickup.amount < .01 &&
+      this.sleepAmt < .05 && this.privacyClose < .05 && curious < .25 && cross < .1;
+    if (this.idleAct && (t > this.idleAct.t0 + this.idleAct.dur ||
+      (this.idleAct.kind === 'idleSmile' && !canIdleSmile))) this.idleAct = null;
+    if (!this.idleAct && t >= this.nextIdleAct && canIdleFidget) {
       const kinds: IdleAct3D['kind'][] = ['tilt', 'tilt', 'ear', 'slowBlink', 'look', 'tail'];
-      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+      const kind = canIdleSmile && Math.random() < .25 ? 'idleSmile' : kinds[Math.floor(Math.random() * kinds.length)];
       const durMap: Record<IdleAct3D['kind'], number> = {
         tilt: 1.9,
         ear: 0.46,
         slowBlink: 1.45,
         look: 2.1,
         tail: 1.1,
+        idleSmile: 1.35,
       };
       this.idleAct = { kind, t0: t, dur: durMap[kind], side: Math.random() < 0.5 ? -1 : 1 };
       this.nextIdleAct = t + 3.8 + Math.random() * 4.5;
@@ -3413,6 +3416,7 @@ export class KuroCatEngine3D {
         : petActive && this.squintAmt > .34 ? 'smile'
         : hachiwareSeated > .22 ? 'focused'
         : curious > .50 || (this.edgePeek && t - this.edgePeekAt < .72) ? 'surprise'
+        : act?.kind === 'idleSmile' ? 'idleSmile'
         : 'neutral';
       hachiware.poseFace(expression, showOpenEye ? 1 - blinkClose : 0, gazeX, gazeY, cross, earState + .32 * hachiwareTap);
       const shuffle = clamp(Math.hypot(this.sHachiwareStepX.v, this.sHachiwareStepZ.v) * .20, 0, .55);
