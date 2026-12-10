@@ -1038,6 +1038,7 @@ export class KuroCatEngine3D {
   private screenshotLift = 0;
   private nextHachiwarePaw: 'L' | 'R' = 'L';
   private keyboardHidden = false;
+  private hachiwareDeskPropsHidden = false;
   private mirrored = false;
 
   private paws: { L: PawTrack3D; R: PawTrack3D };
@@ -1847,8 +1848,11 @@ export class KuroCatEngine3D {
     const w = Math.max(1, parent ? parent.clientWidth : this.canvas.clientWidth || 640);
     const h = Math.max(1, parent ? parent.clientHeight : this.canvas.clientHeight || 420);
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    const aspect = w / h;
+    if (this.camera.aspect !== aspect) {
+      this.camera.aspect = aspect;
+      this.camera.updateProjectionMatrix();
+    }
     this.lastCamKey = '';
   }
 
@@ -2171,7 +2175,8 @@ export class KuroCatEngine3D {
         this.hachiwareCarton.root.position.set(this.homePos.x - .19,
           this.homePos.y - HACHIWARE_SEAT_DROP + .09 - HACHIWARE_CARTON_HEIGHT,
           this.homePos.z + HACHIWARE_CARTON_SEAT_Z);
-        this.scene.add(this.hachiwareCarton.root);
+        this.hachiwareCarton.props.setHidden(this.hachiwareDeskPropsHidden);
+        this.scene.add(this.hachiwareCarton.root, this.hachiwareCarton.props.root);
       } else this.hachiware.setSkin(skin);
     }
     if (this.hachiware) this.hachiware.root.visible = sculptedHachiware;
@@ -2262,6 +2267,7 @@ export class KuroCatEngine3D {
       this.clearKeyPopups();
     }
     this.desk.rebuildBoard(layout, orient);
+    this.lastCamKey = '';
     this.paws.L.keyId = null;
     this.paws.R.keyId = null;
     this.tailTap.keyId = null;
@@ -2289,6 +2295,13 @@ export class KuroCatEngine3D {
       this.tailTap.keyId = null;
     }
     this.applyKeyboardVisibility();
+  }
+
+  public setHachiwareDeskPropsHidden(hidden: boolean): void {
+    if (hidden === this.hachiwareDeskPropsHidden) return;
+    this.hachiwareDeskPropsHidden = hidden;
+    this.hachiwareCarton?.props.setHidden(hidden);
+    this.wakeRendering();
   }
 
   public setMirrored(mirrored: boolean): void {
@@ -2957,7 +2970,8 @@ export class KuroCatEngine3D {
     const showDesk = this.desk.deskGroup.visible;
     const carryFraming = pickup.amount * (1 - duoAmount);
     const cameraRise = pickup.height * (1 - duoAmount) * 0.72;
-    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}|${duoAmount.toFixed(3)}|${carryFraming.toFixed(3)}|${cameraRise.toFixed(3)}|${showDesk ? 1 : 0}`;
+    const fitHachiwareDesk = Boolean(hachiware) && !this.pickup.moving && pickup.amount < .01 && !this.edgePeek;
+    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}|${duoAmount.toFixed(3)}|${carryFraming.toFixed(3)}|${cameraRise.toFixed(3)}|${showDesk ? 1 : 0}|${fitHachiwareDesk ? 1 : 0}`;
     if (camKey !== this.lastCamKey) {
       this.lastCamKey = camKey;
       const baseDist = is108 ? 9.7 : 8.1;
@@ -2975,6 +2989,11 @@ export class KuroCatEngine3D {
         this.camAnchor.z + Math.cos(az) * Math.cos(el) * dist,
       );
       this.camera.lookAt(this.camAnchor.x, this.camAnchor.y + cameraRise, this.camAnchor.z);
+      this.camera.updateProjectionMatrix();
+      if (fitHachiwareDesk && this.hachiwareCarton) {
+        this.hachiwareCarton.props.frame(this.camera, this.desk.boardGroup, this.camAnchor,
+          is108, this.canvas.clientWidth, this.canvas.clientHeight);
+      }
     }
 
     if (this.pawHandoff) {

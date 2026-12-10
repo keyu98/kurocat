@@ -36,6 +36,7 @@ interface AppSettings {
   headPatSwatChance?: number;
   headphoneMode?: 'auto' | 'on' | 'off';
   hideKeyboard?: boolean;
+  hideHachiwareDeskProps?: boolean;
   mirrorPet?: boolean;
 }
 
@@ -95,6 +96,7 @@ let settings: AppSettings = {
   collarColor: 'none',
   headphoneMode: 'off',
   hideKeyboard: false,
+  hideHachiwareDeskProps: false,
   mirrorPet: false,
 };
 
@@ -285,6 +287,7 @@ function syncUI(): void {
   }
 
   setCheck('chk-hide-keyboard', Boolean(settings.hideKeyboard));
+  setCheck('chk-hide-hachiware-desk-props', Boolean(settings.hideHachiwareDeskProps));
   setCheck('chk-mirror-pet', Boolean(settings.mirrorPet));
   const soundBtnEl = document.getElementById('btn-toggle-sound');
   if (soundBtnEl) {
@@ -293,6 +296,7 @@ function syncUI(): void {
   }
   document.getElementById('hachiware-controls')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
   document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
+  document.getElementById('btn-toggle-hide-hachiware-desk-props')?.setAttribute('aria-pressed', String(Boolean(settings.hideHachiwareDeskProps)));
   document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
 
   const headerEl = document.getElementById('menu-header');
@@ -617,6 +621,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-autostart':
         void applySettingsPatch({ autostart: !settings.autostart });
+        break;
+      case 'toggle-hide-hachiware-desk-props':
+        void applySettingsPatch({ hideHachiwareDeskProps: !settings.hideHachiwareDeskProps });
         break;
       case 'toggle-hide-keyboard':
         void applySettingsPatch({ hideKeyboard: !settings.hideKeyboard });

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HACHIWARE } from './catSkins';
+import { HachiwareDeskProps3D } from './hachiwareDeskProps3d';
 import { approach, makeRoundedSlabGeo, mergeStaticGeometries, mix, smoothstep } from './keyboard3d';
 
 export const HACHIWARE_CARTON_HEIGHT = .28;
@@ -75,6 +76,8 @@ function makeCartonGeometry(): THREE.BufferGeometry {
 
 export class HachiwareCarton3D {
   readonly root = new THREE.Group();
+  // The carton slides with Hachiware, but the props stay planted in the scene.
+  readonly props = new HachiwareDeskProps3D();
   private readonly box = new THREE.Mesh(makeCartonGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true }));
   private readonly glintMaterial = new THREE.MeshBasicMaterial({
     color: '#f4c478', side: THREE.DoubleSide, transparent: true, depthWrite: false,
@@ -91,12 +94,14 @@ export class HachiwareCarton3D {
 
   hide(): void {
     this.unfold = 0;
+    this.props.pose(0);
     this.root.visible = false;
   }
 
   setSeatedPose(seated: number, dt: number, reducedMotion: boolean): void {
     this.unfold = mix(this.unfold, smoothstep(.08, .76, seated), approach(38, dt));
     const unfold = this.unfold;
+    this.props.pose(unfold);
     this.root.visible = unfold > .003;
     if (!this.root.visible) return;
 

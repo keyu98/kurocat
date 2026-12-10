@@ -36,6 +36,7 @@ try {
       scale: 1, clickThroughLocked: false, alwaysOnTop: true, showKeyBubbles: true,
       soundEnabled: false, renderMode: '3d', keyboardLayout: '65', keyboardOrientation: 'viewer', tailKeyIds: [],
       facingAngle: Number(sessionStorage.getItem('testFacingAngle') ?? 0),
+      hideHachiwareDeskProps: sessionStorage.getItem('testHideHachiwareDeskProps') === 'true',
     };
     window.sendNative = (event, payload) => {
       for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ payload });
@@ -159,6 +160,7 @@ try {
           return true;
         }
         if (cmd === 'update_settings') {
+          sessionStorage.setItem('testHideHachiwareDeskProps', String(Boolean(args.patch.hideHachiwareDeskProps)));
           sessionStorage.setItem('testFacingAngle', String(args.patch.facingAngle));
           updateTestSettings(args.patch);
           return settings;
@@ -797,9 +799,9 @@ try {
       const stands = Math.abs(g.catRoot.position.y - g.homePos.y) < .02 &&
         Math.abs(g.catRoot.position.z - g.homePos.z) < .03 &&
         g.hachiware.tail.mesh.visible && g.hachiware.feet.every((foot) => foot.visible && foot.scale.x > .98);
-      return { cartonFolds, cartonHidden: !carton.root.visible, stands };
+      return { cartonFolds, cartonHidden: !carton.root.visible, propsHidden: !carton.props.root.visible, stands };
     });
-    assert.deepEqual(rise, { cartonFolds: true, cartonHidden: true, stands: true });
+    assert.deepEqual(rise, { cartonFolds: true, cartonHidden: true, propsHidden: true, stands: true });
     if (capture && layout === '65') {
       await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-standing.png'), omitBackground: true });
     }
@@ -1049,6 +1051,19 @@ try {
   await canvas.click({ button: 'right' });
   const mirrorButton = page.getByRole('button', { name: '镜像' });
   const hideKeyboardButton = page.getByRole('button', { name: '隐藏键盘' });
+  const hidePropsButton = page.getByRole('button', { name: '隐藏摆设' });
+  assert.equal(await hidePropsButton.getAttribute('aria-pressed'), 'false');
+  await page.evaluate(() => {
+    sendNative('kuro-input', { kind: 'mouseMove', nx: .4, ny: .6 });
+    advance(.45);
+  });
+  assert.ok(await page.evaluate(() => g.hachiwareCarton.props.root.visible));
+  await hidePropsButton.click();
+  assert.equal(await hidePropsButton.getAttribute('aria-pressed'), 'true');
+  assert.ok(await page.evaluate(() => !g.hachiwareCarton.props.root.visible &&
+    g.hachiwareCarton.root.visible && g.desk.deskGroup.visible));
+  await hidePropsButton.click();
+  assert.ok(await page.evaluate(() => g.hachiwareCarton.props.root.visible));
   assert.equal(await mirrorButton.getAttribute('aria-pressed'), 'false');
   const mirrorBounds = await mirrorButton.boundingBox();
   const hideKeyboardBounds = await hideKeyboardButton.boundingBox();
@@ -1080,7 +1095,7 @@ try {
     assert.equal(transform, 'matrix(-1, 0, 0, 1, 0, 0)');
     assert.equal(deskVisible, !hidden);
     assert.equal(key, hidden ? null : 'a');
-    assert.ok(Math.abs(keyboardRight - (420 - originalKeyboard.left)) < 1);
+    assert.ok(Math.abs(keyboardRight - (420 - originalKeyboard.left)) < 1, JSON.stringify({hidden, keyboardRight, originalKeyboard}));
     assert.ok(overHead);
     await page.keyboard.press('Escape');
     await canvas.hover({ position: point });
@@ -1152,6 +1167,11 @@ try {
   await mirrorButton.click();
   assert.equal(await mirrorButton.getAttribute('aria-pressed'), 'false');
   assert.equal(await page.getByRole('button', { name: '区域截图' }).count(), 0);
+  await hidePropsButton.click();
+  assert.equal(await hidePropsButton.getAttribute('aria-pressed'), 'true');
+  await page.goto(`http://127.0.0.1:${port}/menu.html?appearance=hachiware`);
+  assert.equal(await hidePropsButton.getAttribute('aria-pressed'), 'true');
+  await hidePropsButton.click();
   const shortcutButton = page.getByRole('button', { name: /更改截图快捷键/ });
   const shortcutHint = page.locator('#screenshot-hint');
   await shortcutButton.waitFor();

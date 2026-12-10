@@ -270,6 +270,8 @@ pub struct AppSettings {
     #[serde(default = "default_hide_keyboard")]
     pub hide_keyboard: bool,
     #[serde(default)]
+    pub hide_hachiware_desk_props: bool,
+    #[serde(default)]
     pub mirror_pet: bool,
     #[serde(default = "default_screenshot_shortcut")]
     pub(crate) screenshot_shortcut: String,
@@ -318,6 +320,7 @@ impl Default for AppSettings {
             headphone_mode: default_headphone_mode(),
             head_pat_swat_chance: default_head_pat_swat_chance(),
             hide_keyboard: default_hide_keyboard(),
+            hide_hachiware_desk_props: false,
             mirror_pet: false,
             screenshot_shortcut: default_screenshot_shortcut(),
             legacy_duo_cooperation: false,
@@ -725,6 +728,7 @@ mod tests {
         let parsed: AppSettings = serde_json::from_str(legacy).expect("legacy json should parse");
         assert_eq!(parsed.facing_angle, 0.0);
         assert!(!parsed.mirror_pet);
+        assert!(!parsed.hide_hachiware_desk_props);
         assert_eq!(parsed.tail_key_mode, "smart");
         assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
     }
