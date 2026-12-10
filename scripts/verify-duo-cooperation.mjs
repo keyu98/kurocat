@@ -1110,57 +1110,61 @@ try {
   assert.deepEqual(mouseAndKeys, {
     restsWhileMousing: true, typesWhileMousing: true, resumesCheekSupport: true, usesKey: true, stands: true,
   });
-  const focusTongue = await page.evaluate(() => {
-    const showsTongue = () => g.hachiware.palette.uShowFocusTongue.value;
+  const focusTongue = await page.evaluate(async () => {
+    const { HACHIWARE_FOCUS_EXPRESSIONS: { none, tongueOut, lickRight } } = await import('/src/hachiwareFocusFace.ts');
+    const selectedFace = () => g.hachiware.palette.uFocusTongue.value;
+    const hasPinkAt = (x, y) => {
+      const point = g.hachiware.head.localToWorld(g.tmpV1.clone().set(x, y, .66)).project(g.camera);
+      const gl = g.renderer.getContext();
+      const pixels = new Uint8Array(5 * 5 * 4);
+      gl.readPixels(Math.round((point.x + 1) * gl.drawingBufferWidth / 2) - 2,
+        Math.round((point.y + 1) * gl.drawingBufferHeight / 2) - 2, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels.some((r, i) => i % 4 === 0 && pixels[i + 3] > 240 &&
+        r > 213 && r - pixels[i + 1] > 25 && r - pixels[i + 2] > 15);
+    };
     const random = Math.random;
     try {
       updateTestSettings({ hachiwareFocusTongueChance: .2 });
       Math.random = () => .1;
       press(0x46);
       advance(.35);
-      const typing = hachiwareFace() === 'focused' && showsTongue();
+      const typing = hachiwareFace() === 'focused' && selectedFace() === tongueOut;
+      const renderedTongue = hasPinkAt(.01, -.13);
       release(0x46);
       Math.random = () => .9;
       sendNative('kuro-input', { kind: 'mouseMove', nx: g.lastMouseNX < .5 ? .6 : .4, ny: .5 });
       advance(.35);
-      const continuesOnMouse = hachiwareFace() === 'focused' && showsTongue();
+      const continuesOnMouse = hachiwareFace() === 'focused' && selectedFace() === tongueOut;
       advance(g.mouseRestSeconds);
-      const stopsAtIdle = !showsTongue();
+      const stopsAtIdle = selectedFace() === none;
       sendNative('kuro-input', { kind: 'mouseMove', nx: .5, ny: .5 });
       advance(.35);
-      const nextFocusCanMiss = hachiwareFace() === 'focused' && !showsTongue();
+      const nextFocusCanMiss = hachiwareFace() === 'focused' && selectedFace() === none;
       Math.random = () => .1;
       advance(.35);
-      const missedFocusStaysMissed = !showsTongue();
+      const missedFocusStaysMissed = selectedFace() === none;
+      Math.random = () => .9;
       updateTestSettings({ hachiwareFocusTongueChance: 1 });
       advance(.1);
-      // Sample the lower pink part of the tongue in the rendered face.
-      const tongue = g.hachiware.head.localToWorld(g.tmpV1.clone().set(.025, -.157, .66)).project(g.camera);
-      const gl = g.renderer.getContext();
-      const pixels = new Uint8Array(5 * 5 * 4);
-      gl.readPixels(Math.round((tongue.x + 1) * gl.drawingBufferWidth / 2) - 2,
-        Math.round((tongue.y + 1) * gl.drawingBufferHeight / 2) - 2, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-      const renderedTongue = pixels.some((r, i) => i % 4 === 0 && pixels[i + 3] > 240 &&
-        r > 220 && r - pixels[i + 1] > 30 && r - pixels[i + 2] > 20);
-      return { typing, continuesOnMouse, stopsAtIdle, nextFocusCanMiss, missedFocusStaysMissed,
-        always: hachiwareFace() === 'focused' && showsTongue(), renderedTongue };
+      return { typing, continuesOnMouse, stopsAtIdle, nextFocusCanMiss, missedFocusStaysMissed, renderedTongue,
+        licksRight: hachiwareFace() === 'focused' && selectedFace() === lickRight, renderedLick: hasPinkAt(.115, -.03) };
     } finally {
       Math.random = random;
     }
   });
   assert.deepEqual(focusTongue, { typing: true, continuesOnMouse: true, stopsAtIdle: true,
-    nextFocusCanMiss: true, missedFocusStaysMissed: true, always: true, renderedTongue: true });
+    nextFocusCanMiss: true, missedFocusStaysMissed: true, renderedTongue: true, licksRight: true, renderedLick: true });
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-focus-tongue.png'), omitBackground: true });
   assert.deepEqual(await page.evaluate(() => {
     sendNative('kuro-privacy', true);
     advance(.15);
-    const privacy = hachiwareFace() === 'privacy' && !g.hachiware.palette.uShowFocusTongue.value;
+    const privacy = hachiwareFace() === 'privacy' && g.hachiware.palette.uFocusTongue.value === 0;
     sendNative('kuro-privacy', false);
     updateTestSettings({ hachiwareFocusTongueChance: 0 });
     advance(.45);
     press(0x46);
     advance(.35);
-    const disabled = hachiwareFace() === 'focused' && !g.hachiware.palette.uShowFocusTongue.value;
+    const disabled = hachiwareFace() === 'focused' && g.hachiware.palette.uFocusTongue.value === 0;
     release(0x46);
     advance(1.8);
     updateTestSettings({ hachiwareFocusTongueChance: .2 });
@@ -1684,7 +1688,7 @@ try {
     obsEngine.hachiware.palette.uSeated.value > .86 && obsEngine.hachiware.feet.every((foot) => foot.visible) &&
     obsEngine.hachiwareCarton.root.visible &&
     obsEngine.hachiware.palette.uExpression.value === obsExpressions.focused &&
-    obsEngine.hachiware.palette.uShowFocusTongue.value &&
+    obsEngine.hachiware.palette.uFocusTongue.value > 0 &&
     [obsEngine.paws.L, obsEngine.paws.R].some((paw) => paw.keyId === 'g' && paw.down &&
       paw.pos.distanceTo(obsEngine.desk.keyTopWorld('g')) < .04));
   assert.equal(await page.evaluate(() => obsEngine.desk.comicKeyboard && !obsEngine.collarGroup.visible), true);
@@ -1692,7 +1696,7 @@ try {
   await page.evaluate(() => emitObs('privacy', true));
   await page.waitForFunction(() => obsEngine.privacyClose > .96 && obsEngine.hachiware.palette.uFace.value.x === 0 &&
     obsEngine.hachiware.palette.uExpression.value === obsExpressions.privacy &&
-    !obsEngine.hachiware.palette.uShowFocusTongue.value &&
+    obsEngine.hachiware.palette.uFocusTongue.value === 0 &&
     obsEngine.hachiware.palette.uSeated.value === 0 && !obsEngine.hachiwareCarton.root.visible &&
     !obsEngine.desk.getKeyById('g').down && obsEngine.popups.length === 0);
   assert.deepEqual(errors, []);

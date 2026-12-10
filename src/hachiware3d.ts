@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { HACHIWARE, type CatSkinConfig } from './catSkins';
 import { HachiwareCamera3D } from './hachiwareCamera3d';
-import { getHachiwareFocusMouthTexture, HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
+import { getHachiwareFocusFaceTexture, HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
+import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
@@ -140,8 +141,8 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
       uniform vec3 uFace;
       uniform int uExpression;
       uniform float uSeated;
-      uniform bool uShowFocusTongue;
-      uniform sampler2D uFocusMouth;
+      uniform int uFocusTongue;
+      uniform sampler2D uFocusFace;
       varying vec3 vRest;
       varying float vAlong;
 
@@ -183,6 +184,11 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             float slope = clamp(roundedTip / 0.48, 0.0, 1.0);
             float fringe = 1.819 - 0.177 * (1.0 - pow(1.0 - slope, 2.4))
               + 0.088 * smoothstep(0.51, 0.80, fringeX);
+            if (uFocusTongue != 0) {
+              // Both reference frames leave a white gap between the brows and fringe.
+              float lift = mix(.075, .135, smoothstep(.04, .32, fringeX));
+              fringe += lift * (1.0 - smoothstep(.49, .82, fringeX));
+            }
             float nape = 1.652 + 0.077 * (1.0 - smoothstep(0.02, 0.49, x))
               + 0.068 * smoothstep(0.41, 0.83, x);
             float band = mix(nape, fringe, front);
@@ -190,20 +196,22 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             color = mix(color, uInk, fill(abs(p.y - band) - 0.020));
 
             float face = fill(0.19 - vRest.z);
-            vec2 cheek = vec2(x - 0.515, p.y - 1.268);
-            color = mix(color, uBlush, face * oval(cheek, vec2(0.16, 0.098)));
             float deskExpression = uExpression == ${HACHIWARE_EXPRESSIONS.focused} ? smoothstep(.22, .82, uSeated) : 0.0;
-            // The comic hatch marks stay parallel on both cheeks, so they use
-            // the signed x axis instead of the mirrored one.
-            vec2 cheekSigned = vec2(p.x - sign(p.x) * 0.515, cheek.y);
-            float marks = 0.0;
-            for (int i = 0; i < 4; ++i) {
-              float offset = mix((float(i) - 1.5) * .052, (float(i) - 1.0) * .062, deskExpression);
-              float opacity = i == 3 ? 1.0 - deskExpression : 1.0;
-              vec2 q = cheekSigned - vec2(offset, 0.0);
-              marks = max(marks, opacity * line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
+            if (uFocusTongue == 0) {
+              vec2 cheek = vec2(x - 0.515, p.y - 1.268);
+              color = mix(color, uBlush, face * oval(cheek, vec2(0.16, 0.098)));
+              // The comic hatch marks stay parallel on both cheeks, so they use
+              // the signed x axis instead of the mirrored one.
+              vec2 cheekSigned = vec2(p.x - sign(p.x) * 0.515, cheek.y);
+              float marks = 0.0;
+              for (int i = 0; i < 4; ++i) {
+                float offset = mix((float(i) - 1.5) * .052, (float(i) - 1.0) * .062, deskExpression);
+                float opacity = i == 3 ? 1.0 - deskExpression : 1.0;
+                vec2 q = cheekSigned - vec2(offset, 0.0);
+                marks = max(marks, opacity * line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
+              }
+              color = mix(color, uInk, face * marks);
             }
-            color = mix(color, uInk, face * marks);
 
             color = mix(color, paintHachiwareFace(color, p, deskExpression), face);
           #endif
@@ -253,8 +261,8 @@ export class HachiwareModel3D {
     uFace: { value: new THREE.Vector3(1, 0, 0) },
     uExpression: { value: HACHIWARE_EXPRESSIONS.neutral as number },
     uSeated: { value: 0 },
-    uShowFocusTongue: { value: false },
-    uFocusMouth: { value: getHachiwareFocusMouthTexture() },
+    uFocusTongue: { value: HACHIWARE_FOCUS_EXPRESSIONS.none as number },
+    uFocusFace: { value: getHachiwareFocusFaceTexture() },
   };
 
   constructor(skin: CatSkinConfig) {
@@ -350,10 +358,10 @@ export class HachiwareModel3D {
   }
 
   poseFace(expression: HachiwareExpression, open: number, gazeX: number, gazeY: number, cross: number,
-    earState: number, showFocusTongue = false): void {
+    earState: number, focusTongue: HachiwareFocusExpression = HACHIWARE_FOCUS_EXPRESSIONS.none): void {
     this.palette.uExpression.value = HACHIWARE_EXPRESSIONS[expression];
     this.palette.uFace.value.set(expression === 'privacy' ? 0 : open, gazeX, gazeY);
-    this.palette.uShowFocusTongue.value = expression === 'focused' && showFocusTongue;
+    this.palette.uFocusTongue.value = expression === 'focused' ? focusTongue : HACHIWARE_FOCUS_EXPRESSIONS.none;
     for (const [index, ear] of this.ears.entries()) {
       const side = index === 0 ? -1 : 1;
       ear.rotation.z = side * (earState * .22 - cross * .26);

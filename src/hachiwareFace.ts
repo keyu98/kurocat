@@ -1,4 +1,4 @@
-import { CanvasTexture } from 'three';
+import { hachiwareFocusFaceShader } from './hachiwareFocusFace';
 
 export const HACHIWARE_EXPRESSIONS = {
   neutral: 0,
@@ -15,48 +15,6 @@ export type HachiwareExpression = keyof typeof HACHIWARE_EXPRESSIONS;
 
 const expression = HACHIWARE_EXPRESSIONS;
 
-const focusMouthWidth = 64;
-const focusMouthHeight = 56;
-let focusMouthTexture: CanvasTexture | undefined;
-
-export function getHachiwareFocusMouthTexture(): CanvasTexture {
-  if (focusMouthTexture) return focusMouthTexture;
-
-  const canvas = document.createElement('canvas');
-  const resolution = 4;
-  canvas.width = focusMouthWidth * resolution;
-  canvas.height = focusMouthHeight * resolution;
-  const context = canvas.getContext('2d')!;
-  context.scale(resolution, resolution);
-
-  // Trace the mouth on Hachiware at the computer, in pixels of the original panel.
-  // Alpha carries the full silhouette; white marks the area to tint pink.
-  context.fillStyle = '#000';
-  context.fill(new Path2D(`
-    M 53.3 16
-    C 55.4 15.5 55.6 18.5 55 22 C 54.5 26 50.5 29 46.5 31
-    C 47.2 35.5 46.7 40 45.2 43.5 C 43.2 48.8 37.8 51 31 51
-    C 23.1 51.4 17 48.2 14.1 42 C 12 38 12.2 34.6 15.3 28.8
-    C 10.7 27.4 6.5 24.2 6.7 20.7 C 6.5 17.7 7.6 15.5 10 16
-    C 13.9 15.6 13.1 20.7 16.2 22.4 C 19.1 24 23.8 25.2 27.5 22
-    C 29.6 20.2 29.8 16.6 30.8 14.7 C 31.2 13.5 29.1 12.4 29.3 11.1
-    C 29.1 9.6 32.8 8.5 35.8 9.2 C 39.9 9.5 39.2 12.7 37 14.7
-    C 37.9 17.5 35.6 19.6 37.6 22.2 C 40.3 25.9 45.2 26.5 48.4 23
-    C 50.5 20.3 50.3 17.9 53.3 16 Z
-  `));
-  context.fillStyle = '#fff';
-  context.fill(new Path2D(`
-    M 21.6 31.3
-    C 24.4 30.4 25.8 27.8 28.8 28.3 C 30.1 30.7 29.2 34.5 30.6 37
-    C 31.2 38.3 33.6 38.4 34.4 36.9 C 35.5 34.8 35.3 31 36.5 29.9
-    C 38.6 30.3 41.3 31.8 41.5 33.7 C 42.2 38.4 39 43.5 35.7 45
-    C 31.6 46.9 25.2 45.5 22 42.3 C 19.1 39.1 19 34.7 21.6 31.3 Z
-  `));
-
-  focusMouthTexture = new CanvasTexture(canvas);
-  return focusMouthTexture;
-}
-
 // Ink and flat fills in the coat's rest coordinates. The face deforms with the
 // same skin weights as the mesh, including when seen obliquely or at the bezel.
 export const hachiwareFaceShader = `
@@ -69,7 +27,10 @@ export const hachiwareFaceShader = `
     return fill(length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - radius);
   }
 
+  ${hachiwareFocusFaceShader}
+
   vec3 paintHachiwareFace(vec3 base, vec2 p, float deskExpression) {
+    if (uFocusTongue != 0) return paintFocusFace(base, p);
     float side = sign(p.x);
     vec2 mirrored = vec2(abs(p.x), p.y);
     vec2 eye = p - vec2(side * 0.276 + uFace.y * 0.020, 1.443 + uFace.z * 0.012);
@@ -129,15 +90,6 @@ export const hachiwareFaceShader = `
       mouthInk = max(omega(closedMouth, 0.046, 0.037),
         line(closedMouth, vec2(-0.006, 0.027), vec2(0.0, -0.013), 0.012));
       mouthInk = max(mouthInk, oval(closedMouth + vec2(0.0, 0.080), vec2(0.014, 0.010)));
-      if (uShowFocusTongue) {
-        // Align by pupil spacing, allowing for the seated coat's projected scale.
-        vec2 pixelsPerUnit = (111.3 / 0.552) / vec2(1.024, 1.050);
-        vec2 panel = vec2(p.x, 1.427 - p.y) * pixelsPerUnit + vec2(31.8, -24.2);
-        vec2 uv = vec2(panel.x / ${focusMouthWidth.toFixed(1)}, 1.0 - panel.y / ${focusMouthHeight.toFixed(1)});
-        vec4 mouth = texture2D(uFocusMouth, uv);
-        mouthInk = mouth.a;
-        mouthPink = mouth.r;
-      }
     }
 
     vec2 pupil = eyeSize * vec2(1.0, max(0.18, uFace.x));

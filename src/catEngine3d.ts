@@ -3,6 +3,7 @@ import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU, pawHandoffPartner, supportsHea
 import { LonghairModel3D } from './longhair3d';
 import { HACHIWARE_TAIL, hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
 import { DEFAULT_HACHIWARE_FOCUS_TONGUE_CHANCE, normalizeHachiwareFocusTongueChance } from './hachiwareFocus';
+import { HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_CARTON_HEIGHT, HachiwareCarton3D } from './hachiwareCarton3d';
 import { MAX_PAW_HANDOFF_FRAME_SECONDS, PawHandoff3D } from './pawHandoff3d';
 import { DuoCooperation3D } from './duoCooperation3d';
@@ -1082,7 +1083,7 @@ export class KuroCatEngine3D {
   private lastMouse = -100;
   private mouseRestSeconds = DEFAULT_MOUSE_REST_SECONDS;
   private hachiwareFocusTongueChance = DEFAULT_HACHIWARE_FOCUS_TONGUE_CHANCE;
-  private hachiwareFocusTongue: boolean | null = null;
+  private hachiwareFocusTongue: HachiwareFocusExpression | null = null;
   private hachiwareIdleRest = 0;
   private hachiwareDeskSleep = false;
   private lastMouseNX = 0.5;
@@ -3425,14 +3426,19 @@ export class KuroCatEngine3D {
         : 'neutral';
       const focusedAtDesk = expression === 'focused' && (hachiwareDesk?.atKeyboard || (hachiwareUsingMouse && !idleRestNow));
       // Roll once per stretch of focus, independent of input rate and frame rate.
-      if (focusedAtDesk) {
-        const chance = this.hachiwareFocusTongueChance;
-        this.hachiwareFocusTongue ??= chance === 1 || (chance > 0 && Math.random() < chance);
-      } else {
+      if (!focusedAtDesk) {
         this.hachiwareFocusTongue = null;
+      } else if (this.hachiwareFocusTongue === null) {
+        const chance = this.hachiwareFocusTongueChance;
+        this.hachiwareFocusTongue = HACHIWARE_FOCUS_EXPRESSIONS.none;
+        if (chance === 1 || (chance > 0 && Math.random() < chance)) {
+          this.hachiwareFocusTongue = Math.random() < 0.5
+            ? HACHIWARE_FOCUS_EXPRESSIONS.tongueOut
+            : HACHIWARE_FOCUS_EXPRESSIONS.lickRight;
+        }
       }
       hachiware.poseFace(expression, showOpenEye ? 1 - blinkClose : 0, gazeX, gazeY, cross,
-        earState + .32 * hachiwareTap, this.hachiwareFocusTongue === true);
+        earState + .32 * hachiwareTap, this.hachiwareFocusTongue ?? HACHIWARE_FOCUS_EXPRESSIONS.none);
       const shuffle = clamp(Math.hypot(this.sHachiwareStepX.v, this.sHachiwareStepZ.v) * .20, 0, .55);
       hachiware.poseFeet(t * 39, shuffle * (1 - Math.max(pickup.amount, hachiwareSeated)), pickup.relax);
     }
