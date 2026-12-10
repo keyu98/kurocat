@@ -340,8 +340,9 @@ export class HachiwareDeskProps3D {
 
   // Fit the whole desk with a single camera transform. Use the expanded props
   // and fixed swept bounds so typing, left-leaning and folding never move the frame.
+  // `blend` eases the fit in and out (0 = plain projection, 1 = fully fitted).
   frame(camera: THREE.PerspectiveCamera, board: THREE.Group, anchor: THREE.Vector3,
-    carton: THREE.Box3, is108: boolean, width: number, height: number): void {
+    carton: THREE.Box3, is108: boolean, width: number, height: number, blend = 1): void {
     if (width < 2 || height < 2) return;
     const layout = is108 ? '108' : '65';
     this.setup(layout, camera, anchor, carton);
@@ -405,8 +406,8 @@ export class HachiwareDeskProps3D {
     const margin = Math.min(13, Math.min(width, height) * .15);
     const padX = 2 * margin / width;
     const padY = 2 * margin / height;
-    const zoom = Math.min(1, (2 - 2 * padX) / (union.max.x - union.min.x),
-      (2 - 2 * padY) / (union.max.y - union.min.y));
+    const zoom = mix(1, Math.min(1, (2 - 2 * padX) / (union.max.x - union.min.x),
+      (2 - 2 * padY) / (union.max.y - union.min.y)), blend);
     const x = Math.max(-1 + padX - zoom * union.min.x, Math.min(0, 1 - padX - zoom * union.max.x));
     const y = Math.max(-1 + padY - zoom * union.min.y, Math.min(0, 1 - padY - zoom * union.max.y));
     const matrix = camera.projectionMatrix;

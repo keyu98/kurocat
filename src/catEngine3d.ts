@@ -2981,8 +2981,11 @@ export class KuroCatEngine3D {
     const showDesk = this.desk.deskGroup.visible;
     const carryFraming = pickup.amount * (1 - duoAmount);
     const cameraRise = pickup.height * (1 - duoAmount) * 0.72;
-    const fitHachiwareDesk = Boolean(hachiware) && !this.pickup.moving && pickup.amount < .01 && !this.edgePeek;
-    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}|${duoAmount.toFixed(3)}|${carryFraming.toFixed(3)}|${cameraRise.toFixed(3)}|${showDesk ? 1 : 0}|${fitHachiwareDesk ? 1 : 0}`;
+    const fitHachiwareDesk = Boolean(hachiware) && !this.edgePeek;
+    // Ease the desk-fit projection in and out with the pickup spring: a hard
+    // on/off here makes the whole scene snap in size the moment a drag ends.
+    const deskFit = fitHachiwareDesk ? 1 - smoothstep(0, .18, pickup.amount) : 0;
+    const camKey = `${az.toFixed(4)}|${el.toFixed(4)}|${is108 ? 1 : 0}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${staging.toFixed(3)}|${duoAmount.toFixed(3)}|${carryFraming.toFixed(3)}|${cameraRise.toFixed(3)}|${showDesk ? 1 : 0}|${deskFit.toFixed(3)}`;
     if (camKey !== this.lastCamKey) {
       this.lastCamKey = camKey;
       const baseDist = is108 ? 9.7 : 8.1;
@@ -3001,9 +3004,9 @@ export class KuroCatEngine3D {
       );
       this.camera.lookAt(this.camAnchor.x, this.camAnchor.y + cameraRise, this.camAnchor.z);
       this.camera.updateProjectionMatrix();
-      if (fitHachiwareDesk && this.hachiwareCarton) {
+      if (deskFit > 0 && this.hachiwareCarton) {
         this.hachiwareCarton.props.frame(this.camera, this.desk.boardGroup, this.camAnchor,
-          this.hachiwareCarton.seatedBounds, is108, this.canvas.clientWidth, this.canvas.clientHeight);
+          this.hachiwareCarton.seatedBounds, is108, this.canvas.clientWidth, this.canvas.clientHeight, deskFit);
       }
     }
 
