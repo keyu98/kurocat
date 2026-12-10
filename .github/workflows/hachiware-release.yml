@@ -21,7 +21,7 @@ jobs:
             targets: x86_64-pc-windows-msvc
             script: tauri:build:hachiware
             artifact: KuroCatHachiware-Windows-x64
-          - os: macos-15-intel
+          - os: macos-15
             targets: aarch64-apple-darwin,x86_64-apple-darwin
             script: tauri:build:hachiware:macos
             artifact: KuroCatHachiware-macOS-universal
