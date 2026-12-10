@@ -3165,11 +3165,14 @@ export class KuroCatEngine3D {
       dizzy === 0 &&
       !this.isCross &&
       !curiousNow;
-    const canIdleSmile = hachiware && canIdleFidget && hachiwareSeated < .02 && !hachiwareUsingMouse &&
-      !this.edgePeek && !this.tailPickerActive && !takingPhoto && !this.pickup.moving && pickup.amount < .01 &&
-      this.sleepAmt < .05 && this.privacyClose < .05 && curious < .25 && cross < .1;
+    const canHoldIdleSmile = hachiware && !this.asleep && !this.privacyMode &&
+      !petActive && !swatPose && dizzy === 0 && !this.isCross &&
+      !this.edgePeek && !this.tailPickerActive && !takingPhoto && !this.pickup.moving &&
+      pickup.amount < .01 && this.sleepAmt < .45 && this.privacyClose < .45;
+    const canIdleSmile = canHoldIdleSmile && canIdleFidget && hachiwareSeated < .02 && !hachiwareUsingMouse &&
+      curious < .25 && cross < .1;
     if (this.idleAct && (t > this.idleAct.t0 + this.idleAct.dur ||
-      (this.idleAct.kind === 'idleSmile' && !canIdleSmile))) this.idleAct = null;
+      (this.idleAct.kind === 'idleSmile' && !canHoldIdleSmile))) this.idleAct = null;
     if (!this.idleAct && t >= this.nextIdleAct && canIdleFidget) {
       const kinds: IdleAct3D['kind'][] = ['tilt', 'tilt', 'ear', 'slowBlink', 'look', 'tail'];
       const kind = canIdleSmile && Math.random() < .25 ? 'idleSmile' : kinds[Math.floor(Math.random() * kinds.length)];
@@ -3179,7 +3182,7 @@ export class KuroCatEngine3D {
         slowBlink: 1.45,
         look: 2.1,
         tail: 1.1,
-        idleSmile: 1.35,
+        idleSmile: 2.8,
       };
       this.idleAct = { kind, t0: t, dur: durMap[kind], side: Math.random() < 0.5 ? -1 : 1 };
       this.nextIdleAct = t + 3.8 + Math.random() * 4.5;
@@ -3311,6 +3314,13 @@ export class KuroCatEngine3D {
         targetYaw += act.side * 0.22 * actEnv;
         targetGazeX = mix(targetGazeX, act.side * 0.85, actEnv);
       }
+      if (act.kind === 'idleSmile' && (!this.edgePeek || edgeCursor)) {
+        targetYaw = mix(targetYaw, gx * 0.22, 0.75);
+        targetPitch = mix(targetPitch, -0.04 - gy * 0.14, 0.75);
+        targetRoll = mix(targetRoll, gx * 0.06, 0.75);
+        targetGazeX = gx;
+        targetGazeY = gy;
+      }
     }
     if (cross > 0.05 && !swatPose && !keyboardHidden) {
       targetYaw = mix(targetYaw, this.crossHuffDir * 0.20, cross * 0.65);
@@ -3420,9 +3430,9 @@ export class KuroCatEngine3D {
         : dizzy > .25 ? 'tearful'
         : cross > .34 ? 'angry'
         : petActive && this.squintAmt > .34 ? 'smile'
+        : act?.kind === 'idleSmile' ? 'idleSmile'
         : hachiwareSeated > .22 ? 'focused'
         : curious > .50 || (this.edgePeek && t - this.edgePeekAt < .72) ? 'surprise'
-        : act?.kind === 'idleSmile' ? 'idleSmile'
         : 'neutral';
       const focusedAtDesk = expression === 'focused' && (hachiwareDesk?.atKeyboard || (hachiwareUsingMouse && !idleRestNow));
       // Roll once per stretch of focus, independent of input rate and frame rate.

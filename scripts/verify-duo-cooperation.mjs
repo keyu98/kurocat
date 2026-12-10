@@ -688,7 +688,7 @@ try {
     independentCoat: true, integratedEars: true, contactShadow: true,
     wideHead: true, tailTip: true, cheeks: [true, true], flatWhite: true,
   });
-  assert.deepEqual(await page.evaluate(() => {
+  const idleSmileCheck = await page.evaluate(() => {
     const rollIdleFidget = (roll) => {
       g.idleAct = null;
       g.nextIdleAct = g.elapsed;
@@ -706,24 +706,38 @@ try {
     advance(3);
     const missed = rollIdleFidget(.8);
     const smile = rollIdleFidget(.1);
-    advance(.8);
+    advance(1.6);
     const held = hachiwareFace();
+    sendNative('kuro-cursor', { relX: 0.88, relY: 0.28, insideWindow: false, overCat: false });
+    advance(.3);
+    const rightGaze = { face: hachiwareFace(), gazeX: g.hachiware.palette.uFace.value.y, yaw: g.headRot.yaw };
+    sendNative('kuro-cursor', { relX: 0.12, relY: 0.28, insideWindow: false, overCat: false });
+    advance(.3);
+    const leftGaze = { face: hachiwareFace(), gazeX: g.hachiware.palette.uFace.value.y, yaw: g.headRot.yaw };
+    press(0x46);
+    advance(.25);
+    release(0x46);
+    const afterKey = hachiwareFace();
     advance(.6);
     const finished = hachiwareFace();
-    const secondSmile = rollIdleFidget(.1);
-    press(0x46);
-    advance(1 / 60);
-    const interrupted = hachiwareFace();
-    release(0x46);
     sendNative('kuro-input', { kind: 'mouseDown', button: 'left' });
     advance(3);
     const seated = rollIdleFidget(.1);
     sendNative('kuro-input', { kind: 'mouseUp', button: 'left' });
     advance(g.mouseRestSeconds + .6);
-    return { missed, smile, held, finished, secondSmile, interrupted, seated };
-  }), {
-    missed: 'neutral', smile: 'idleSmile', held: 'idleSmile', finished: 'neutral',
-    secondSmile: 'idleSmile', interrupted: 'neutral', seated: 'focused',
+    return {
+      missed, smile, held,
+      rightFace: rightGaze.face,
+      leftFace: leftGaze.face,
+      afterKey, finished, seated,
+      gazeFollowsCursor: rightGaze.gazeX > .25 && leftGaze.gazeX < -.25 &&
+        rightGaze.yaw > .05 && leftGaze.yaw < -.05,
+    };
+  });
+  assert.deepEqual(idleSmileCheck, {
+    missed: 'neutral', smile: 'idleSmile', held: 'idleSmile',
+    rightFace: 'idleSmile', leftFace: 'idleSmile', afterKey: 'idleSmile',
+    finished: 'focused', seated: 'focused', gazeFollowsCursor: true,
   });
   if (process.argv.includes('--capture')) {
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-front.png'), omitBackground: true });
