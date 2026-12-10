@@ -55,7 +55,6 @@ const EYE_MAX_RY = 0.160;
 const SOLO_CAT_SCALE = 0.90;
 const HACHIWARE_SEAT_DROP = .59;
 const CURSOR_LOOK_SECONDS = 2.5;
-const DESK_ACTIVITY_SECONDS = 1.35;
 const HACHIWARE_FOCUS_TONGUE_CHANCE = 0.5;
 const collarRadius = (t: number) => 0.032 * (0.28 + 0.72 * smoothstep(0, 0.22, Math.min(t, 1 - t)));
 
@@ -114,7 +113,7 @@ interface Fx3D {
 }
 
 interface IdleAct3D {
-  kind: 'tilt' | 'ear' | 'slowBlink' | 'look' | 'tail';
+  kind: 'tilt' | 'ear' | 'slowBlink' | 'look' | 'tail' | 'idleSmile';
   t0: number;
   dur: number;
   side: -1 | 1;
@@ -2914,7 +2913,7 @@ export class KuroCatEngine3D {
       y - HACHIWARE_SEAT_DROP + .015 - HACHIWARE_CARTON_HEIGHT, z - .034);
   }
 
-  private stepHachiwareAtDesk(dt: number, canUseDesk: boolean, useMouse: boolean, idleRest: number) {
+  private stepHachiwareAtDesk(dt: number, canUseDesk: boolean, useMouse: boolean, deskRest = false, idleRest = 0) {
     const sideStep = (keyX: number) => {
       const offset = keyX - this.homePos.x;
       return Math.sign(offset) * clamp((Math.abs(offset) - .32) * .71, 0, .42);
@@ -2924,7 +2923,7 @@ export class KuroCatEngine3D {
     const reach = canUseDesk ? 1 - this.hachiwarePawReturn(lead) : 0;
     const assist = canUseDesk ? (1 - this.hachiwarePawReturn(other)) * (reach > 0 ? .45 : 1) : 0;
     const atKeyboard = canUseDesk &&
-      (reach + assist > 0 || this.tailTap.down || this.elapsed - this.lastKey < DESK_ACTIVITY_SECONDS);
+      (reach + assist > 0 || this.tailTap.down || deskRest);
     const seated = clamp(this.sHachiwareSeat.step(
       atKeyboard || useMouse || this.hachiwareDeskSleep ? 1 : 0, dt), 0, 1);
     let x = 0;
@@ -3060,17 +3059,22 @@ export class KuroCatEngine3D {
     const mouseActive = this.isMousing();
     const canUseHachiwareDesk = Boolean(hachiware) && !takingPhoto && !keyboardHidden && !this.privacyMode && !this.edgePeek &&
       !this.tailPickerActive && !this.asleep && !this.pickup.moving && pickup.amount < .01 && !swatPose;
-    const hachiwareUsingMouse = canUseHachiwareDesk && mouseActive &&
+    const lastDeskActivity = Math.max(this.lastKey, this.lastMouse);
+    const hachiwareDeskRest = canUseHachiwareDesk &&
+      (this.leftMouseDown || this.rightMouseDown ||
+        (lastDeskActivity > -50 && (this.mouseRestSeconds === MOUSE_REST_NEVER_SECONDS ||
+          t - lastDeskActivity < this.mouseRestSeconds)));
+    const hachiwareUsingMouse = hachiwareDeskRest &&
       (this.leftMouseDown || this.rightMouseDown || this.lastMouse >= this.lastKey);
-    // With "never stand" enabled, a long mouse idle slides Hachiware to the
-    // keyboard middle for a chin-rest instead of holding the mouse forever.
-    const idleRestNow = hachiwareUsingMouse && this.mouseRestSeconds === MOUSE_REST_NEVER_SECONDS &&
+    // With "never stand" enabled, a long keyboard/mouse idle slides Hachiware to
+    // the keyboard middle for a chin-rest instead of holding the mouse forever.
+    const idleRestNow = hachiwareDeskRest && this.mouseRestSeconds === MOUSE_REST_NEVER_SECONDS &&
       !this.leftMouseDown && !this.rightMouseDown &&
-      t - this.lastMouse >= MOUSE_IDLE_REST_SECONDS && t - this.lastKey >= DESK_ACTIVITY_SECONDS;
+      t - this.lastMouse >= MOUSE_IDLE_REST_SECONDS && t - this.lastKey >= MOUSE_IDLE_REST_SECONDS;
     this.hachiwareIdleRest = clamp(
       this.hachiwareIdleRest + (idleRestNow ? dt : -dt) / .9, 0, 1);
     const hachiwareDesk = hachiware
-      ? this.stepHachiwareAtDesk(dt, canUseHachiwareDesk, hachiwareUsingMouse, this.hachiwareIdleRest)
+      ? this.stepHachiwareAtDesk(dt, canUseHachiwareDesk, hachiwareUsingMouse, hachiwareDeskRest, this.hachiwareIdleRest)
       : null;
     const hachiwareSeated = hachiwareDesk?.seated ?? 0;
     const hachiwareDeskReach = smoothstep(.27, .90, hachiwareSeated);
@@ -3091,7 +3095,7 @@ export class KuroCatEngine3D {
     const idleSec = t - this.lastInput;
     // Falling asleep while parked at the desk keeps Hachiware seated: it
     // dozes off in place and only stands after waking away from the desk.
-    const deskEngaged = Boolean(hachiware) && (hachiwareUsingMouse || this.hachiwareIdleRest > .5);
+    const deskEngaged = Boolean(hachiware) && (hachiwareDeskRest || this.hachiwareIdleRest > .5);
     if (!this.asleep && !takingPhoto && !this.privacyMode && !this.petting && idleSec > sleepAfterSec) {
       this.asleep = true;
       if (deskEngaged) this.hachiwareDeskSleep = true;
@@ -3152,10 +3156,7 @@ export class KuroCatEngine3D {
     const cross = Math.max(clamp(this.sCross.step(this.isCross ? 1 : 0, dt), 0, 1), swatPose?.anger ?? 0) * (1 - dizzy);
 
     // Calm idle fidgets
-    if (this.idleAct && t > this.idleAct.t0 + this.idleAct.dur) this.idleAct = null;
-    if (
-      !this.idleAct &&
-      t >= this.nextIdleAct &&
+    const canIdleFidget =
       idleSec > 2.6 &&
       !this.asleep &&
       !this.privacyMode &&
@@ -3163,16 +3164,22 @@ export class KuroCatEngine3D {
       !swatPose &&
       dizzy === 0 &&
       !this.isCross &&
-      !curiousNow
-    ) {
+      !curiousNow;
+    const canIdleSmile = hachiware && canIdleFidget && hachiwareSeated < .02 && !hachiwareUsingMouse &&
+      !this.edgePeek && !this.tailPickerActive && !takingPhoto && !this.pickup.moving && pickup.amount < .01 &&
+      this.sleepAmt < .05 && this.privacyClose < .05 && curious < .25 && cross < .1;
+    if (this.idleAct && (t > this.idleAct.t0 + this.idleAct.dur ||
+      (this.idleAct.kind === 'idleSmile' && !canIdleSmile))) this.idleAct = null;
+    if (!this.idleAct && t >= this.nextIdleAct && canIdleFidget) {
       const kinds: IdleAct3D['kind'][] = ['tilt', 'tilt', 'ear', 'slowBlink', 'look', 'tail'];
-      const kind = kinds[Math.floor(Math.random() * kinds.length)];
+      const kind = canIdleSmile && Math.random() < .25 ? 'idleSmile' : kinds[Math.floor(Math.random() * kinds.length)];
       const durMap: Record<IdleAct3D['kind'], number> = {
         tilt: 1.9,
         ear: 0.46,
         slowBlink: 1.45,
         look: 2.1,
         tail: 1.1,
+        idleSmile: 1.35,
       };
       this.idleAct = { kind, t0: t, dur: durMap[kind], side: Math.random() < 0.5 ? -1 : 1 };
       this.nextIdleAct = t + 3.8 + Math.random() * 4.5;
@@ -3415,6 +3422,7 @@ export class KuroCatEngine3D {
         : petActive && this.squintAmt > .34 ? 'smile'
         : hachiwareSeated > .22 ? 'focused'
         : curious > .50 || (this.edgePeek && t - this.edgePeekAt < .72) ? 'surprise'
+        : act?.kind === 'idleSmile' ? 'idleSmile'
         : 'neutral';
       const focusedAtDesk = expression === 'focused' && (hachiwareDesk?.atKeyboard || (hachiwareUsingMouse && !idleRestNow));
       // Roll once per stretch of focus, independent of input rate and frame rate.

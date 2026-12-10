@@ -191,24 +191,38 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             color = mix(color, uInk, fill(abs(p.y - band) - 0.020));
 
             float face = fill(0.19 - vRest.z);
+            bool idleSmile = uExpression == ${HACHIWARE_EXPRESSIONS.idleSmile};
+            vec2 facePoint = idleSmile ? p + vec2(0.044, p.x * 0.027) : p;
             float deskExpression = uExpression == ${HACHIWARE_EXPRESSIONS.focused} ? smoothstep(.22, .82, uSeated) : 0.0;
             if (uFocusTongue == 0) {
-              vec2 cheek = vec2(x - 0.515, p.y - 1.268);
-              color = mix(color, uBlush, face * oval(cheek, vec2(0.16, 0.098)));
+              float cheekX = idleSmile ? 0.475 : 0.515;
+              float cheekY = idleSmile ? 1.333 : 1.268;
+              vec2 cheek = vec2(facePoint.x - sign(facePoint.x) * cheekX, facePoint.y - cheekY);
+              vec2 blush = vec2(abs(facePoint.x) - cheekX, cheek.y + (idleSmile ? cheek.x * 0.12 : 0.0));
+              vec3 blushColor = idleSmile ? uBlush * vec3(0.94, 0.84, 0.89) : uBlush;
+              float cheekMask = face * step(0.28, abs(facePoint.x));
+              color = mix(color, blushColor, cheekMask * oval(blush, vec2(0.16, idleSmile ? 0.103 : 0.098)));
               // The comic hatch marks stay parallel on both cheeks, so they use
               // the signed x axis instead of the mirrored one.
-              vec2 cheekSigned = vec2(p.x - sign(p.x) * 0.515, cheek.y);
               float marks = 0.0;
               for (int i = 0; i < 4; ++i) {
-                float offset = mix((float(i) - 1.5) * .052, (float(i) - 1.0) * .062, deskExpression);
+                float index = float(i);
+                float offset = mix((index - 1.5) * .052, (index - 1.0) * .062, deskExpression);
                 float opacity = i == 3 ? 1.0 - deskExpression : 1.0;
-                vec2 q = cheekSigned - vec2(offset, 0.0);
-                marks = max(marks, opacity * line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
+                vec2 q = cheek - vec2(offset, 0.0);
+                if (idleSmile) {
+                  q.y += index * 0.012 - 0.016;
+                  q.x -= 6.5 * q.y * q.y;
+                  float height = 0.041 - index * 0.004;
+                  marks = max(marks, line(q, vec2(-0.025, -height), vec2(0.025, height), 0.012));
+                } else {
+                  marks = max(marks, opacity * line(q, vec2(-0.019, -0.040), vec2(0.019, 0.040), 0.012));
+                }
               }
-              color = mix(color, uInk, face * marks);
+              color = mix(color, uInk, cheekMask * marks);
             }
 
-            color = mix(color, paintHachiwareFace(color, p, deskExpression), face);
+            color = mix(color, paintHachiwareFace(color, facePoint, deskExpression), face);
           #endif
         #endif
         gl_FragColor = vec4(color, 1.0);
