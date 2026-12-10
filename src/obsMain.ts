@@ -26,6 +26,7 @@ interface ObsAppSettings {
   headPatSwatChance?: number;
   headphoneMode?: ObsHeadphoneMode;
   hideKeyboard?: boolean;
+  hideHachiwareDeskProps?: boolean;
 }
 
 type InputEvent =
@@ -141,6 +142,7 @@ function syncObs3D(
     const animateAppearance = active3d && !privacyActive && !overrideBreed;
     engine3d.setHeadPatSwatChance(currentSettings.headPatSwatChance);
     engine3d.setKeyboardHidden(Boolean(currentSettings.hideKeyboard));
+    engine3d.setHachiwareDeskPropsHidden(Boolean(currentSettings.hideHachiwareDeskProps));
     engine3d.showKeyBubbles = showBubbles;
     engine3d.setRenderStyle('3d');
     if (!duoSkins && activeCat) engine3d.setCatSkin(activeCat, animateAppearance);

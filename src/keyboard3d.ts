@@ -407,7 +407,7 @@ function getKeycapAtlas(
   return entry;
 }
 
-function makeSoftShadowTexture(): THREE.CanvasTexture {
+export function makeSoftShadowTexture(): THREE.CanvasTexture {
   const hit = miscTextureCache.get('shadow:desk');
   if (hit) return hit;
   const c = document.createElement('canvas');
