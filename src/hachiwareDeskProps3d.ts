@@ -290,9 +290,9 @@ export class HachiwareDeskProps3D {
     // Give the sampled front envelope spare room for a rapid direction
     // change while the body spring is still following the previous input.
     this.coreLeft.copy(this.unproject(left - 6, B - .7 * W, .43));
-    // The wider fork retains the source proportions. Plant the pale grip
-    // just beside the carton so the lower part can clear its front outline.
-    this.staffBase.copy(this.unproject(E + .06 * W, B, -.68));
+    // The wider fork retains the source proportions. Tuck the pale grip
+    // behind the carton and inward so the desk does not leave a wide gap.
+    this.staffBase.copy(this.unproject(E - .26 * W, B - .02 * W, -.94));
     // Align the prop's profile with the reference image plane. Its depth and
     // camera-normal radius still render normally from an oblique view.
     const z = -this.point.copy(this.staffBase).applyMatrix4(this.front.matrixWorldInverse).z;
