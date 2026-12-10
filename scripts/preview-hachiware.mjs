@@ -130,8 +130,8 @@ try {
             camera.lookAt(0, 1.12, 0);
             engine.renderer.render(engine.scene, camera);
           };
-          window.renderExpression = (expression) => {
-            model.poseFace(expression, 1, 0, 0, expression === 'angry' ? .42 : 0, 0);
+          window.renderExpression = (expression, gazeX = 0, gazeY = 0) => {
+            model.poseFace(expression, 1, gazeX, gazeY, expression === 'angry' ? .42 : 0, 0);
             window.renderStudyAngle(0);
           };
           return Object.keys(HACHIWARE_EXPRESSIONS);
@@ -142,6 +142,10 @@ try {
         for (const face of facePresets) {
           await page.evaluate((id) => window.renderExpression(id), face);
           await page.screenshot({ path: join(outDir, `hachiware-face-${face}.png`), omitBackground: true });
+        }
+        for (const [label, gazeX, gazeY] of [['left', -.9, .25], ['right', .9, -.25]]) {
+          await page.evaluate(([gx, gy]) => window.renderExpression('idleSmile', gx, gy), [gazeX, gazeY]);
+          await page.screenshot({ path: join(outDir, `hachiware-face-idleSmile-${label}.png`), omitBackground: true });
         }
         await page.setViewportSize({ width: 126, height: 132 });
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));

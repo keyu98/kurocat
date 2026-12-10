@@ -29,7 +29,9 @@ export const hachiwareFaceShader = `
   vec3 paintHachiwareFace(vec3 base, vec2 p, float deskExpression) {
     float side = sign(p.x);
     vec2 mirrored = vec2(abs(p.x), p.y);
-    vec2 eye = p - vec2(side * 0.276 + uFace.y * 0.020, 1.443 + uFace.z * 0.012);
+    bool idleSmile = uExpression == ${expression.idleSmile};
+    vec2 gazeOffset = idleSmile ? vec2(uFace.y * 0.040, uFace.z * 0.026) : vec2(uFace.y * 0.020, uFace.z * 0.012);
+    vec2 eye = p - vec2(side * 0.276, 1.443) - gazeOffset;
     vec2 brow = mirrored - vec2(0.228, 1.600);
     vec2 lip = p - vec2(0.0, 1.264);
     vec2 eyeSize = vec2(0.103, 0.094);
@@ -40,7 +42,6 @@ export const hachiwareFaceShader = `
     float tearInk = 0.0;
     float tearWater = 0.0;
 
-    bool idleSmile = uExpression == ${expression.idleSmile};
     if (uExpression == ${expression.neutral} || idleSmile) {
       vec2 bean = mirrored - vec2(0.238 - side * 0.009, idleSmile ? 1.613 : 1.626);
       bean.y += bean.x * 0.19;
