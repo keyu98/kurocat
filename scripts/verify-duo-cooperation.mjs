@@ -1134,14 +1134,22 @@ try {
       const missedFocusStaysMissed = !showsTongue();
       updateTestSettings({ hachiwareFocusTongueChance: 1 });
       advance(.1);
+      // Sample the lower pink part of the tongue in the rendered face.
+      const tongue = g.hachiware.head.localToWorld(g.tmpV1.clone().set(.025, -.157, .66)).project(g.camera);
+      const gl = g.renderer.getContext();
+      const pixels = new Uint8Array(5 * 5 * 4);
+      gl.readPixels(Math.round((tongue.x + 1) * gl.drawingBufferWidth / 2) - 2,
+        Math.round((tongue.y + 1) * gl.drawingBufferHeight / 2) - 2, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const renderedTongue = pixels.some((r, i) => i % 4 === 0 && pixels[i + 3] > 240 &&
+        r > 220 && r - pixels[i + 1] > 30 && r - pixels[i + 2] > 20);
       return { typing, continuesOnMouse, stopsAtIdle, nextFocusCanMiss, missedFocusStaysMissed,
-        always: hachiwareFace() === 'focused' && showsTongue() };
+        always: hachiwareFace() === 'focused' && showsTongue(), renderedTongue };
     } finally {
       Math.random = random;
     }
   });
   assert.deepEqual(focusTongue, { typing: true, continuesOnMouse: true, stopsAtIdle: true,
-    nextFocusCanMiss: true, missedFocusStaysMissed: true, always: true });
+    nextFocusCanMiss: true, missedFocusStaysMissed: true, always: true, renderedTongue: true });
   if (capture) await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-focus-tongue.png'), omitBackground: true });
   assert.deepEqual(await page.evaluate(() => {
     sendNative('kuro-privacy', true);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { HACHIWARE, type CatSkinConfig } from './catSkins';
 import { HachiwareCamera3D } from './hachiwareCamera3d';
-import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
+import { getHachiwareFocusMouthTexture, HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
@@ -141,6 +141,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
       uniform int uExpression;
       uniform float uSeated;
       uniform bool uShowFocusTongue;
+      uniform sampler2D uFocusMouth;
       varying vec3 vRest;
       varying float vAlong;
 
@@ -253,6 +254,7 @@ export class HachiwareModel3D {
     uExpression: { value: HACHIWARE_EXPRESSIONS.neutral as number },
     uSeated: { value: 0 },
     uShowFocusTongue: { value: false },
+    uFocusMouth: { value: getHachiwareFocusMouthTexture() },
   };
 
   constructor(skin: CatSkinConfig) {
