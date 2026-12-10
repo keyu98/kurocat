@@ -19,7 +19,7 @@ import { catAudio } from './audio';
 import { HeadPatSwat, normalizeSwatChance } from './headPatSwat';
 import { ScreenClawScratches3D } from './screenClawScratches3d';
 import { normalizeFacingAngle } from './facingAngle';
-import { DEFAULT_MOUSE_REST_SECONDS, normalizeMouseRestSeconds } from './mouseRest';
+import { DEFAULT_MOUSE_REST_SECONDS, MOUSE_IDLE_REST_SECONDS, MOUSE_REST_NEVER_SECONDS, normalizeMouseRestSeconds } from './mouseRest';
 import type { HeadBounds } from './screenEdgePeek';
 import {
   FurShaderSystem,
@@ -1073,6 +1073,7 @@ export class KuroCatEngine3D {
   private lastKey = -100;
   private lastMouse = -100;
   private mouseRestSeconds = DEFAULT_MOUSE_REST_SECONDS;
+  private hachiwareIdleRest = 0;
   private lastMouseNX = 0.5;
   private lastMouseNY = 0.5;
   private lastCursorRelX = 0.5;
@@ -2749,7 +2750,8 @@ export class KuroCatEngine3D {
     return (
       !this.privacyMode &&
       !this.asleep &&
-      (this.leftMouseDown || this.rightMouseDown || this.elapsed - this.lastMouse < this.mouseRestSeconds)
+      (this.leftMouseDown || this.rightMouseDown ||
+        (this.lastMouse > -50 && (this.mouseRestSeconds === MOUSE_REST_NEVER_SECONDS || this.elapsed - this.lastMouse < this.mouseRestSeconds)))
     );
   }
 
@@ -2906,7 +2908,7 @@ export class KuroCatEngine3D {
       y - HACHIWARE_SEAT_DROP + .015 - HACHIWARE_CARTON_HEIGHT, z - .034);
   }
 
-  private stepHachiwareAtDesk(dt: number, canUseDesk: boolean, useMouse: boolean): number {
+  private stepHachiwareAtDesk(dt: number, canUseDesk: boolean, useMouse: boolean, idleRest = 0): number {
     const sideStep = (keyX: number) => {
       const offset = keyX - this.homePos.x;
       return Math.sign(offset) * clamp((Math.abs(offset) - .32) * .71, 0, .42);
@@ -2935,6 +2937,12 @@ export class KuroCatEngine3D {
       // Keep Hachiware's wide face inside the compact layout at the normal camera distance.
       x = clamp(mouse.x + .48, this.hachiwareMouseSeatOffset(), 0);
       z = clamp(mouse.z - .94, -.11, .14);
+      if (idleRest > 0) {
+        // Bored of the mouse: slide to the keyboard middle and chin-rest there.
+        const space = this.desk.keyTopWorld('space', this.tmpV1);
+        x = mix(x, sideStep(space.x), idleRest);
+        z = mix(z, clamp(space.z - 1.10, 0, .16), idleRest);
+      }
     }
     // Rock back to transfer weight, then lean a little toward the keys.
     const rock = 4 * seated * (1 - seated);
@@ -3044,7 +3052,16 @@ export class KuroCatEngine3D {
       !this.tailPickerActive && !this.asleep && !this.pickup.moving && pickup.amount < .01 && !swatPose;
     const hachiwareUsingMouse = canUseHachiwareDesk && mouseActive &&
       (this.leftMouseDown || this.rightMouseDown || this.lastMouse >= this.lastKey);
-    const hachiwareSeated = hachiware ? this.stepHachiwareAtDesk(dt, canUseHachiwareDesk, hachiwareUsingMouse) : 0;
+    // With "never stand" enabled, a long mouse idle slides Hachiware to the
+    // keyboard middle for a chin-rest instead of holding the mouse forever.
+    const idleRestNow = hachiwareUsingMouse && this.mouseRestSeconds === MOUSE_REST_NEVER_SECONDS &&
+      !this.leftMouseDown && !this.rightMouseDown &&
+      t - this.lastMouse >= MOUSE_IDLE_REST_SECONDS && t - this.lastKey >= DESK_ACTIVITY_SECONDS;
+    this.hachiwareIdleRest = clamp(
+      this.hachiwareIdleRest + (idleRestNow ? dt : -dt) / .9, 0, 1);
+    const hachiwareSeated = hachiware
+      ? this.stepHachiwareAtDesk(dt, canUseHachiwareDesk, hachiwareUsingMouse, this.hachiwareIdleRest)
+      : 0;
     const hachiwareDeskReach = smoothstep(.27, .90, hachiwareSeated);
     if (hachiware) {
       hachiware.setSeatedPose(hachiwareSeated);
@@ -3061,7 +3078,9 @@ export class KuroCatEngine3D {
 
     const sleepAfterSec = this.embedded ? 18 : 28;
     const idleSec = t - this.lastInput;
-    if (!this.asleep && !takingPhoto && !this.privacyMode && !this.petting && idleSec > sleepAfterSec) {
+    // A Hachiware parked at the desk (holding or chin-resting on it) stays awake.
+    const deskEngaged = Boolean(hachiware) && (hachiwareUsingMouse || this.hachiwareIdleRest > .5);
+    if (!this.asleep && !takingPhoto && !this.privacyMode && !this.petting && !deskEngaged && idleSec > sleepAfterSec) {
       this.asleep = true;
       this.isCross = false;
       this.idleAct = null;
@@ -3155,7 +3174,8 @@ export class KuroCatEngine3D {
     // 4) Spine lean, hunch, squash & breathing on continuous one-piece body
     // Gate the desk pose while letting mouse movement continue to wake the cat.
     const mousing = hachiware ? hachiwareUsingMouse : mouseActive;
-    const supportCheek = hachiwareUsingMouse && !petActive &&
+    const idleRest = this.hachiwareIdleRest;
+    const supportCheek = (hachiwareUsingMouse || idleRest > .5) && !petActive &&
       this.hachiwarePawReturn(this.paws.L) === 1 && this.hachiwarePawReturn(this.paws.R) === 1;
     this.hachiwareCheekSupport = mix(this.hachiwareCheekSupport,
       supportCheek ? hachiwareDeskReach : 0, approach(20, dt));
@@ -3284,6 +3304,12 @@ export class KuroCatEngine3D {
       targetGazeY = mix(targetGazeY, -.36, this.screenshotLift);
     }
     targetRoll -= .09 * cheekSupport;
+    if (idleRest > 0) {
+      // Chin sinks onto the supporting paw while bored at the keyboard middle.
+      targetPitch += .14 * idleRest;
+      targetYaw = mix(targetYaw, 0, idleRest);
+      targetGazeY = mix(targetGazeY, -.5, idleRest);
+    }
     const wakeEl = t - this.wakeAt;
     const wakeShake = !keyboardHidden && wakeEl >= 0 && wakeEl < 0.55
       ? Math.sin(wakeEl * 36) * 0.20 * (1 - wakeEl / 0.55) : 0;
@@ -3533,7 +3559,7 @@ export class KuroCatEngine3D {
         paw.last.copy(paw.pos);
         return;
       }
-      const activeForMouse = isLeft && mousing && !swatFreesMousePaw;
+      const activeForMouse = isLeft && mousing && idleRest < .5 && !swatFreesMousePaw;
       const release = hachiware ? this.hachiwarePawReturn(paw) : 1;
       const activeForKey = hachiware ? release < 1
         : Boolean(paw.keyId && (paw.down || t - paw.t0 < 0.52)) && !this.asleep && !this.privacyMode;
@@ -3617,7 +3643,7 @@ export class KuroCatEngine3D {
       this.attachLocal(shoulderLocal, arm.shoulder);
       arm.hand.copy(pawTrack.pos);
 
-      const onMouse = arm.s < 0 && mousing && !swatFreesMousePaw && swatPose?.side !== arm.s;
+      const onMouse = arm.s < 0 && mousing && idleRest < .5 && !swatFreesMousePaw && swatPose?.side !== arm.s;
       const reach = arm.shoulder.distanceTo(arm.hand);
       const lift = mix(0.24, 0.06, clamp((reach - 0.85) / 0.85, 0, 1)) * (1 - tuck * 0.65);
 

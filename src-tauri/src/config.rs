@@ -120,9 +120,15 @@ pub fn default_mouse_rest_seconds() -> f64 {
     4.0
 }
 
+/// -1 is the "never stand" sentinel: once Hachiware holds the mouse it stays
+/// at the desk; other values clamp to the supported 0.5-30s range.
 pub fn normalize_mouse_rest_seconds(value: f64) -> f64 {
     if value.is_finite() {
-        value.clamp(0.5, 30.0)
+        if value < 0.0 {
+            -1.0
+        } else {
+            value.clamp(0.5, 30.0)
+        }
     } else {
         default_mouse_rest_seconds()
     }
@@ -719,6 +725,8 @@ mod tests {
         assert_eq!(normalize_mouse_rest_seconds(60.0), 30.0);
         assert_eq!(normalize_mouse_rest_seconds(f64::NAN), 4.0);
         assert_eq!(normalize_mouse_rest_seconds(6.0), 6.0);
+        assert_eq!(normalize_mouse_rest_seconds(-1.0), -1.0);
+        assert_eq!(normalize_mouse_rest_seconds(-8.0), -1.0);
     }
 
     #[test]

@@ -17,6 +17,8 @@ const {
   DEFAULT_MOUSE_REST_SECONDS,
   MIN_MOUSE_REST_SECONDS,
   MAX_MOUSE_REST_SECONDS,
+  MOUSE_REST_NEVER_SECONDS,
+  MOUSE_IDLE_REST_SECONDS,
   normalizeMouseRestSeconds,
 } = await import(
   `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`
@@ -37,7 +39,14 @@ test("clamps into the supported range", () => {
   assert.equal(MIN_MOUSE_REST_SECONDS, 0.5);
   assert.equal(MAX_MOUSE_REST_SECONDS, 30);
   assert.equal(normalizeMouseRestSeconds(0), MIN_MOUSE_REST_SECONDS);
-  assert.equal(normalizeMouseRestSeconds(-5), MIN_MOUSE_REST_SECONDS);
+  assert.equal(normalizeMouseRestSeconds(-5), MOUSE_REST_NEVER_SECONDS);
   assert.equal(normalizeMouseRestSeconds(120), MAX_MOUSE_REST_SECONDS);
   assert.equal(normalizeMouseRestSeconds(8), 8);
+});
+
+test("the never-stand sentinel is preserved", () => {
+  assert.equal(MOUSE_REST_NEVER_SECONDS, -1);
+  assert.equal(normalizeMouseRestSeconds(-1), MOUSE_REST_NEVER_SECONDS);
+  // The idle chin-rest threshold must stay below the 28s idle-sleep cutoff.
+  assert.ok(MOUSE_IDLE_REST_SECONDS > 0 && MOUSE_IDLE_REST_SECONDS < 28);
 });

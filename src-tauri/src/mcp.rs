@@ -143,7 +143,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "update_settings",
-            "description": "Update KuroCat desktop pet settings live (scale 0.2-1.5, showKeyBubbles, soundEnabled, alwaysOnTop, clickThroughLocked, catBreed, keyboardLayout 65|108, keyboardOrientation cat|viewer, tailKeyMode smart|custom|edge|off, tailKeyIds string[], mouseRestSeconds 0.5-30, autostart).",
+            "description": "Update KuroCat desktop pet settings live (scale 0.2-1.5, showKeyBubbles, soundEnabled, alwaysOnTop, clickThroughLocked, catBreed, keyboardLayout 65|108, keyboardOrientation cat|viewer, tailKeyMode smart|custom|edge|off, tailKeyIds string[], mouseRestSeconds 0.5-30 (-1 = never stand), autostart).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -162,7 +162,7 @@ fn tool_definitions() -> Value {
                     },
                     "showKeyBubbles": { "type": "boolean" },
                     "headPatSwatChance": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chance of a playful paw swat after intentional head strokes (default 1.0; 0 disables it)." },
-                    "mouseRestSeconds": { "type": "number", "minimum": 0.5, "maximum": 30, "description": "Seconds the cat keeps pawing/holding the desk mouse after the real mouse goes idle before returning to standing (default 4.0)." },
+                    "mouseRestSeconds": { "type": "number", "minimum": -1, "maximum": 30, "description": "Seconds the cat keeps pawing/holding the desk mouse after the real mouse goes idle before returning to standing (default 4.0). Use -1 for never: the cat stays seated and chin-rests at the keyboard center after ~20s of mouse idle." },
                     "soundEnabled": { "type": "boolean" },
                     "alwaysOnTop": { "type": "boolean" },
                     "clickThroughLocked": { "type": "boolean" },
