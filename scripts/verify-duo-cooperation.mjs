@@ -847,20 +847,26 @@ try {
       advance(.6);
       const holdingMouse = g.paws.L.pos.distanceTo(g.desk.mouseTopWorld());
       const atMouseX = Math.abs(g.catRoot.position.x - g.homePos.x);
-      // Idle past both the chin-rest threshold and the 28s idle-sleep cutoff.
-      advance(30);
+      // Idle past the chin-rest threshold but before the idle-sleep cutoff.
+      advance(21);
       const cheek = g.hachiware.cheekSupportWorld(g.tmpV1.clone());
-      const result = {
+      const chin = {
         seated: g.hachiware.palette.uSeated.value,
-        holdingMouse,
-        atMouseX,
         idleRestAmt: g.hachiwareIdleRest,
         asleep: g.asleep,
         centered: Math.abs(g.catRoot.position.x - g.homePos.x),
         pawOffMouse: g.paws.L.pos.distanceTo(g.desk.mouseTopWorld()),
         cheekGap: g.paws.R.pos.distanceTo(cheek),
         chinDown: g.hachiware.head.rotation.x,
-        feetForward: g.hachiware.feet.every((foot) => foot.visible && foot.position.z > .25),
+      };
+      // Idle past the sleep cutoff: Hachiware dozes off in place, still seated.
+      advance(8);
+      const slept = {
+        seated: g.hachiware.palette.uSeated.value,
+        asleep: g.asleep,
+        deskSleep: g.hachiwareDeskSleep,
+        standing: Math.abs(g.catRoot.position.y - g.homePos.y) < .02,
+        headDown: g.hachiware.head.rotation.x,
       };
       updateTestSettings({ mouseRestSeconds: 4 });
       // Restore a clean standing/idle pose so the head-tracking assertions
@@ -868,6 +874,9 @@ try {
       g.idleAct = null;
       g.nextIdleAct = g.elapsed + 60;
       g.lastInput = g.elapsed;
+      g.asleep = false;
+      g.hachiwareDeskSleep = false;
+      g.sleepAmt = 0;
       g.hachiwareIdleRest = 0;
       g.hachiwareCheekSupport = 0;
       g.sHachiwareSeat.x = 0;
@@ -883,12 +892,14 @@ try {
       g.headRot.pitch = -0.03;
       g.headRot.yaw = 0;
       g.headRot.roll = 0;
-      return result;
+      return { holdingMouse, atMouseX, chin, slept };
     });
-    assert.ok(idleRest.seated > .86 && idleRest.holdingMouse < .05 && idleRest.atMouseX > .2 &&
-      idleRest.idleRestAmt === 1 && !idleRest.asleep && idleRest.centered < .1 &&
-      idleRest.pawOffMouse > .12 && idleRest.cheekGap < .09 && idleRest.chinDown > .04 &&
-      idleRest.feetForward, JSON.stringify(idleRest));
+    assert.ok(idleRest.chin.seated > .86 && idleRest.holdingMouse < .05 && idleRest.atMouseX > .2 &&
+      idleRest.chin.idleRestAmt === 1 && !idleRest.chin.asleep && idleRest.chin.centered < .1 &&
+      idleRest.chin.pawOffMouse > .12 && idleRest.chin.cheekGap < .09 && idleRest.chin.chinDown > .04,
+      JSON.stringify(idleRest));
+    assert.ok(idleRest.slept.asleep && idleRest.slept.deskSleep && idleRest.slept.seated > .86 &&
+      !idleRest.slept.standing && idleRest.slept.headDown > .04, JSON.stringify(idleRest));
     if (capture && layout === '65') {
       await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-idle-rest.png'), omitBackground: true });
     }

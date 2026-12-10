@@ -1,7 +1,6 @@
 import './style.css';
 import { isCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import { normalizeSwatChance } from './headPatSwat';
-import { normalizeMouseRestSeconds } from './mouseRest';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
@@ -9,6 +8,7 @@ import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DEFAULT_OBS_PORT, HA
 import { toggleFeatherWand } from './wandMenu';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import { bindFacingAngleSlider } from './facingAngleSlider';
+import { bindMouseRestSlider } from './mouseRestSlider';
 import { bindScreenshotMenu } from './screenshotMenu';
 
 interface AppSettings {
@@ -118,6 +118,9 @@ const facingAngleRow = document.getElementById('facing-angle-row');
 const syncFacingAngleSlider = bindFacingAngleSlider(
   (angle) => { void invoke('preview_facing_angle', { angle }); },
   (angle) => { void applySettingsPatch({ facingAngle: angle }); },
+);
+const syncMouseRestSlider = bindMouseRestSlider(
+  (seconds) => { void applySettingsPatch({ mouseRestSeconds: seconds }); },
 );
 const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanElement;
 const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
@@ -276,12 +279,7 @@ function syncUI(): void {
   const swatRow = document.getElementById('swat-chance-row');
   swatRow?.classList.toggle('hidden', !supportsHeadPatSwat(settings.catBreed) || renderMode === '2d');
 
-  const mouseRestSeconds = normalizeMouseRestSeconds(settings.mouseRestSeconds);
-  document.querySelectorAll<HTMLButtonElement>('[data-mouserest]').forEach((btn) => {
-    const active = Number(btn.dataset.mouserest) === mouseRestSeconds;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-pressed', String(active));
-  });
+  syncMouseRestSlider(settings.mouseRestSeconds);
 
   const headphoneMode =
     settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
@@ -549,17 +547,12 @@ async function bootstrap(): Promise<void> {
     }
 
     const target = (e.target as HTMLElement).closest<HTMLElement>(
-      '[data-action], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-swatchance], [data-mouserest], [data-kblayout], [data-kborient], [data-tailmode]',
+      '[data-action], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-swatchance], [data-kblayout], [data-kborient], [data-tailmode]',
     );
     if (!target) return;
 
     if (target.dataset.swatchance !== undefined) {
       void applySettingsPatch({ headPatSwatChance: normalizeSwatChance(Number(target.dataset.swatchance)) });
-      return;
-    }
-
-    if (target.dataset.mouserest !== undefined) {
-      void applySettingsPatch({ mouseRestSeconds: normalizeMouseRestSeconds(Number(target.dataset.mouserest)) });
       return;
     }
 

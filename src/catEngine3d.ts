@@ -1074,6 +1074,7 @@ export class KuroCatEngine3D {
   private lastMouse = -100;
   private mouseRestSeconds = DEFAULT_MOUSE_REST_SECONDS;
   private hachiwareIdleRest = 0;
+  private hachiwareDeskSleep = false;
   private lastMouseNX = 0.5;
   private lastMouseNY = 0.5;
   private lastCursorRelX = 0.5;
@@ -2919,7 +2920,8 @@ export class KuroCatEngine3D {
     const assist = canUseDesk ? (1 - this.hachiwarePawReturn(other)) * (reach > 0 ? .45 : 1) : 0;
     const atKeyboard = canUseDesk &&
       (reach + assist > 0 || this.tailTap.down || this.elapsed - this.lastKey < DESK_ACTIVITY_SECONDS);
-    const seated = clamp(this.sHachiwareSeat.step(atKeyboard || useMouse ? 1 : 0, dt), 0, 1);
+    const seated = clamp(this.sHachiwareSeat.step(
+      atKeyboard || useMouse || this.hachiwareDeskSleep ? 1 : 0, dt), 0, 1);
     let x = 0;
     let z = 0;
     if (lead.keyId && reach > 0) {
@@ -3078,14 +3080,17 @@ export class KuroCatEngine3D {
 
     const sleepAfterSec = this.embedded ? 18 : 28;
     const idleSec = t - this.lastInput;
-    // A Hachiware parked at the desk (holding or chin-resting on it) stays awake.
+    // Falling asleep while parked at the desk keeps Hachiware seated: it
+    // dozes off in place and only stands after waking away from the desk.
     const deskEngaged = Boolean(hachiware) && (hachiwareUsingMouse || this.hachiwareIdleRest > .5);
-    if (!this.asleep && !takingPhoto && !this.privacyMode && !this.petting && !deskEngaged && idleSec > sleepAfterSec) {
+    if (!this.asleep && !takingPhoto && !this.privacyMode && !this.petting && idleSec > sleepAfterSec) {
       this.asleep = true;
+      if (deskEngaged) this.hachiwareDeskSleep = true;
       this.isCross = false;
       this.idleAct = null;
       this.nextZ = t + 0.9;
     }
+    if (!this.asleep) this.hachiwareDeskSleep = false;
     const wantSleep = this.asleep && !this.privacyMode ? 1 : 0;
     this.sleepAmt += (wantSleep - this.sleepAmt) * approach(wantSleep ? 1.5 : 6.5, dt);
     if (this.sleepAmt < 0.002 && !wantSleep) this.sleepAmt = 0;

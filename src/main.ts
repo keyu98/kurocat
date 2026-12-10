@@ -1,6 +1,6 @@
 import './style.css';
 import { normalizeSwatChance } from './headPatSwat';
-import { normalizeMouseRestSeconds } from './mouseRest';
+import { bindMouseRestSlider } from './mouseRestSlider';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -278,6 +278,9 @@ const syncFacingAngleSlider = bindFacingAngleSlider(
   (angle) => engine3d?.setFacingAngle(angle),
   (angle) => { void applySettingsPatch({ facingAngle: angle }); },
 );
+const syncMouseRestSlider = bindMouseRestSlider(
+  (seconds) => { void applySettingsPatch({ mouseRestSeconds: seconds }); },
+);
 const updateToastEl = document.getElementById('update-toast') as HTMLDivElement;
 const updateToastTextEl = document.getElementById('update-toast-text') as HTMLSpanElement;
 const btnToastInstallEl = document.getElementById('btn-toast-install') as HTMLButtonElement;
@@ -524,12 +527,7 @@ function syncMenuUI(): void {
   const swatRow = document.getElementById('swat-chance-row');
   swatRow?.classList.toggle('hidden', !supportsHeadPatSwat(settings.catBreed) || renderMode === '2d');
 
-  const mouseRestSeconds = normalizeMouseRestSeconds(settings.mouseRestSeconds);
-  document.querySelectorAll<HTMLButtonElement>('[data-mouserest]').forEach((btn) => {
-    const active = Number(btn.dataset.mouserest) === mouseRestSeconds;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-pressed', String(active));
-  });
+  syncMouseRestSlider(settings.mouseRestSeconds);
 
   const headphoneMode: HeadphoneMode =
     settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
@@ -1417,17 +1415,12 @@ async function bootstrap(): Promise<void> {
 
   menuEl.addEventListener('click', (e) => {
     const target = (e.target as HTMLElement).closest<HTMLElement>(
-      '[data-action], [data-scale], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-swatchance], [data-mouserest], [data-kblayout], [data-kborient], [data-tailmode]',
+      '[data-action], [data-scale], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-swatchance], [data-kblayout], [data-kborient], [data-tailmode]',
     );
     if (!target) return;
 
     if (target.dataset.swatchance !== undefined) {
       void applySettingsPatch({ headPatSwatChance: normalizeSwatChance(Number(target.dataset.swatchance)) });
-      return;
-    }
-
-    if (target.dataset.mouserest !== undefined) {
-      void applySettingsPatch({ mouseRestSeconds: normalizeMouseRestSeconds(Number(target.dataset.mouserest)) });
       return;
     }
 
