@@ -828,7 +828,7 @@ try {
     }
     const rise = await page.evaluate(() => {
       const carton = g.hachiwareCarton;
-      advance(1.49 - (g.elapsed - g.lastMouse));
+      advance(g.mouseRestSeconds + .14 - (g.elapsed - g.lastMouse));
       const cartonFolds = carton.root.visible && carton.box.scale.y > .05 && carton.box.scale.y < .9;
       advance(.65);
       const stands = Math.abs(g.catRoot.position.y - g.homePos.y) < .02 &&
@@ -923,7 +923,7 @@ try {
   await page.evaluate(() => finishDrag());
   await page.locator('.pet-dragging').waitFor({ state: 'detached' });
   await page.evaluate(() => {
-    advance(1.7);
+    advance(g.mouseRestSeconds + .35);
   });
   const typing = await page.evaluate(() => {
     sendNative('kuro-feather-wand-reference', null);

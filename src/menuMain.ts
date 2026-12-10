@@ -1,6 +1,7 @@
 import './style.css';
 import { isCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import { normalizeSwatChance } from './headPatSwat';
+import { normalizeMouseRestSeconds } from './mouseRest';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
@@ -34,6 +35,7 @@ interface AppSettings {
   renderMode?: '2d' | '3d';
   collarColor?: CollarColorId;
   headPatSwatChance?: number;
+  mouseRestSeconds?: number;
   headphoneMode?: 'auto' | 'on' | 'off';
   hideKeyboard?: boolean;
   hideHachiwareDeskProps?: boolean;
@@ -273,6 +275,13 @@ function syncUI(): void {
   });
   const swatRow = document.getElementById('swat-chance-row');
   swatRow?.classList.toggle('hidden', !supportsHeadPatSwat(settings.catBreed) || renderMode === '2d');
+
+  const mouseRestSeconds = normalizeMouseRestSeconds(settings.mouseRestSeconds);
+  document.querySelectorAll<HTMLButtonElement>('[data-mouserest]').forEach((btn) => {
+    const active = Number(btn.dataset.mouserest) === mouseRestSeconds;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
 
   const headphoneMode =
     settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
@@ -540,12 +549,17 @@ async function bootstrap(): Promise<void> {
     }
 
     const target = (e.target as HTMLElement).closest<HTMLElement>(
-      '[data-action], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-swatchance], [data-kblayout], [data-kborient], [data-tailmode]',
+      '[data-action], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-swatchance], [data-mouserest], [data-kblayout], [data-kborient], [data-tailmode]',
     );
     if (!target) return;
 
     if (target.dataset.swatchance !== undefined) {
       void applySettingsPatch({ headPatSwatChance: normalizeSwatChance(Number(target.dataset.swatchance)) });
+      return;
+    }
+
+    if (target.dataset.mouserest !== undefined) {
+      void applySettingsPatch({ mouseRestSeconds: normalizeMouseRestSeconds(Number(target.dataset.mouserest)) });
       return;
     }
 

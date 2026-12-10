@@ -19,6 +19,7 @@ import { catAudio } from './audio';
 import { HeadPatSwat, normalizeSwatChance } from './headPatSwat';
 import { ScreenClawScratches3D } from './screenClawScratches3d';
 import { normalizeFacingAngle } from './facingAngle';
+import { DEFAULT_MOUSE_REST_SECONDS, normalizeMouseRestSeconds } from './mouseRest';
 import type { HeadBounds } from './screenEdgePeek';
 import {
   FurShaderSystem,
@@ -771,6 +772,10 @@ export class KuroCatEngine3D {
     this.cooperation?.setSwatChance(this.headPatSwat.chance);
   }
 
+  public setMouseRestSeconds(seconds: number | undefined): void {
+    this.mouseRestSeconds = normalizeMouseRestSeconds(seconds);
+  }
+
   private isCursorOverHead(): boolean {
     this.raycaster.setFromCamera(this.cursorNdc, this.camera);
     const hachiware = this.hachiware?.root.visible ? this.hachiware : null;
@@ -1067,6 +1072,7 @@ export class KuroCatEngine3D {
   private lastInput = 0;
   private lastKey = -100;
   private lastMouse = -100;
+  private mouseRestSeconds = DEFAULT_MOUSE_REST_SECONDS;
   private lastMouseNX = 0.5;
   private lastMouseNY = 0.5;
   private lastCursorRelX = 0.5;
@@ -2743,7 +2749,7 @@ export class KuroCatEngine3D {
     return (
       !this.privacyMode &&
       !this.asleep &&
-      (this.leftMouseDown || this.rightMouseDown || this.elapsed - this.lastMouse < DESK_ACTIVITY_SECONDS)
+      (this.leftMouseDown || this.rightMouseDown || this.elapsed - this.lastMouse < this.mouseRestSeconds)
     );
   }
 

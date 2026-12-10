@@ -24,6 +24,7 @@ interface ObsAppSettings {
   renderMode?: ObsRenderMode;
   collarColor?: CollarColorId;
   headPatSwatChance?: number;
+  mouseRestSeconds?: number;
   headphoneMode?: ObsHeadphoneMode;
   hideKeyboard?: boolean;
   hideHachiwareDeskProps?: boolean;
@@ -141,6 +142,7 @@ function syncObs3D(
     const duoSkins = activeCat?.id === DUO_CAT_ID ? duoCooperationSkins(catList) : null;
     const animateAppearance = active3d && !privacyActive && !overrideBreed;
     engine3d.setHeadPatSwatChance(currentSettings.headPatSwatChance);
+    engine3d.setMouseRestSeconds(currentSettings.mouseRestSeconds);
     engine3d.setKeyboardHidden(Boolean(currentSettings.hideKeyboard));
     engine3d.setHachiwareDeskPropsHidden(Boolean(currentSettings.hideHachiwareDeskProps));
     engine3d.showKeyBubbles = showBubbles;
