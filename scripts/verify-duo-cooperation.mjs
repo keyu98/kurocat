@@ -688,6 +688,43 @@ try {
     independentCoat: true, integratedEars: true, contactShadow: true,
     wideHead: true, tailTip: true, cheeks: [true, true], flatWhite: true,
   });
+  assert.deepEqual(await page.evaluate(() => {
+    const rollIdleFidget = (roll) => {
+      g.idleAct = null;
+      g.nextIdleAct = g.elapsed;
+      const random = Math.random;
+      try {
+        Math.random = () => roll;
+        advance(1 / 60);
+      } finally {
+        Math.random = random;
+        g.nextIdleAct = Infinity;
+      }
+      return hachiwareFace();
+    };
+    g.wake();
+    advance(3);
+    const missed = rollIdleFidget(.8);
+    const smile = rollIdleFidget(.1);
+    advance(.8);
+    const held = hachiwareFace();
+    advance(.6);
+    const finished = hachiwareFace();
+    const secondSmile = rollIdleFidget(.1);
+    press(0x46);
+    advance(1 / 60);
+    const interrupted = hachiwareFace();
+    release(0x46);
+    sendNative('kuro-input', { kind: 'mouseDown', button: 'left' });
+    advance(3);
+    const seated = rollIdleFidget(.1);
+    sendNative('kuro-input', { kind: 'mouseUp', button: 'left' });
+    advance(g.mouseRestSeconds + .6);
+    return { missed, smile, held, finished, secondSmile, interrupted, seated };
+  }), {
+    missed: 'neutral', smile: 'idleSmile', held: 'idleSmile', finished: 'neutral',
+    secondSmile: 'idleSmile', interrupted: 'neutral', seated: 'focused',
+  });
   if (process.argv.includes('--capture')) {
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-front.png'), omitBackground: true });
   }

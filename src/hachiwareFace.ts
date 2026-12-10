@@ -7,6 +7,7 @@ export const HACHIWARE_EXPRESSIONS = {
   sleepy: 5,
   focused: 6,
   privacy: 7,
+  idleSmile: 8,
 } as const;
 
 export type HachiwareExpression = keyof typeof HACHIWARE_EXPRESSIONS;
@@ -39,10 +40,20 @@ export const hachiwareFaceShader = `
     float tearInk = 0.0;
     float tearWater = 0.0;
 
-    if (uExpression == ${expression.neutral}) {
-      vec2 bean = mirrored - vec2(0.238 - side * 0.009, 1.626);
+    bool idleSmile = uExpression == ${expression.idleSmile};
+    if (uExpression == ${expression.neutral} || idleSmile) {
+      vec2 bean = mirrored - vec2(0.238 - side * 0.009, idleSmile ? 1.613 : 1.626);
       bean.y += bean.x * 0.19;
       browInk = oval(bean, vec2(0.0205 - side * 0.0025, 0.012));
+      if (idleSmile) {
+        eye -= vec2(side * 0.006, 0.037);
+        eyeSize = vec2(0.108, 0.081);
+        vec2 smileLip = lip - vec2(0.0, 0.047);
+        vec2 chin = smileLip + vec2(0.0, 0.112);
+        chin.y -= 5.2 * chin.x * chin.x;
+        mouthInk = max(omega(smileLip, 0.071, 0.043),
+          line(chin, vec2(-0.043, 0.0), vec2(0.043, 0.0), 0.009));
+      }
     } else if (uExpression == ${expression.smile}) {
       browInk = line(brow, vec2(-0.016, -0.004), vec2(0.014, 0.003), 0.010);
       mouthInk = max(omega(lip - vec2(0.0, 0.014), 0.053, 0.044),
@@ -92,7 +103,16 @@ export const hachiwareFaceShader = `
     float eyeInk = oval(eye, pupil);
     float eyeWhite = max(oval(glint - vec2(-side * 0.14, 0.34), vec2(0.43, 0.28)),
       oval(glint - vec2(-side * 0.04, -0.37), vec2(0.30, 0.095)));
-    if (uExpression == ${expression.surprise}) {
+    if (idleSmile) {
+      // The raised lower lids leave a dark outline and a thin crescent reflection.
+      float lowerLid = -0.76 - 0.13 * glint.x * glint.x;
+      eyeInk *= fill(lowerLid - glint.y);
+      vec2 eyeCorner = vec2(abs(eye.x), glint.y * eyeSize.y);
+      eyeInk = max(eyeInk, line(eyeCorner, vec2(0.081, -0.046), vec2(0.097, -0.056), 0.010));
+      float glintCurve = 0.65 * glint.x * glint.x;
+      eyeWhite = max(oval(glint - vec2(-side * 0.09, 0.33), vec2(0.43, 0.29)),
+        oval(glint - vec2(0.0, -0.43 + glintCurve), vec2(0.43, 0.082)));
+    } else if (uExpression == ${expression.surprise}) {
       float topGlint = oval(glint - vec2(-side * 0.08, 0.32), vec2(0.39, 0.31));
       float bottomGlint = oval(glint - vec2(0.0, -0.37), vec2(0.48, 0.32));
       eyeWhite = max(topGlint, bottomGlint * fill(glint.y + 0.34 - 0.19 * glint.x * glint.x));

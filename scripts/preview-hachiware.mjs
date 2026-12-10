@@ -2,7 +2,7 @@
 // from the desktop engine. Usage: node scripts/preview-hachiware.mjs [outDir] [appearance...]
 // --typing  captures seated typing instead of the standing views
 // --turntable  captures the shared model at matched scale from front, side and rear
-// --expressions  captures the face presets and two small-size proofs
+// --expressions  captures the face presets and small-size proofs
 // --compare <reference.png>  also captures a clean no-keyboard view and writes
 //   hachiware-compare.png with the reference and the render side by side
 // --headphones  puts the manga-styled headset on 小八 and captures front / three-quarter views
@@ -145,7 +145,7 @@ try {
         }
         await page.setViewportSize({ width: 126, height: 132 });
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        for (const face of ['neutral', 'smile']) {
+        for (const face of ['neutral', 'smile', 'idleSmile']) {
           await page.evaluate((id) => window.renderExpression(id), face);
           await page.screenshot({ path: join(outDir, `hachiware-small-${face}.png`), scale: 'css', omitBackground: true });
         }
