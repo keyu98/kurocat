@@ -1105,6 +1105,11 @@ fn open_release_page() {
 }
 
 #[tauri::command]
+fn open_hachiware_release_page() {
+    updater::open_hachiware_release_page();
+}
+
+#[tauri::command]
 #[cfg(windows)]
 fn save_window_pos(app: AppHandle) {
     if win_needs_win7_ulw() {
@@ -2882,6 +2887,7 @@ pub fn run() {
             check_for_update,
             install_update,
             open_release_page,
+            open_hachiware_release_page,
             quit_app,
         ])
         .run(tauri::generate_context!())
