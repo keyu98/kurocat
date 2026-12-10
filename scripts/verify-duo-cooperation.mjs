@@ -704,6 +704,19 @@ try {
       const carton = g.hachiwareCarton;
       const cartonStartsHidden = !carton.root.visible;
       const cartonAnchor = carton.root.position.clone();
+      const seat = carton.seatedBounds;
+      const point = g.tmpV1.clone();
+      const seatContact = () => g.hachiware.root.localToWorld(point.set(0, .015, -.058));
+      const seatSupports = ({ x, y, z }) => x > seat.min.x && x < seat.max.x &&
+        z > seat.min.z && z < seat.max.z && Math.abs(y - seat.max.y) < .018;
+      const typingKey = [0x41, 0x53, 0x44, 0x46, 0x47, 0x48, 0x4a, 0x4b, 0x4c].find((vk) =>
+        Math.abs(g.desk.keyTopWorld(g.desk.resolveKey(vk).spec.id).x - g.homePos.x) < .25);
+      sendNative('kuro-input', { kind: 'keyDown', vk: typingKey });
+      advance(.55);
+      const typingContact = seatContact().clone();
+      const typingSupported = carton.root.visible && seatSupports(typingContact);
+      sendNative('kuro-input', { kind: 'keyUp', vk: typingKey });
+      advance(1.9);
       const orientation = g.desk.getOrientation();
       const compactWidth = g.desk.getBoardWidth();
       g.desk.setComicKeyboard(false);
@@ -743,6 +756,18 @@ try {
       let mouseKeyboardGap = Infinity;
       let clipped = false;
       let cartonOpens = false;
+      let mouseSupported = true;
+      let feetClearCarton = true;
+      const checkFeet = () => {
+        for (const foot of g.hachiware.feet) {
+          foot.updateWorldMatrix(true, false);
+          const positions = foot.geometry.attributes.position;
+          for (let i = 0; i < positions.count; i++) {
+            point.fromBufferAttribute(positions, i).applyMatrix4(foot.matrixWorld);
+            feetClearCarton &&= !seat.containsPoint(point);
+          }
+        }
+      };
       for (const [nx, ny] of [[0, 0], [1, 0], [0, 1], [1, 1], [.06, .78]]) {
         sendNative('kuro-cursor', { relX: nx, relY: ny, insideWindow: true, overCat: false });
         dispatchMouse('mouseMove', { x: 0, y: 0, nx, ny });
@@ -759,23 +784,32 @@ try {
           mouseKeyboardGap = Math.min(mouseKeyboardGap, keyboardLeft - (g.desk.mouseGroup.position.x + .165));
         }
         seated = Math.min(seated, g.hachiware.palette.uSeated.value);
+        mouseSupported &&= seatSupports(seatContact());
+        checkFeet();
         touch = Math.max(touch, g.paws.L.pos.distanceTo(g.desk.mouseTopWorld()));
         cheekGap = Math.max(cheekGap, g.paws.R.pos.distanceTo(g.hachiware.cheekSupportWorld(g.tmpV1.clone())));
         g.renderer.render(g.scene, g.camera);
         gl.readPixels(0, 0, 1, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, leftEdge);
         clipped ||= leftEdge.some((value, index) => index % 4 === 3 && value > 240);
       }
+      updateTestSettings({ keyboardOrientation: orientation === 'cat' ? 'viewer' : 'cat' });
+      dispatchMouse('mouseMove', { x: 0, y: 0, nx: .06, ny: 0 });
+      advance(.4);
+      mouseSupported &&= seatSupports(seatContact());
+      checkFeet();
+      updateTestSettings({ keyboardOrientation: orientation });
+      dispatchMouse('mouseMove', { x: 0, y: 0, nx: .06, ny: .78 });
+      advance(.4);
       const feetForward = g.hachiware.feet.every((foot) => foot.visible && foot.position.z > .25);
-      const cartonFront = carton.root.position.z + .34 * carton.box.scale.z;
-      const feetClearCarton = g.hachiware.feet.every((foot) =>
-        foot.getWorldPosition(g.tmpV1).z - .112 > cartonFront - .005);
+      const mouseContact = seatContact();
+      const cartonFixed = carton.root.position.equals(cartonAnchor);
+      const cartonCentersSeat = typingContact.x > cartonAnchor.x && mouseContact.x < cartonAnchor.x &&
+        Math.abs((typingContact.x + mouseContact.x) / 2 - cartonAnchor.x) < .05;
       const cartonSupportsSeat = carton.root.visible && carton.box.scale.y > .98 &&
-        carton.root.position.x === cartonAnchor.x &&
-        Math.abs(carton.root.position.z - (g.catRoot.position.z - .171)) < .01 &&
-        carton.glints.every((glint) => !glint.visible);
+        typingSupported && mouseSupported && carton.glints.every((glint) => !glint.visible);
       return { margin, clipped, touch, cheekGap, mouseKeyboardGap, seated, feetForward, tailVisible: g.hachiware.tail.mesh.visible,
         rearward: g.catRoot.position.z < g.homePos.z, canvasStable, cameraTravel, keyboardDrift,
-        widthRatio, standardMouseX, comicMouseX, firstHits, turnedHits, cartonStartsHidden, cartonOpens, cartonSupportsSeat, feetClearCarton };
+        widthRatio, standardMouseX, comicMouseX, firstHits, turnedHits, cartonStartsHidden, cartonOpens, cartonSupportsSeat, typingSupported, mouseSupported, cartonFixed, cartonCentersSeat, feetClearCarton };
     }, layout);
     assert.ok(mouse.widthRatio > .75 && mouse.widthRatio < .81 && mouse.firstHits && mouse.turnedHits,
       `The compact keyboard keeps hit targets aligned in both orientations: ${JSON.stringify({ layout, ...mouse })}`);
@@ -786,7 +820,8 @@ try {
       `Mouse activity keeps the desktop view stable: ${JSON.stringify({ layout, ...mouse })}`);
     assert.ok(mouse.margin > .025 && !mouse.clipped && mouse.touch < .04 && mouse.cheekGap < .07 &&
       mouse.seated > .86 && mouse.feetForward && mouse.tailVisible && mouse.rearward, JSON.stringify({ layout, ...mouse }));
-    assert.ok(mouse.cartonStartsHidden && mouse.cartonOpens && mouse.cartonSupportsSeat && mouse.feetClearCarton,
+    assert.ok(mouse.cartonStartsHidden && mouse.cartonOpens && mouse.cartonSupportsSeat &&
+      mouse.cartonFixed && mouse.cartonCentersSeat && mouse.feetClearCarton,
       JSON.stringify({ layout, ...mouse }));
     if (capture && layout === '65') {
       await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-mouse.png'), omitBackground: true });

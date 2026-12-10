@@ -3,7 +3,6 @@ import { HACHIWARE } from './catSkins';
 import { makeSoftShadowTexture, mergeStaticGeometries, mix, smoothstep } from './keyboard3d';
 
 const ink = HACHIWARE.outlineColor ?? '#412521';
-const blue = '#78b9e0';
 const ribbonBlue = '#5ac4e0';
 const ivory = '#fffaf0';
 
@@ -50,56 +49,79 @@ class PropMesh {
 }
 
 function makeSasumata(): THREE.Group {
-  // Profile dimensions are in units of projected head width. The shaft
-  // follows the 23° line up to the fork's angled heel.
-  const lean = Math.tan(23 * Math.PI / 180);
-  // The hidden lower section returns to the foot behind the box. The
-  // exposed line clears the wider seated head of the 3D model.
-  const shaftPoint = (y: number): Point => [y * lean + .094 * smoothstep(.12, .40, y), y];
-  const shaft = new PropMesh();
-  const shaftRadius = .0085;
-  const shaftInk = .004;
-  shaft.tube([.025, .12, .23, .31, .421].map(shaftPoint), shaftRadius, blue, shaftInk);
-  shaft.oval(shaftPoint(.025), [shaftRadius, shaftRadius, shaftRadius], blue, shaftInk);
-  const grip = new PropMesh();
-  const gripEnd = .421 + .16 * Math.cos(23 * Math.PI / 180);
-  grip.tube([shaftPoint(.421), shaftPoint(gripEnd)], shaftRadius, ivory, shaftInk);
-  shaft.tube([shaftPoint(gripEnd), shaftPoint(1.017)], shaftRadius, blue, shaftInk);
+  // Use the upright prop in Nagano's 2020-05-15 panel for proportions.
+  // The profile coordinates are drawing units (406 is the grip's foot).
+  const unit = 1.30 / 236;
+  const contour = '#151619';
+  const blue = '#80b7e9';
+  const gripWhite = '#fffcf7';
+  const staff = new THREE.Group();
+  staff.name = 'Hachiware sasumata';
+  staff.rotation.z = -23 * Math.PI / 180;
 
-  // The left tine curls in from above and the right tine hooks back outward.
-  // A shaped heel joins the straight shaft below the center of the fork.
-  const u = new THREE.Shape();
-  u.moveTo(.417, 1.241);
-  u.bezierCurveTo(.466, 1.235, .464, 1.208, .444, 1.175);
-  u.bezierCurveTo(.407, 1.114, .421, 1.066, .473, 1.049);
-  u.bezierCurveTo(.523, 1.032, .573, 1.055, .594, 1.099);
-  u.bezierCurveTo(.619, 1.155, .637, 1.186, .681, 1.179);
-  u.bezierCurveTo(.651, 1.166, .649, 1.143, .631, 1.092);
-  u.bezierCurveTo(.611, 1.033, .570, 1.007, .532, 1.008);
-  u.quadraticCurveTo(.510, .996, .502, .962);
-  u.lineTo(.488, .963);
-  u.quadraticCurveTo(.492, .995, .488, 1.008);
-  u.quadraticCurveTo(.455, 1.007, .431, 1.021);
-  u.bezierCurveTo(.385, 1.057, .390, 1.121, .423, 1.181);
-  u.quadraticCurveTo(.452, 1.228, .417, 1.241);
-  u.closePath();
-  const fork = new PropMesh();
-  const geo = new THREE.ExtrudeGeometry(u, {
-    depth: .024, bevelEnabled: true, bevelSize: .004, bevelThickness: .004, bevelSegments: 2, curveSegments: 16,
-  });
-  fork.add(geo.translate(0, 0, -.012), blue, .010);
-  for (const [x, y] of [[.423, 1.190], [.409, 1.160], [.395, 1.128], [.392, 1.093],
-    [.604, 1.041], [.627, 1.067], [.640, 1.103], [.653, 1.139]]) {
-    fork.oval([x, y, .002], [.011, .011, .011], blue, .006);
+  const parts: { geo: THREE.BufferGeometry; color: string }[] = [];
+  function addProfile(shape: THREE.Shape, color: string, stroke: number, depth: number): void {
+    const rim = new THREE.ExtrudeGeometry(shape, {
+      depth, bevelEnabled: true, bevelSize: stroke, bevelThickness: stroke / 2, bevelSegments: 2, curveSegments: 12,
+    });
+    parts.push({ geo: rim.translate(-623, 406, -depth / 2).scale(unit, unit, unit), color: contour });
+    // The dark bevel forms the drawn edge as the camera turns. Color both
+    // large faces so the same outline works in normal and mirrored views.
+    const faceDepth = depth / 2 + stroke / 2 + .025;
+    for (const face of [-faceDepth, faceDepth]) {
+      const fill = new THREE.ShapeGeometry(shape, 12).translate(-623, 406, face).scale(unit, unit, unit);
+      parts.push({ geo: fill, color });
+    }
   }
 
-  const staff = new THREE.Group();
-  const shaftMesh = shaft.finish(), gripMesh = grip.finish(), forkMesh = fork.finish();
-  staff.name = 'Hachiware sasumata';
-  shaftMesh.name = 'Sasumata shaft';
-  gripMesh.name = 'Sasumata grip';
-  forkMesh.name = 'Sasumata fork';
-  staff.add(shaftMesh, gripMesh, forkMesh);
+  // Three pale rounded triangles on each side of each tine in the full
+  // panel and close-up. Build them underneath the colored U.
+  for (const [x, y, direction] of [
+    [590, 196, -1], [588, 210, -1], [587, 225, -1],
+    [597, 197, 1], [594, 210, 1], [592, 225, 1],
+    [647, 200, -1], [648, 214, -1], [648, 230, -1],
+    [652, 199, 1], [653, 215, 1], [652, 233, 1],
+  ]) {
+    const tooth = new THREE.Shape();
+    tooth.moveTo(x, -y - 3.5);
+    tooth.quadraticCurveTo(x + 3 * direction, -y - 3, x + 5.3 * direction, -y - .5);
+    tooth.quadraticCurveTo(x + 6 * direction, -y + 1, x, -y + 3.5);
+    tooth.closePath();
+    addProfile(tooth, gripWhite, 1.2, 1.3);
+  }
+
+  // An uninterrupted blue silhouette from the curved tips to the tapered
+  // shaft, with a deep rounded throat and softly flared heel.
+  const body = new THREE.Shape();
+  body.moveTo(622, -354);
+  body.bezierCurveTo(621, -310, 620, -277, 619, -259);
+  body.bezierCurveTo(618, -251, 616, -252, 607, -248);
+  body.bezierCurveTo(591, -243, 582, -229, 586, -213);
+  body.bezierCurveTo(589, -201, 595, -180, 578, -173);
+  body.bezierCurveTo(608, -171, 595, -199, 592, -217);
+  body.bezierCurveTo(587, -240, 610, -244, 621, -244);
+  body.bezierCurveTo(638, -244, 651, -231, 649, -216);
+  body.bezierCurveTo(647, -200, 642, -180, 662, -176);
+  body.bezierCurveTo(647, -186, 654, -207, 654, -219);
+  body.bezierCurveTo(655, -239, 644, -250, 633, -252);
+  body.bezierCurveTo(625, -252, 626, -252, 626, -265);
+  body.bezierCurveTo(626, -300, 626, -324, 625, -354);
+  body.closePath();
+  addProfile(body, blue, 2.1, 3.0);
+
+  const grip = new THREE.Shape();
+  grip.moveTo(622, -356);
+  grip.quadraticCurveTo(620.5, -382, 622, -400);
+  grip.quadraticCurveTo(622, -405, 625, -403.5);
+  grip.quadraticCurveTo(626.5, -402.5, 626, -398.5);
+  grip.quadraticCurveTo(624.8, -379, 625, -356);
+  grip.closePath();
+  addProfile(grip, gripWhite, 1.8, 3.0);
+
+  staff.add(new THREE.Mesh(mergeStaticGeometries(parts), new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.DoubleSide,
+  })));
+  for (const { geo } of parts) geo.dispose();
   return staff;
 }
 
@@ -180,11 +202,11 @@ function makeVase(): { vase: THREE.Group; ribbon: THREE.Group } {
   return { vase, ribbon };
 }
 
-// A5 reference silhouettes at 420×440, before fitting. E is the box edge,
-// B the ground line and W the head width from the stable typing pose.
+// A5 reference silhouettes at 420×440, before fitting. The revised box
+// supplies its own outer edge and ground line in the same projection.
 const reference = {
-  '65': { W: 218.17992, E: 271, B: 416.67, left: 8, distance: 8.1 },
-  '108': { W: 173.67504, E: 259.5, B: 376.67, left: 19.33, distance: 9.7 },
+  '65': { W: 218.17992, left: 8, distance: 8.1 },
+  '108': { W: 173.67504, left: 19.33, distance: 9.7 },
 };
 
 export class HachiwareDeskProps3D {
@@ -206,6 +228,7 @@ export class HachiwareDeskProps3D {
   private readonly keyboardBounds = new THREE.Box2();
   private readonly sceneBounds = new THREE.Box2();
   private readonly coreBounds = new THREE.Box2();
+  private readonly cartonProjection = new THREE.Box2();
   private readonly vaseShadow = new THREE.Mesh(new THREE.PlaneGeometry(.33, .204), new THREE.MeshBasicMaterial({
     map: makeSoftShadowTexture(), transparent: true, depthWrite: false, opacity: .55,
   }));
@@ -248,20 +271,28 @@ export class HachiwareDeskProps3D {
       .add(this.front.position);
   }
 
-  private setup(layout: '65' | '108', camera: THREE.PerspectiveCamera, anchor: THREE.Vector3): void {
+  private setup(layout: '65' | '108', camera: THREE.PerspectiveCamera, anchor: THREE.Vector3,
+    carton: THREE.Box3): void {
     if (this.layout === layout) return;
     this.layout = layout;
-    const { W, E, B, left, distance } = reference[layout];
+    const { W, left, distance } = reference[layout];
     const elevation = 10 * Math.PI / 180;
     const d = Math.max(distance, (layout === '108' ? 1.98 : 1.56) / (Math.tan(camera.fov * Math.PI / 360) * this.front.aspect));
     this.front.position.set(anchor.x, anchor.y + Math.sin(elevation) * d, anchor.z + Math.cos(elevation) * d);
     this.front.lookAt(anchor);
     this.front.updateMatrixWorld();
+    this.projection.multiplyMatrices(this.front.projectionMatrix, this.front.matrixWorldInverse);
+    const projectedCarton = this.cartonProjection.makeEmpty();
+    this.projectBox(carton, this.projection, projectedCarton);
+    const E = (projectedCarton.max.x + 1) * 210;
+    const B = (1 - projectedCarton.min.y) * 220;
 
     // Give the sampled front envelope spare room for a rapid direction
     // change while the body spring is still following the previous input.
     this.coreLeft.copy(this.unproject(left - 6, B - .7 * W, .43));
-    this.staffBase.copy(this.unproject(E - .12 * W, B, -.68));
+    // The wider fork retains the source proportions. Plant the pale grip
+    // just beside the carton so the lower part can clear its front outline.
+    this.staffBase.copy(this.unproject(E + .06 * W, B, -.68));
     // Align the prop's profile with the reference image plane. Its depth and
     // camera-normal radius still render normally from an oblique view.
     const z = -this.point.copy(this.staffBase).applyMatrix4(this.front.matrixWorldInverse).z;
@@ -310,10 +341,10 @@ export class HachiwareDeskProps3D {
   // Fit the whole desk with a single camera transform. Use the expanded props
   // and fixed swept bounds so typing, left-leaning and folding never move the frame.
   frame(camera: THREE.PerspectiveCamera, board: THREE.Group, anchor: THREE.Vector3,
-    is108: boolean, width: number, height: number): void {
+    carton: THREE.Box3, is108: boolean, width: number, height: number): void {
     if (width < 2 || height < 2) return;
     const layout = is108 ? '108' : '65';
-    this.setup(layout, camera, anchor);
+    this.setup(layout, camera, anchor, carton);
     camera.updateMatrixWorld();
     this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.staffMount.position.copy(this.staffBase);
@@ -340,7 +371,7 @@ export class HachiwareDeskProps3D {
 
     // A5's .035W gap, with a floor for the smallest supported acceptance size.
     const widthNdc = this.referenceWidth(camera, reference[layout].W);
-    const gap = Math.max(.035 * widthNdc, 11 / width);
+    const gap = Math.max(.035 * widthNdc, 12.5 / width);
     const needed = keyboard.max.x + gap;
     for (let pass = 0; pass < 2 && ribbon.min.x < needed; pass++) {
       // Translate the entire prop in world X at the bow's depth. Recheck
@@ -359,6 +390,7 @@ export class HachiwareDeskProps3D {
     this.projected(this.root, union);
     this.pose(unfold);
     union.union(keyboard);
+    this.projectBox(carton, this.projection, union);
     // Sweeps of the unchanged model, mouse and the floating key feedback. Use
     // individual volumes to account for the extra depth at oblique angles.
     const swept = this.coreBounds.makeEmpty();
@@ -393,7 +425,7 @@ export class HachiwareDeskProps3D {
 
 const volume = (min: Point, max: Point) => new THREE.Box3(vector(min), vector(max));
 const swept65 = [
-  volume([-1.57, -.63, -.86], [1.54, 2.04, .52]), // cat, including the seat and standing pose
+  volume([-1.57, -.63, -.86], [1.54, 2.04, .52]), // cat, across seated and standing poses
   volume([-1.47, -.04, .44], [-.57, .30, 1.46]), // mouse sweep
   volume([-1.20, .17, .76], [1.34, 1.44, 1.36]), // key feedback
 ];

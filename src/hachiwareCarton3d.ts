@@ -4,9 +4,6 @@ import { HachiwareDeskProps3D } from './hachiwareDeskProps3d';
 import { approach, makeRoundedSlabGeo, mergeStaticGeometries, mix, smoothstep } from './keyboard3d';
 
 export const HACHIWARE_CARTON_HEIGHT = .28;
-// Behind the seated cat's origin, so the unfolded front wall stays just clear of
-// the dangling feet while the lid keeps supporting the seat in every desk pose.
-export const HACHIWARE_CARTON_SEAT_Z = -.171;
 
 const ink = HACHIWARE.outlineColor || '#412521';
 const kraft = '#cea071';
@@ -15,6 +12,8 @@ const topKraft = '#e5bc89';
 const tape = '#f3d69f';
 const width = 1.22;
 const depth = .68;
+const seatedWidth = 1.56;
+const seatedDepth = .62;
 const front = depth / 2 + .002;
 const top = HACHIWARE_CARTON_HEIGHT + .002;
 const side = width / 2 + .002;
@@ -76,7 +75,7 @@ function makeCartonGeometry(): THREE.BufferGeometry {
 
 export class HachiwareCarton3D {
   readonly root = new THREE.Group();
-  // The carton slides with Hachiware, but the props stay planted in the scene.
+  readonly seatedBounds = new THREE.Box3();
   readonly props = new HachiwareDeskProps3D();
   private readonly box = new THREE.Mesh(makeCartonGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true }));
   private readonly glintMaterial = new THREE.MeshBasicMaterial({
@@ -90,6 +89,13 @@ export class HachiwareCarton3D {
     this.glints = [-1, 1].map(() => new THREE.Mesh(glint, this.glintMaterial));
     this.root.add(this.box, ...this.glints);
     this.root.visible = false;
+  }
+
+  setAnchor(x: number, y: number, frontZ: number): void {
+    const z = frontZ - seatedDepth / 2;
+    this.root.position.set(x, y, z);
+    this.seatedBounds.min.set(x - seatedWidth / 2, y, z - seatedDepth / 2);
+    this.seatedBounds.max.set(x + seatedWidth / 2, y + top + .002, frontZ);
   }
 
   hide(): void {
@@ -106,10 +112,10 @@ export class HachiwareCarton3D {
     if (!this.root.visible) return;
 
     // Grow from the base, with the lid spreading before it comes up to meet the cat.
-    // The stretched footprint keeps the seat under Hachiware in both the keyboard
-    // pose and the further-left mouse pose.
+    // The full lid spans the keyboard reach and the further-left mouse
+    // position, with a shallow front edge that clears the dangling feet.
     const spread = Math.sqrt(unfold);
-    this.box.scale.set(spread * 1.2, unfold, spread * 1.12);
+    this.box.scale.set(spread * seatedWidth / width, unfold, spread * seatedDepth / depth);
     const glint = reducedMotion ? 0 : 4 * unfold * (1 - unfold);
     this.glintMaterial.opacity = .82 * glint;
     this.glints.forEach((spark, i) => {

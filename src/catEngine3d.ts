@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
 import { HACHIWARE_TAIL, hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
-import { HACHIWARE_CARTON_HEIGHT, HACHIWARE_CARTON_SEAT_Z, HachiwareCarton3D } from './hachiwareCarton3d';
+import { HACHIWARE_CARTON_HEIGHT, HachiwareCarton3D } from './hachiwareCarton3d';
 import { MAX_PAW_HANDOFF_FRAME_SECONDS, PawHandoff3D } from './pawHandoff3d';
 import { DuoCooperation3D } from './duoCooperation3d';
 import {
@@ -2172,9 +2172,7 @@ export class KuroCatEngine3D {
         this.hachiware = new HachiwareModel3D(skin);
         this.catRoot.add(this.hachiware.root);
         this.hachiwareCarton = new HachiwareCarton3D();
-        this.hachiwareCarton.root.position.set(this.homePos.x - .19,
-          this.homePos.y - HACHIWARE_SEAT_DROP + .09 - HACHIWARE_CARTON_HEIGHT,
-          this.homePos.z + HACHIWARE_CARTON_SEAT_Z);
+        this.placeHachiwareCarton();
         this.hachiwareCarton.props.setHidden(this.hachiwareDeskPropsHidden);
         this.scene.add(this.hachiwareCarton.root, this.hachiwareCarton.props.root);
       } else this.hachiware.setSkin(skin);
@@ -2267,6 +2265,7 @@ export class KuroCatEngine3D {
       this.clearKeyPopups();
     }
     this.desk.rebuildBoard(layout, orient);
+    this.placeHachiwareCarton();
     this.lastCamKey = '';
     this.paws.L.keyId = null;
     this.paws.R.keyId = null;
@@ -2888,6 +2887,19 @@ export class KuroCatEngine3D {
     return paw.down ? 0 : smoothstep(0, .19, this.elapsed - liftAt);
   }
 
+  private hachiwareMouseSeatOffset(): number {
+    return this.desk.getLayoutId() === '108' ? -.64 : -.44;
+  }
+
+  private placeHachiwareCarton(): void {
+    // The midpoint is lateral. Set the lid under the seated pelvis, and
+    // keep its front edge between the keyboard reach and the rear feet
+    // in either keyboard orientation.
+    const { x, y, z } = this.homePos;
+    this.hachiwareCarton?.setAnchor(x + this.hachiwareMouseSeatOffset() / 2,
+      y - HACHIWARE_SEAT_DROP + .015 - HACHIWARE_CARTON_HEIGHT, z - .034);
+  }
+
   private stepHachiwareAtDesk(dt: number, canUseDesk: boolean, useMouse: boolean): number {
     const sideStep = (keyX: number) => {
       const offset = keyX - this.homePos.x;
@@ -2915,8 +2927,7 @@ export class KuroCatEngine3D {
     if (useMouse && reach + assist === 0) {
       const mouse = this.desk.mouseTopWorld(this.tmpV1);
       // Keep Hachiware's wide face inside the compact layout at the normal camera distance.
-      const leftStepLimit = this.desk.getLayoutId() === '108' ? -.64 : -.44;
-      x = clamp(mouse.x + .48, leftStepLimit, 0);
+      x = clamp(mouse.x + .48, this.hachiwareMouseSeatOffset(), 0);
       z = clamp(mouse.z - .94, -.11, .14);
     }
     // Rock back to transfer weight, then lean a little toward the keys.
@@ -2992,7 +3003,7 @@ export class KuroCatEngine3D {
       this.camera.updateProjectionMatrix();
       if (fitHachiwareDesk && this.hachiwareCarton) {
         this.hachiwareCarton.props.frame(this.camera, this.desk.boardGroup, this.camAnchor,
-          is108, this.canvas.clientWidth, this.canvas.clientHeight);
+          this.hachiwareCarton.seatedBounds, is108, this.canvas.clientWidth, this.canvas.clientHeight);
       }
     }
 
@@ -3031,11 +3042,7 @@ export class KuroCatEngine3D {
     const hachiwareDeskReach = smoothstep(.27, .90, hachiwareSeated);
     if (hachiware) {
       hachiware.setSeatedPose(hachiwareSeated);
-      if (this.hachiwareCarton) {
-        // Slide with the seated cat so the seat stays supported and the feet stay clear.
-        this.hachiwareCarton.root.position.z = this.catRoot.position.z + HACHIWARE_CARTON_SEAT_Z;
-        this.hachiwareCarton.setSeatedPose(hachiwareSeated, dt, this.reducedMotion.matches);
-      }
+      this.hachiwareCarton?.setSeatedPose(hachiwareSeated, dt, this.reducedMotion.matches);
       // The edge overlay draws both gripping paws.
       hachiware.setFrontPawsVisible(!this.edgePeek);
     }
