@@ -8,6 +8,7 @@ mod edge_peek;
 mod feather_wand;
 mod fishing;
 mod game_detect;
+mod hachiware_outfits;
 mod input_hook;
 #[cfg(target_os = "macos")]
 mod macos_window;
@@ -2838,6 +2839,10 @@ pub fn run() {
             get_game_active,
             get_mcp_config,
             get_obs_url,
+            hachiware_outfits::get_official_outfits,
+            hachiware_outfits::get_installed_outfits,
+            hachiware_outfits::get_outfit_model,
+            hachiware_outfits::install_official_outfit,
             get_app_version,
             update_settings,
             open_context_menu,

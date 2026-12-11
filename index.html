@@ -59,13 +59,20 @@
         <span class="wand-menu-label">钓鱼模式</span>
         <span class="wand-menu-start" aria-hidden="true">开始 <span>›</span></span>
       </button>
-      <div class="menu-scale-row">
+      <div class="menu-scale-row" id="cat-picker-row">
         <span class="menu-scale-label cat-picker-label">角色外观（支持 MCP 定制）</span>
         <div class="breed-pills" id="breed-pills">
           <button class="breed-pill active" data-breed="black">🐈‍⬛ 小黑猫</button>
           <button class="breed-pill" data-breed="ragdoll">🐱 布偶猫</button>
           <button class="breed-pill" data-breed="dafeiyu">🐳 大肥鱼</button>
         </div>
+      </div>
+      <div id="hachiware-outfit-entry" hidden>
+        <button class="menu-item" id="hachiware-outfit-open" type="button" aria-controls="hachiware-outfit-panel"
+          aria-labelledby="hachiware-outfit-entry-label" aria-describedby="hachiware-outfit-current">
+          <span id="hachiware-outfit-entry-label">装扮</span>
+          <span class="menu-hint"><span id="hachiware-outfit-current"></span> <span aria-hidden="true">›</span></span>
+        </button>
       </div>
       <div class="menu-scale-row" id="render-mode-row">
         <span class="menu-scale-label">视觉模式（可选 3D / 2D）</span>
@@ -243,6 +250,25 @@
       <button class="menu-item danger" data-action="quit">
         <span>退出 KuroCat</span>
       </button>
+
+      <section class="tab-body outfit-menu-panel" id="hachiware-outfit-panel" aria-labelledby="hachiware-outfit-label" hidden>
+        <button class="menu-item outfit-menu-back" id="hachiware-outfit-back" type="button"><span aria-hidden="true">‹</span> 返回</button>
+        <div class="menu-scale-row">
+          <span class="menu-scale-label" id="hachiware-outfit-label">装扮</span>
+          <button class="menu-item" id="hachiware-holiday-outfits" type="button" role="switch" aria-checked="true">
+            <span>节日自动换装</span>
+            <span class="menu-check" aria-hidden="true"></span>
+          </button>
+          <p id="hachiware-holiday-status" class="outfit-holiday-status" role="status" hidden>节日装扮生效中，关闭后可手动选择。</p>
+          <div id="hachiware-outfit-list" role="group" aria-labelledby="hachiware-outfit-label"></div>
+          <div class="menu-sep"></div>
+          <button class="menu-item" id="official-outfits-refresh" type="button">
+            <span>官方装扮</span><span class="menu-hint" aria-hidden="true">刷新</span>
+          </button>
+          <div id="official-outfits-list" role="group" aria-label="官方装扮"></div>
+          <div class="outfit-holiday-status" id="official-outfits-status" role="status"></div>
+        </div>
+      </section>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

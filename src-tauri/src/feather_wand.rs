@@ -44,6 +44,8 @@ pub(crate) struct WandStart {
     spawn_x: f64,
     spawn_y: f64,
     keyboard_layout: String,
+    hachiware_outfit: Option<String>,
+    hachiware_holiday_outfits: bool,
     head_height: Option<f64>,
 }
 
@@ -231,6 +233,8 @@ pub(crate) fn attach_feather_wand(window: WebviewWindow) -> Result<Option<WandSt
         spawn_x: spawn.0.clamp(0.0, 1.0),
         spawn_y: spawn.1.clamp(0.0, 1.0),
         keyboard_layout: settings.keyboard_layout.clone(),
+        hachiware_outfit: settings.hachiware_outfit.clone(),
+        hachiware_holiday_outfits: settings.hachiware_holiday_outfits,
         head_height: reference.and_then(|(breed, fraction)| {
             (breed == settings.cat_breed).then_some(pet_height? * fraction)
         }),

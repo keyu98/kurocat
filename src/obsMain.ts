@@ -9,11 +9,12 @@ import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, duoCooperationSkins, 
 import type { KeyboardLayoutId } from './keyboardLayout';
 import { isCollarColor, resolveCollarColor, type CollarColorId } from './catCollar';
 import type { KuroCatEngine3D } from './catEngine3d';
+import { effectiveHachiwareOutfit, setInstalledOutfits, watchHachiwareHoliday, type HachiwareOutfitSettings, type OfficialOutfit } from './hachiwareOutfits';
 
 type ObsRenderMode = '2d' | '3d';
 type ObsHeadphoneMode = 'auto' | 'on' | 'off';
 
-interface ObsAppSettings {
+interface ObsAppSettings extends HachiwareOutfitSettings {
   scale?: number;
   showKeyBubbles?: boolean;
   catBreed?: string;
@@ -40,6 +41,7 @@ type InputEvent =
   | { kind: 'privacyTyping' };
 
 interface ObsStateSnapshot {
+  outfits?: OfficialOutfit[];
   settings?: ObsAppSettings;
   cats?: CatSkinConfig[];
   privacy?: boolean;
@@ -144,6 +146,7 @@ function syncObs3D(
     engine3d.setHeadPatSwatChance(currentSettings.headPatSwatChance);
     engine3d.setMouseRestSeconds(currentSettings.mouseRestSeconds);
     engine3d.setKeyboardHidden(Boolean(currentSettings.hideKeyboard));
+    engine3d.setHachiwareOutfit(effectiveHachiwareOutfit(currentSettings).id);
     engine3d.setHachiwareDeskPropsHidden(Boolean(currentSettings.hideHachiwareDeskProps));
     engine3d.showKeyBubbles = showBubbles;
     engine3d.setRenderStyle('3d');
@@ -257,6 +260,7 @@ function connectStream(): void {
   es.addEventListener('state', (ev) => {
     try {
       const snap = JSON.parse((ev as MessageEvent).data) as ObsStateSnapshot;
+      if (Array.isArray(snap.outfits)) setInstalledOutfits(snap.outfits);
       if (Array.isArray(snap.cats) && snap.cats.length > 0) {
         catList = snap.cats;
       }
@@ -272,6 +276,15 @@ function connectStream(): void {
         gameActive = snap.gameActive;
       }
       applyState();
+    } catch {}
+  });
+
+  es.addEventListener('outfits', (ev) => {
+    try {
+      const outfits = JSON.parse((ev as MessageEvent).data) as OfficialOutfit[];
+      if (!Array.isArray(outfits)) return;
+      setInstalledOutfits(outfits);
+      engine3d?.setHachiwareOutfit(effectiveHachiwareOutfit(currentSettings).id);
     } catch {}
   });
 
@@ -321,3 +334,4 @@ function connectStream(): void {
 applyState();
 if (!canvas.classList.contains('hidden')) engine.start();
 connectStream();
+watchHachiwareHoliday(() => engine3d?.setHachiwareOutfit(effectiveHachiwareOutfit(currentSettings).id));

@@ -3,6 +3,8 @@ import { HACHIWARE, type CatSkinConfig } from './catSkins';
 import { HachiwareCamera3D } from './hachiwareCamera3d';
 import { getHachiwareFocusFaceTexture, HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
+import { installedOutfit } from './hachiwareOutfits';
+import { loadOfficialOutfit, type LoadedHachiwareOutfit } from './hachiwareOutfits3d';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
@@ -251,9 +253,12 @@ export class HachiwareModel3D {
     new THREE.CircleGeometry(1, 48).scale(.34, .37, 1),
     new THREE.MeshBasicMaterial({ color: '#514337', opacity: .45, transparent: true, depthWrite: false }),
   );
+  private outfitKey = 'classic';
+  private activeOutfit?: LoadedHachiwareOutfit;
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
   private readonly arms: TaperTube3D[];
+  private readonly armMaterial: THREE.Material;
   private readonly tail: TaperTube3D;
   private readonly fromWorld = new THREE.Matrix4();
   private readonly point = new THREE.Vector3();
@@ -274,7 +279,7 @@ export class HachiwareModel3D {
     uFocusFace: { value: getHachiwareFocusFaceTexture() },
   };
 
-  constructor(skin: CatSkinConfig) {
+  constructor(skin: CatSkinConfig, private readonly onOutfitReady?: () => void) {
     const outline = material('OUTLINE', this.palette);
     const { geometry: coat, earWeights, seatedPositions } = sculptCoat();
     const bones: number[] = [];
@@ -320,6 +325,7 @@ export class HachiwareModel3D {
     this.root.add(this.shadow);
 
     const parts = material('LIMB', this.palette);
+    this.armMaterial = parts;
     const footGeometry = new THREE.SphereGeometry(1, 24, 16).scale(.064, .090, .112);
     const addOutline = (mesh: THREE.Mesh) => {
       const edge = new THREE.Mesh(mesh.geometry, outline);
@@ -356,6 +362,49 @@ export class HachiwareModel3D {
     this.palette.uBlush.value.set(skin.blushColor || '#ffc2ca');
   }
 
+  private mountOutfit(parts?: LoadedHachiwareOutfit): void {
+    this.activeOutfit?.head?.removeFromParent();
+    this.activeOutfit?.body?.removeFromParent();
+    this.activeOutfit?.dispose?.();
+    this.activeOutfit = parts;
+    if (parts?.head) this.head.add(parts.head);
+    if (parts?.body) this.root.add(parts.body);
+    for (const arm of this.arms) arm.mesh.material = parts?.sleeveMaterial ?? this.armMaterial;
+    this.applyOutfitSeat(this.palette.uSeated.value);
+  }
+
+  private applyOutfitSeat(amount: number): void {
+    for (const { mesh, index } of this.activeOutfit?.seatMorphs ?? []) {
+      mesh.morphTargetInfluences![index] = amount;
+    }
+  }
+
+  setOutfit(selection?: string | null): boolean {
+    const official = installedOutfit(selection);
+    const key = official ? `${official.id}:${official.sha256}` : 'classic';
+    if (key === this.outfitKey) return false;
+    this.outfitKey = key;
+    if (official) {
+      // Keep the current outfit while the verified local model is parsed.
+      void loadOfficialOutfit(official).then((parts) => {
+        if (this.outfitKey !== key) {
+          parts.dispose?.();
+          return;
+        }
+        this.mountOutfit(parts);
+        this.onOutfitReady?.();
+      }).catch((error) => {
+        if (this.outfitKey === key) {
+          this.outfitKey = '';
+          console.warn('无法穿戴官方装扮', error);
+        }
+      });
+      return false;
+    }
+    this.mountOutfit();
+    return true;
+  }
+
   poseHead(
     bend: { x: number; z: number; squash: number },
     rotation: { pitch: number; yaw: number; roll: number },
@@ -379,6 +428,7 @@ export class HachiwareModel3D {
 
   setSeatedPose(amount: number): void {
     this.palette.uSeated.value = amount;
+    this.applyOutfitSeat(amount);
     this.shadow.material.opacity = .45 * (1 - amount);
   }
 
@@ -386,20 +436,35 @@ export class HachiwareModel3D {
     return this.head.localToWorld(out.set(.78, -.24, .44));
   }
 
-  projectHead(camera: THREE.Camera): HeadBounds {
+  projectHead(camera: THREE.Camera, includeOutfit = false): HeadBounds {
     this.root.updateWorldMatrix(true, false);
     this.coat.updateMatrixWorld(true);
     const bounds: HeadBounds = [Infinity, Infinity, -Infinity, -Infinity];
     const positions = this.coat.geometry.getAttribute('position');
-    for (let i = 0; i < positions.count; i += 3) {
-      if (positions.getY(i) < .80) continue;
-      this.coat.getVertexPosition(i, this.point).applyMatrix4(this.coat.matrixWorld).project(camera);
+    const expand = () => {
+      this.point.project(camera);
       const x = (this.point.x + 1) / 2;
       const y = (1 - this.point.y) / 2;
       bounds[0] = Math.min(bounds[0], x);
       bounds[1] = Math.min(bounds[1], y);
       bounds[2] = Math.max(bounds[2], x);
       bounds[3] = Math.max(bounds[3], y);
+    };
+    for (let i = 0; i < positions.count; i += 3) {
+      if (positions.getY(i) < .80) continue;
+      this.coat.getVertexPosition(i, this.point).applyMatrix4(this.coat.matrixWorld);
+      expand();
+    }
+    const headwear = includeOutfit ? this.activeOutfit?.headBounds : undefined;
+    if (headwear && !headwear.isEmpty()) {
+      for (const x of [headwear.min.x, headwear.max.x]) {
+        for (const y of [headwear.min.y, headwear.max.y]) {
+          for (const z of [headwear.min.z, headwear.max.z]) {
+            this.point.set(x, y, z).applyMatrix4(this.head.matrixWorld);
+            expand();
+          }
+        }
+      }
     }
     return bounds;
   }
@@ -445,10 +510,13 @@ export class HachiwareModel3D {
 
   updateArm(index: number, point: (u: number, out: THREE.Vector3) => void, worldSpace = true): void {
     if (worldSpace) this.fromWorld.copy(this.root.matrixWorld).invert();
+    const sleeved = Boolean(this.activeOutfit?.sleeveMaterial);
     this.arms[index].update((u, out) => {
       point(u, out);
       if (worldSpace) out.applyMatrix4(this.fromWorld);
-    }, (u) => .077 * roundedEnd(u, .71));
+    }, (u) => sleeved
+      ? mix(.15, .102, u) * roundedEnd(u, .83)
+      : .077 * roundedEnd(u, .71));
     this.arms[index].mesh.geometry.computeVertexNormals();
   }
 

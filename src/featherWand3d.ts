@@ -190,6 +190,10 @@ class HachiwareWandActor implements WandActor {
   private readonly wrist = new THREE.Vector3();
   private readonly target = new THREE.Vector3();
 
+  setOutfit(outfit?: string | null): void {
+    this.model.setOutfit(outfit);
+  }
+
   addTo(scene: THREE.Scene): void {
     this.model.shadow.rotation.x = 0;
     scene.add(this.model.shadow, this.model.root);
@@ -266,6 +270,7 @@ export class FeatherWandScene3D {
   private readonly camera = new THREE.OrthographicCamera(0, 960, 540, 0, .1, 1800);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly actors = new Map<WandCatId, WandActor>();
+  private hachiwareOutfit?: string | null;
   private readonly ear = createCatEarGeometry();
   private readonly foot = makePlushPawGeo();
   private readonly shadow = makeShadow();
@@ -290,6 +295,12 @@ export class FeatherWandScene3D {
     this.camera.top = game.height;
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
+  }
+
+  setHachiwareOutfit(outfit?: string | null): void {
+    this.hachiwareOutfit = outfit;
+    const actor = this.actors.get('hachiware');
+    if (actor instanceof HachiwareWandActor) actor.setOutfit(outfit);
   }
 
   referenceHeadHeight(game: FeatherWand): number {
@@ -320,6 +331,7 @@ export class FeatherWandScene3D {
     if (!actor) {
       actor = id === HACHIWARE.id ? new HachiwareWandActor()
         : new WandActor3D(id, this.shadow, this.ear, this.foot);
+      if (actor instanceof HachiwareWandActor) actor.setOutfit(this.hachiwareOutfit);
       actor.addTo(this.scene);
       this.actors.set(id, actor);
     }

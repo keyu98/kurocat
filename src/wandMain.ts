@@ -3,8 +3,14 @@ import { listen } from '@tauri-apps/api/event';
 import { FeatherWand } from './featherWand';
 import { FeatherWandScene3D } from './featherWand3d';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU } from './catSkins';
+import { connectDesktopOutfits } from './officialHachiwareOutfits';
+import { effectiveHachiwareOutfit, watchHachiwareHoliday, type HachiwareOutfitSettings } from './hachiwareOutfits';
 
-interface Appearance { catBreed: string; scale: number; keyboardLayout?: string }
+interface Appearance extends HachiwareOutfitSettings {
+  catBreed: string;
+  scale: number;
+  keyboardLayout?: string;
+}
 interface Session extends Appearance { spawnX: number; spawnY: number; headHeight?: number | null }
 interface Cursor { x: number; y: number; inside: boolean }
 
@@ -29,9 +35,11 @@ function resize(): void {
 }
 
 function setAppearance(settings: Appearance, spawn?: { x: number; y: number }): void {
-  if (applied?.catBreed === settings.catBreed && applied.scale === settings.scale &&
-    applied.keyboardLayout === settings.keyboardLayout) return;
+  scene?.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);
+  const previous = applied;
   applied = settings;
+  if (previous?.catBreed === settings.catBreed && previous.scale === settings.scale &&
+    previous.keyboardLayout === settings.keyboardLayout) return;
   game.setAppearance(settings.catBreed, settings.scale, spawn);
   const height = scene?.referenceHeadHeight(game) ?? 0;
   const measured = initial && initial.headHeight && initial.catBreed === settings.catBreed &&
@@ -92,6 +100,11 @@ async function start(): Promise<void> {
   initial = session;
   resize();
   setAppearance(session, { x: session.spawnX, y: session.spawnY });
+  const syncOutfit = () => {
+    if (applied) rendering.setHachiwareOutfit(effectiveHachiwareOutfit(applied).id);
+  };
+  void connectDesktopOutfits(syncOutfit);
+  watchHachiwareHoliday(syncOutfit);
   status.hidden = false;
   rendering.draw(game);
   window.addEventListener('resize', resize);

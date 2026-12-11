@@ -23,7 +23,9 @@ try {
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
-  const page = await browser.newPage({ viewport: { width: 420, height: 440 }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({
+    viewport: { width: 420, height: 440 }, deviceScaleFactor: 1, timezoneId: 'Asia/Shanghai',
+  });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (line) => { if (line.type() === 'error') errors.push(line.text()); });
@@ -36,6 +38,8 @@ try {
       scale: 1, clickThroughLocked: false, alwaysOnTop: true, showKeyBubbles: true,
       soundEnabled: false, renderMode: '3d', keyboardLayout: '65', keyboardOrientation: 'viewer', tailKeyIds: [],
       facingAngle: Number(sessionStorage.getItem('testFacingAngle') ?? 0),
+      hachiwareOutfit: sessionStorage.getItem('testHachiwareOutfit'),
+      hachiwareHolidayOutfits: sessionStorage.getItem('testHachiwareHolidayOutfits') !== 'false' ? undefined : false,
       hideHachiwareDeskProps: sessionStorage.getItem('testHideHachiwareDeskProps') === 'true',
     };
     window.sendNative = (event, payload) => {
@@ -69,6 +73,14 @@ try {
         }
       };
     }
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+      unregisterListener(event, id) {
+        const remaining = (listeners.get(event) ?? []).filter((listener) => listener !== id);
+        if (remaining.length) listeners.set(event, remaining);
+        else listeners.delete(event);
+        callbacks.delete(id);
+      },
+    };
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
       transformCallback(fn) { callbacks.set(++next, fn); return next; },
@@ -76,6 +88,7 @@ try {
       async invoke(cmd, args) {
         if (cmd === 'get_settings') return settings;
         if (cmd === 'get_cats') return [];
+        if (cmd === 'get_official_outfits' || cmd === 'get_installed_outfits') return [];
         if (cmd === 'get_screenshot_shortcut') {
           return settings.catBreed === 'hachiware'
             ? { shortcut: sessionStorage.getItem('testScreenshotShortcut') ?? 'CommandOrControl+Shift+9', warning: null }
@@ -161,6 +174,8 @@ try {
         }
         if (cmd === 'update_settings') {
           sessionStorage.setItem('testHideHachiwareDeskProps', String(Boolean(args.patch.hideHachiwareDeskProps)));
+          sessionStorage.setItem('testHachiwareOutfit', args.patch.hachiwareOutfit ?? 'classic');
+          sessionStorage.setItem('testHachiwareHolidayOutfits', String(args.patch.hachiwareHolidayOutfits !== false));
           sessionStorage.setItem('testFacingAngle', String(args.patch.facingAngle));
           updateTestSettings(args.patch);
           return settings;
@@ -270,7 +285,7 @@ try {
     window.advance = (seconds) => {
       for (let i = 0; i < Math.round(seconds * 60); i++) g.update(1 / 60);
       g.renderer.render(g.scene, g.camera);
-      g.edgePeek?.render(g.desktopHeads(), g.mirrored);
+      g.edgePeek?.render(g.desktopHeads(true), g.mirrored);
     };
     window.press = (vk, repeat = false) => sendNative('kuro-input', { kind: 'keyDown', vk, repeat });
     window.release = (vk) => sendNative('kuro-input', { kind: 'keyUp', vk });
@@ -538,6 +553,9 @@ try {
   }
   await canvas.click({ button: 'right' });
   const hachiware = page.locator('[data-breed="hachiware"]');
+  const outfitEntry = page.getByRole('button', { name: '装扮', exact: true });
+  const outfitPanel = page.getByRole('region', { name: '装扮', exact: true });
+  const currentOutfit = page.locator('#hachiware-outfit-current');
   await page.evaluate(() => updateTestSettings({ collarColor: 'red', headPatSwatChance: 1 }));
   await page.evaluate(() => {
     window.peekBounds = [];
@@ -547,11 +565,28 @@ try {
   await page.locator('#pet-canvas-3d[data-edge-peek="left"]').waitFor();
   if (hachiwareOnly) {
     assert.equal(await page.title(), 'KuroCat 小八版');
-    assert.deepEqual(await page.locator('[data-breed]').evaluateAll((buttons) => buttons.map((button) => button.dataset.breed)), ['hachiware']);
-    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#cat-picker-row').count(), 0);
+  } else {
+    await outfitEntry.waitFor({ state: 'hidden' });
+    await hachiware.click();
     await page.locator('#context-menu').waitFor({ state: 'hidden' });
-  } else await hachiware.click();
-  assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
+    await canvas.click({ button: 'right' });
+  }
+  await outfitPanel.waitFor({ state: 'hidden' });
+  await outfitEntry.click();
+  await outfitPanel.waitFor();
+  const classicOutfit = page.getByRole('button', { name: '原版', exact: true });
+  const holidayOutfits = page.getByRole('switch', { name: '节日自动换装', exact: true });
+  assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'true', 'Older settings default to automatic holiday outfits');
+  assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true', 'Uninstalled outfits are not selectable');
+  await page.keyboard.press('Escape');
+  await outfitEntry.waitFor();
+  await outfitPanel.waitFor({ state: 'hidden' });
+  assert.equal(await outfitEntry.evaluate((button) => button === document.activeElement), true);
+  assert.equal(await currentOutfit.textContent(), '原版');
+  if (!hachiwareOnly) assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
+  await page.keyboard.press('Escape');
+  await page.locator('#context-menu').waitFor({ state: 'hidden' });
   assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
   assert.match(await page.locator('#swat-chance-row').getAttribute('class'), /\bhidden\b/);
   for (const edge of ['left', 'right', 'top', 'bottom']) {
@@ -1419,6 +1454,19 @@ try {
   await page.goto(`http://127.0.0.1:${port}/menu.html?appearance=hachiware`);
   assert.equal(await hidePropsButton.getAttribute('aria-pressed'), 'true');
   await hidePropsButton.click();
+  await outfitEntry.click();
+  await outfitPanel.waitFor();
+  await mirrorButton.waitFor({ state: 'hidden' });
+  await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'unavailable-outfit' }));
+  assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
+  await holidayOutfits.click();
+  await page.reload();
+  await outfitEntry.click();
+  assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'false', 'Disabling the holiday setting survives reload');
+  await holidayOutfits.click();
+  await outfitPanel.getByRole('button', { name: '返回', exact: true }).click();
+  await outfitEntry.waitFor();
+  await outfitPanel.waitFor({ state: 'hidden' });
   const shortcutButton = page.getByRole('button', { name: /更改截图快捷键/ });
   const shortcutHint = page.locator('#screenshot-hint');
   await shortcutButton.waitFor();
@@ -1449,19 +1497,22 @@ try {
   if (!hachiwareOnly) {
     await page.locator('[data-breed="tudou"]').click();
     await shortcutButton.waitFor({ state: 'hidden' });
+    await outfitEntry.waitFor({ state: 'hidden' });
   }
   await page.locator('#btn-check-update').click();
   assert.match(await page.locator('#update-hint').textContent(), /更新 v5\.1\.2/);
   await page.locator('#btn-check-update').click();
   assert.deepEqual(await page.evaluate(() => installCalls), [{ version: '5.1.2' }]);
   if (hachiwareOnly) {
-    assert.deepEqual(await page.locator('[data-breed]').evaluateAll((buttons) => buttons.map((button) => button.dataset.breed)), ['hachiware']);
+    assert.equal(await page.locator('#cat-picker-row').count(), 0);
+    await outfitEntry.waitFor();
   } else {
     await page.locator('[data-breed="hachiware"]').click();
     assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
     assert.match(await page.locator('#swat-chance-row').getAttribute('class'), /\bhidden\b/);
     await page.locator('[data-breed="tudou-facai"]').click();
     assert.match(await page.locator('[data-breed="tudou-facai"]').getAttribute('class'), /\bactive\b/);
+    await outfitEntry.waitFor({ state: 'hidden' });
   }
   if (hachiwareOnly) {
     assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
@@ -1564,32 +1615,34 @@ try {
     await page.goto(`http://127.0.0.1:${port}/wand.html?appearance=${appearance}`);
     await page.locator('#wand-status').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#wand-names').textContent(), `${names} · Esc 退出`);
-    const rendered = await page.evaluate(() => new Promise((resolve) => {
-      const gl = document.querySelector('#wand-canvas').getContext('webgl2');
-      if (!gl) return resolve(false);
-      requestAnimationFrame(() => {
-        const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
-        const pixels = new Uint8Array(w * h * 4);
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        let opaque = 0;
-        let clear = 0;
-        for (let i = 3; i < pixels.length; i += 4) {
-          if (pixels[i] > 220) opaque += 1;
-          if (pixels[i] === 0) clear += 1;
-        }
-        resolve(opaque > 2500 && clear > opaque * 8);
-      });
-    }));
-    assert.ok(rendered, `${appearance} renders 3D cats into a transparent canvas`);
-    if (appearance === 'hachiware') {
-      await page.evaluate(async () => {
-        const { FeatherWandScene3D } = await import('/src/featherWand3d.ts');
-        const draw = FeatherWandScene3D.prototype.draw;
+    const rendered = await page.evaluate(async () => {
+      const { FeatherWandScene3D } = await import('/src/featherWand3d.ts');
+      const draw = FeatherWandScene3D.prototype.draw;
+      return new Promise((resolve) => {
+        let sampled = false;
         FeatherWandScene3D.prototype.draw = function (game) {
           window.wandState = { scene: this, game };
           draw.call(this, window.wandReplay ?? game);
+          if (sampled) return;
+          sampled = true;
+          // Read the same render before the browser can clear the WebGL drawing buffer.
+          const gl = this.renderer.getContext();
+          const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+          const pixels = new Uint8Array(w * h * 4);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          let opaque = 0;
+          let clear = 0;
+          for (let i = 3; i < pixels.length; i += 4) {
+            if (pixels[i] > 220) opaque += 1;
+            if (pixels[i] === 0) clear += 1;
+          }
+          resolve({ opaque, clear });
         };
       });
+    });
+    assert.ok(rendered.opaque > 2500 && rendered.clear > rendered.opaque * 8,
+      `${appearance} renders 3D cats into a transparent canvas: ${JSON.stringify(rendered)}`);
+    if (appearance === 'hachiware') {
       await page.waitForFunction(() => window.wandState?.scene.actors.get('hachiware')?.model.coat.isSkinnedMesh);
       assert.deepEqual(await page.evaluate(() => wandState.game.cats.map(({ id }) => id)), ['hachiware']);
       if (capture) {
@@ -1626,23 +1679,35 @@ try {
       await page.setViewportSize({ width, height });
       await page.goto(`http://127.0.0.1:${port}/wand.html?appearance=tudou&size-check`);
       await page.locator('#wand-status').waitFor({ state: 'visible' });
-      heights.push(await page.evaluate(() => new Promise((resolve) => {
+      heights.push(await page.evaluate(async () => {
+        const { FeatherWandScene3D } = await import('/src/featherWand3d.ts');
         const gl = document.querySelector('#wand-canvas').getContext('webgl2');
-        requestAnimationFrame(() => {
-          const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
-          const pixels = new Uint8Array(w * h * 4);
-          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-          let bottom = h;
-          let top = -1;
-          for (let i = 3; i < pixels.length; i += 4) {
-            if (pixels[i] < 220) continue;
-            const y = Math.floor(i / (w * 4));
-            bottom = Math.min(bottom, y);
-            top = y;
-          }
-          resolve(top - bottom + 1);
+        const draw = FeatherWandScene3D.prototype.draw;
+        return new Promise((resolve, reject) => {
+          const deadline = setTimeout(() => {
+            FeatherWandScene3D.prototype.draw = draw;
+            reject(new Error('The wand scene did not render'));
+          }, 5000);
+          // Read the buffer immediately after the scene draws, before the browser clears it.
+          FeatherWandScene3D.prototype.draw = function (...args) {
+            draw.apply(this, args);
+            clearTimeout(deadline);
+            FeatherWandScene3D.prototype.draw = draw;
+            const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+            const pixels = new Uint8Array(w * h * 4);
+            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            let bottom = h;
+            let top = -1;
+            for (let i = 3; i < pixels.length; i += 4) {
+              if (pixels[i] < 220) continue;
+              const y = Math.floor(i / (w * 4));
+              bottom = Math.min(bottom, y);
+              top = y;
+            }
+            resolve(top - bottom + 1);
+          };
         });
-      })));
+      }));
     }
     assert.ok(heights[0] > 100 && Math.abs(heights[0] - heights[1]) <= 2, JSON.stringify(heights));
   }
@@ -1732,13 +1797,17 @@ try {
     await page.waitForFunction(() => fishingState.scene.pets.length === 2);
     await page.evaluate(() => updateTestSettings({ catBreed: 'hachiware' }));
     await page.waitForFunction(() => fishingState.scene.pets.length === 1 && fishingState.scene.pets[0].model.coat.isSkinnedMesh);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
   } else {
-    await page.goto(`http://127.0.0.1:${port}/fishing-journal.html`);
+    // Stop the fishing renderer before reusing this page for the journal window.
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await page.goto(`http://127.0.0.1:${port}/fishing-journal.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('#guide-progress')?.textContent.startsWith('已发现 0/'));
   }
 
   await page.setViewportSize({ width: 420, height: 440 });
-  await page.goto(`http://127.0.0.1:${port}/obs.html?collar=red${hachiwareOnly ? '' : '&breed=hachiware'}`);
+  await page.goto(`http://127.0.0.1:${port}/obs.html?collar=red${hachiwareOnly ? '' : '&breed=hachiware'}`,
+    { waitUntil: 'domcontentloaded' });
   await page.locator('#obs-canvas-3d').waitFor({ state: 'visible' });
   await page.evaluate(async () => {
     const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
@@ -1748,6 +1817,7 @@ try {
     KuroCatEngine3D.prototype.resize = function () { window.obsEngine = this; resize.call(this); };
     try { window.dispatchEvent(new Event('resize')); }
     finally { KuroCatEngine3D.prototype.resize = resize; }
+    emitObs('state', {});
     const random = Math.random;
     Math.random = () => .1;
     try {

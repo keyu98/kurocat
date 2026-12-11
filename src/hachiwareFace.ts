@@ -32,7 +32,8 @@ export const hachiwareFaceShader = `
 
   vec3 paintHachiwareFace(vec3 base, vec2 p, float deskExpression) {
     if (uFocusTongue != 0) return paintFocusFace(base, p);
-    float side = sign(p.x);
+    // At x == 0 the eye must still have a side, or it is drawn on the centerline.
+    float side = p.x < 0.0 ? -1.0 : 1.0;
     vec2 mirrored = vec2(abs(p.x), p.y);
     bool idleSmile = uExpression == ${expression.idleSmile};
     vec2 gazeOffset = idleSmile ? vec2(uFace.y * 0.040, uFace.z * 0.026) : vec2(uFace.y * 0.020, uFace.z * 0.012);
