@@ -210,17 +210,18 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
   if (!ctx) return;
   let lastBounds = '';
   let lastSent = -Infinity;
-  const render = (heads: HeadBounds[], mirrored: boolean) => {
+  const render = (heads: HeadBounds[], mirrored: boolean, headwear?: HeadBounds) => {
     const { clientWidth: width, clientHeight: height } = canvas3d;
     if (!width || !height) return;
     if (peekCanvas.width !== canvas3d.width) peekCanvas.width = canvas3d.width;
     if (peekCanvas.height !== canvas3d.height) peekCanvas.height = canvas3d.height;
     ctx.setTransform(peekCanvas.width / width, 0, 0, peekCanvas.height / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const frames = heads.map(([left, top, right, bottom], index) => {
-      const head: HeadBounds = mirrored ? [1 - right, top, 1 - left, bottom] : [left, top, right, bottom];
-      return placeCatAtEdge(edge, head, width, height, heads.length === 1 ? 0.5 : index === 0 ? 0.30 : 0.70);
-    });
+    const orient = ([left, top, right, bottom]: HeadBounds): HeadBounds =>
+      mirrored ? [1 - right, top, 1 - left, bottom] : [left, top, right, bottom];
+    const outfitCrop = headwear && orient(headwear);
+    const frames = heads.map((head, index) =>
+      placeCatAtEdge(edge, orient(head), width, height, heads.length === 1 ? 0.5 : index === 0 ? 0.30 : 0.70, outfitCrop));
     peekFrames = frames;
     const skins = heads.length === 2 ? duoCooperationSkins(catList)
       : [catList.find((cat) => cat.id === settings.catBreed)];

@@ -285,7 +285,7 @@ try {
     window.advance = (seconds) => {
       for (let i = 0; i < Math.round(seconds * 60); i++) g.update(1 / 60);
       g.renderer.render(g.scene, g.camera);
-      g.edgePeek?.render(g.desktopHeads(true), g.mirrored);
+      g.edgePeek?.render(g.desktopHeads(), g.mirrored);
     };
     window.press = (vk, repeat = false) => sendNative('kuro-input', { kind: 'keyDown', vk, repeat });
     window.release = (vk) => sendNative('kuro-input', { kind: 'keyUp', vk });

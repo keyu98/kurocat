@@ -284,6 +284,26 @@ try {
   });
   await desktop.locator('#edge-peek-canvas').waitFor({ state: 'visible' });
   await assertWorn(desktop);
+  for (const [edge, rx, ry] of [['left', .1, .5], ['right', .9, .5], ['top', .5, .1], ['bottom', .5, .9]]) {
+    await desktop.evaluate((edge) => window.sendNative('kuro-edge-peek', edge), edge);
+    await desktop.locator(`#pet-canvas-3d[data-edge-peek="${edge}"]`).waitFor();
+    const peekFrame = await desktop.evaluate(async ({ edge, rx, ry }) => {
+      const { placeCatAtEdge } = await import('/src/screenEdgePeek.ts');
+      const engine = window.testEngine;
+      const { clientWidth: width, clientHeight: height } = document.querySelector('#pet-canvas-3d');
+      const [bounds] = engine.desktopHeads();
+      const normal = placeCatAtEdge(edge, bounds, width, height, .5);
+      const dressed = placeCatAtEdge(edge, bounds, width, height, .5, engine.hachiware.projectHeadwear(engine.camera));
+      const expected = normal.sourceNdc(rx, ry);
+      const actual = engine.edgePeek.cursorAt(0, rx, ry);
+      return {
+        anchorDelta: Math.hypot(expected[0] - actual[0], expected[1] - actual[1]),
+        pawDelta: Math.max(...normal.paws.flatMap((paw, i) => [Math.abs(paw.x - dressed.paws[i].x), Math.abs(paw.y - dressed.paws[i].y)])),
+      };
+    }, { edge, rx, ry });
+    assert.ok(peekFrame.anchorDelta < .025, `The raincoat uses the bare-head bezel anchor on the ${edge} edge`);
+    assert.ok(peekFrame.pawDelta < .001, `The raincoat keeps the bare-head paw placement on the ${edge} edge`);
+  }
   await desktop.close();
 
   for (const mode of ['wand', 'fishing']) {
