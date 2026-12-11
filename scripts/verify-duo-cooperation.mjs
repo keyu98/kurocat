@@ -577,8 +577,19 @@ try {
   await outfitPanel.waitFor();
   const classicOutfit = page.getByRole('button', { name: '原版', exact: true });
   const holidayOutfits = page.getByRole('switch', { name: '节日自动换装', exact: true });
+  const localOutfitsTab = outfitPanel.getByRole('tab', { name: /本地装扮/ });
+  const marketOutfitsTab = outfitPanel.getByRole('tab', { name: '装扮市场', exact: true });
+  await localOutfitsTab.waitFor();
+  assert.equal(await localOutfitsTab.getAttribute('aria-selected'), 'true', 'Local outfits tab is selected by default');
+  await marketOutfitsTab.click();
+  assert.equal(await page.getByRole('button', { name: '全部更新', exact: true }).isDisabled(), true);
+  await localOutfitsTab.click();
   assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'true', 'Older settings default to automatic holiday outfits');
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true', 'Uninstalled outfits are not selectable');
+  await page.waitForFunction(() => {
+    const preview = document.querySelector('#hachiware-outfit-entry-thumb img');
+    return preview?.naturalWidth > 0;
+  });
   await page.keyboard.press('Escape');
   await outfitEntry.waitFor();
   await outfitPanel.waitFor({ state: 'hidden' });

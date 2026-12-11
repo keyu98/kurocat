@@ -41,10 +41,14 @@
             <div class="breed-pills" id="breed-pills"></div>
           </div>
           <div id="hachiware-outfit-entry" hidden>
-            <button class="menu-item" id="hachiware-outfit-open" type="button" aria-controls="hachiware-outfit-panel"
+            <button class="menu-item outfit-entry-card" id="hachiware-outfit-open" type="button" aria-controls="hachiware-outfit-panel"
               aria-labelledby="hachiware-outfit-entry-label" aria-describedby="hachiware-outfit-current">
-              <span id="hachiware-outfit-entry-label">装扮</span>
-              <span class="menu-hint"><span id="hachiware-outfit-current"></span> <span aria-hidden="true">›</span></span>
+              <span class="outfit-entry-thumb" id="hachiware-outfit-entry-thumb" aria-hidden="true"></span>
+              <span class="outfit-entry-text">
+                <span class="outfit-entry-title" id="hachiware-outfit-entry-label">装扮</span>
+                <span class="outfit-entry-subtitle">当前装扮：<span id="hachiware-outfit-current"></span></span>
+              </span>
+              <span class="outfit-entry-action" aria-hidden="true">更换 <span>›</span></span>
             </button>
           </div>
 
@@ -300,14 +304,27 @@
             <span>节日自动换装</span>
             <span class="menu-check" aria-hidden="true"></span>
           </button>
-          <p id="hachiware-holiday-status" class="outfit-holiday-status" role="status" hidden>节日装扮生效中，关闭后可手动选择。</p>
-          <div id="hachiware-outfit-list" role="group" aria-labelledby="hachiware-outfit-label"></div>
-          <div class="menu-sep"></div>
-          <button class="menu-item" id="official-outfits-refresh" type="button">
-            <span>官方装扮</span><span class="menu-hint" aria-hidden="true">刷新</span>
-          </button>
-          <div id="official-outfits-list" role="group" aria-label="官方装扮"></div>
-          <div class="outfit-holiday-status" id="official-outfits-status" role="status"></div>
+          <p id="hachiware-holiday-status" class="outfit-section-status" role="status" hidden>节日装扮生效中，关闭后可手动选择。</p>
+          <div class="outfit-tabs" role="tablist" aria-label="装扮分类">
+            <button type="button" class="outfit-tab active" id="local-outfits-tab" role="tab" aria-selected="true"
+              aria-controls="local-outfits-panel">本地装扮 <span id="local-outfits-count">0</span></button>
+            <button type="button" class="outfit-tab" id="official-outfits-tab" role="tab" aria-selected="false"
+              aria-controls="official-outfits-panel" tabindex="-1">装扮市场</button>
+          </div>
+          <div id="local-outfits-panel" role="tabpanel" aria-labelledby="local-outfits-tab">
+            <button type="button" class="outfit-primary-btn" id="local-outfits-download-all" disabled>一键下载全部</button>
+            <div id="hachiware-outfit-list" role="group" aria-label="已下载装扮"></div>
+            <button type="button" class="outfit-gallery-link" id="local-outfits-gallery">在发布页查看实机渲染 <span aria-hidden="true">›</span></button>
+          </div>
+          <div id="official-outfits-panel" role="tabpanel" aria-labelledby="official-outfits-tab" hidden>
+            <div class="outfit-market-toolbar">
+              <button type="button" class="outfit-action-btn" id="official-outfits-update-all" title="已下载的官方装扮均为最新版本" disabled>全部更新</button>
+              <button type="button" class="outfit-action-btn" id="official-outfits-refresh" aria-label="刷新装扮市场">刷新目录</button>
+            </div>
+            <div id="official-outfits-list" role="group" aria-label="官方装扮"></div>
+            <button type="button" class="outfit-gallery-link" id="market-outfits-gallery">在发布页查看全部实机渲染 <span aria-hidden="true">›</span></button>
+          </div>
+          <div class="outfit-section-status" id="outfit-panel-status" role="status"></div>
         </div>
       </section>
     </div>
