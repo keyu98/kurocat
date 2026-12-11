@@ -540,6 +540,9 @@ try {
   }
   await canvas.click({ button: 'right' });
   const hachiware = page.locator('[data-breed="hachiware"]');
+  const outfitEntry = page.getByRole('button', { name: '装扮', exact: true });
+  const outfitPanel = page.getByRole('region', { name: '装扮', exact: true });
+  const currentOutfit = page.locator('#hachiware-outfit-current');
   await page.evaluate(() => updateTestSettings({ collarColor: 'red', headPatSwatChance: 1 }));
   await page.evaluate(() => {
     window.peekBounds = [];
@@ -547,11 +550,18 @@ try {
     advance(0.2);
   });
   await page.locator('#pet-canvas-3d[data-edge-peek="left"]').waitFor();
-  if (!hachiwareOnly) {
-    await page.locator('[data-breed="hachiware"]').click();
+  if (hachiwareOnly) {
+    assert.equal(await page.title(), 'KuroCat 小八版');
+    assert.equal(await page.locator('#cat-picker-row').count(), 0);
+  } else {
+    await outfitEntry.waitFor({ state: 'hidden' });
+    await hachiware.click();
     await page.locator('#context-menu').waitFor({ state: 'hidden' });
     await canvas.click({ button: 'right' });
   }
+  await outfitPanel.waitFor({ state: 'hidden' });
+  await outfitEntry.click();
+  await outfitPanel.waitFor();
   const christmasOutfit = page.getByRole('button', { name: '圣诞装扮', exact: true });
   const classicOutfit = page.getByRole('button', { name: '原版', exact: true });
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
@@ -562,13 +572,14 @@ try {
     const outfit = g.hachiware.head.getObjectByName('圣诞装扮');
     return outfit?.parent === g.hachiware.head && g.desktopHeads(true)[0][1] < g.desktopHeads()[0][1];
   }), 'Christmas headwear follows the head bone and extends the edge-peek crop');
-  if (hachiwareOnly) {
-    assert.equal(await page.title(), 'KuroCat 小八版');
-    assert.deepEqual(await page.locator('[data-breed]').evaluateAll((buttons) => buttons.map((button) => button.dataset.breed)), ['hachiware']);
-  }
+  await page.keyboard.press('Escape');
+  await outfitEntry.waitFor();
+  await outfitPanel.waitFor({ state: 'hidden' });
+  assert.equal(await outfitEntry.evaluate((button) => button === document.activeElement), true);
+  assert.equal(await currentOutfit.textContent(), '圣诞装扮');
+  if (!hachiwareOnly) assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
   await page.keyboard.press('Escape');
   await page.locator('#context-menu').waitFor({ state: 'hidden' });
-  assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
   assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
   assert.match(await page.locator('#swat-chance-row').getAttribute('class'), /\bhidden\b/);
   for (const edge of ['left', 'right', 'top', 'bottom']) {
@@ -1436,12 +1447,19 @@ try {
   await page.goto(`http://127.0.0.1:${port}/menu.html?appearance=hachiware`);
   assert.equal(await hidePropsButton.getAttribute('aria-pressed'), 'true');
   await hidePropsButton.click();
-  assert.equal(await christmasOutfit.getAttribute('aria-pressed'), 'true', 'The outfit survives window reload');
+  assert.equal(await currentOutfit.textContent(), '圣诞装扮', 'The outfit survives window reload');
+  await outfitEntry.click();
+  await outfitPanel.waitFor();
+  await mirrorButton.waitFor({ state: 'hidden' });
+  assert.equal(await christmasOutfit.getAttribute('aria-pressed'), 'true');
   await classicOutfit.click();
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
   await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'unavailable-outfit' }));
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
   await christmasOutfit.click();
+  await outfitPanel.getByRole('button', { name: '返回', exact: true }).click();
+  await outfitEntry.waitFor();
+  await outfitPanel.waitFor({ state: 'hidden' });
   const shortcutButton = page.getByRole('button', { name: /更改截图快捷键/ });
   const shortcutHint = page.locator('#screenshot-hint');
   await shortcutButton.waitFor();
@@ -1472,19 +1490,22 @@ try {
   if (!hachiwareOnly) {
     await page.locator('[data-breed="tudou"]').click();
     await shortcutButton.waitFor({ state: 'hidden' });
+    await outfitEntry.waitFor({ state: 'hidden' });
   }
   await page.locator('#btn-check-update').click();
   assert.match(await page.locator('#update-hint').textContent(), /更新 v5\.1\.2/);
   await page.locator('#btn-check-update').click();
   assert.deepEqual(await page.evaluate(() => installCalls), [{ version: '5.1.2' }]);
   if (hachiwareOnly) {
-    assert.deepEqual(await page.locator('[data-breed]').evaluateAll((buttons) => buttons.map((button) => button.dataset.breed)), ['hachiware']);
+    assert.equal(await page.locator('#cat-picker-row').count(), 0);
+    await outfitEntry.waitFor();
   } else {
     await page.locator('[data-breed="hachiware"]').click();
     assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
     assert.match(await page.locator('#swat-chance-row').getAttribute('class'), /\bhidden\b/);
     await page.locator('[data-breed="tudou-facai"]').click();
     assert.match(await page.locator('[data-breed="tudou-facai"]').getAttribute('class'), /\bactive\b/);
+    await outfitEntry.waitFor({ state: 'hidden' });
   }
   if (hachiwareOnly) {
     assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);

@@ -5,7 +5,7 @@ import { normalizeSwatChance } from './headPatSwat';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
-import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DEFAULT_OBS_PORT, HACHIWARE, INTERACTION_MODES, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
+import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DEFAULT_OBS_PORT, HACHIWARE, HACHIWARE_EDITION, INTERACTION_MODES, PET_EDITION_NAME, SINGLE_CAT_SKIN, requires3D, resolveCatRenderMode, supportsHeadPatSwat, type CatSkinConfig } from './catSkins';
 import { toggleFeatherWand } from './wandMenu';
 import type { KeyboardLayoutId } from './keyboardLayout';
 import { bindFacingAngleSlider } from './facingAngleSlider';
@@ -113,7 +113,8 @@ let activeTab: MenuTabId = 'appearance';
 
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
 const tabBodyEl = document.getElementById('menu-tab-body') as HTMLDivElement | null;
-const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;
+if (HACHIWARE_EDITION) document.getElementById('cat-picker-row')?.remove();
+const breedPillsEl = document.getElementById('breed-pills');
 const scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement;
 const scaleValueEl = document.getElementById('scale-value') as HTMLButtonElement;
 const facingAngleRow = document.getElementById('facing-angle-row');
@@ -121,7 +122,7 @@ const syncFacingAngleSlider = bindFacingAngleSlider(
   (angle) => { void invoke('preview_facing_angle', { angle }); },
   (angle) => { void applySettingsPatch({ facingAngle: angle }); },
 );
-const syncHachiwareOutfitMenu = bindHachiwareOutfitMenu(
+const hachiwareOutfitMenu = bindHachiwareOutfitMenu(menuEl,
   (hachiwareOutfit) => { void applySettingsPatch({ hachiwareOutfit }); },
 );
 const syncMouseRestSlider = bindMouseRestSlider(
@@ -166,6 +167,7 @@ function renderFooterUpdateState(customLabel?: string, ready = false): void {
 }
 
 function closeMenu(): void {
+  hachiwareOutfitMenu.close();
   void invoke('close_context_menu');
 }
 
@@ -307,7 +309,7 @@ function syncUI(): void {
     soundBtnEl.classList.toggle('hidden', activeCat?.id === HACHIWARE.id);
   }
   document.getElementById('hachiware-controls')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
-  syncHachiwareOutfitMenu(settings.hachiwareOutfit);
+  hachiwareOutfitMenu.sync(settings.hachiwareOutfit, activeCat?.id === HACHIWARE.id);
   document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
   document.getElementById('btn-toggle-hide-hachiware-desk-props')?.setAttribute('aria-pressed', String(Boolean(settings.hideHachiwareDeskProps)));
   document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
@@ -509,7 +511,7 @@ async function bootstrap(): Promise<void> {
   document.getElementById('btn-close-menu')?.addEventListener('click', () => closeMenu());
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeMenu();
+    if (e.key === 'Escape' && !hachiwareOutfitMenu.close(true)) closeMenu();
   });
 
   if (scaleSliderEl) {
@@ -719,6 +721,7 @@ async function bootstrap(): Promise<void> {
   });
 
   await listen('kuro-menu-opened', async () => {
+    hachiwareOutfitMenu.close();
     try {
       const [latestSettings, latestCats, cachedUpd] = await Promise.all([
         invoke<AppSettings>('get_settings'),

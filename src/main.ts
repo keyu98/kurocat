@@ -12,7 +12,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
-import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, INTERACTION_MODES, HACHIWARE, PET_EDITION_NAME, SINGLE_CAT_SKIN, duoCooperationSkins, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
+import { APP_UPDATES, DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, INTERACTION_MODES, HACHIWARE, HACHIWARE_EDITION, PET_EDITION_NAME, SINGLE_CAT_SKIN, duoCooperationSkins, requires3D, resolveCatRenderMode, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import {
   getKeyboardLayout,
   resolveKeyByVk,
@@ -272,7 +272,8 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
   engine3d?.setEdgePeek({ render, cursorAt: (index, x, y) => peekFrames[index]?.sourceNdc(x, y) });
 }
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
-const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;
+if (HACHIWARE_EDITION) document.getElementById('cat-picker-row')?.remove();
+const breedPillsEl = document.getElementById('breed-pills');
 const scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement;
 const scaleValueEl = document.getElementById('scale-value') as HTMLButtonElement;
 const facingAngleRow = document.getElementById('facing-angle-row');
@@ -280,7 +281,7 @@ const syncFacingAngleSlider = bindFacingAngleSlider(
   (angle) => engine3d?.setFacingAngle(angle),
   (angle) => { void applySettingsPatch({ facingAngle: angle }); },
 );
-const syncHachiwareOutfitMenu = bindHachiwareOutfitMenu(
+const hachiwareOutfitMenu = bindHachiwareOutfitMenu(menuEl,
   (hachiwareOutfit) => { void applySettingsPatch({ hachiwareOutfit }); },
 );
 const syncMouseRestSlider = bindMouseRestSlider(
@@ -556,7 +557,7 @@ function syncMenuUI(): void {
     soundBtnEl.classList.toggle('hidden', activeCat?.id === HACHIWARE.id);
   }
   document.getElementById('hachiware-controls')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
-  syncHachiwareOutfitMenu(settings.hachiwareOutfit);
+  hachiwareOutfitMenu.sync(settings.hachiwareOutfit, activeCat?.id === HACHIWARE.id);
   document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
   document.getElementById('btn-toggle-hide-hachiware-desk-props')?.setAttribute('aria-pressed', String(Boolean(settings.hideHachiwareDeskProps)));
   document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
@@ -622,6 +623,7 @@ function syncTailPickerSelection(): void {
 }
 
 function closeContextMenu(): void {
+  hachiwareOutfitMenu.close();
   if (!menuEl.classList.contains('hidden')) {
     menuEl.classList.add('hidden');
     syncWindowInteractiveState();
@@ -631,6 +633,7 @@ function closeContextMenu(): void {
 }
 
 function openContextMenu(clientX: number, clientY: number): void {
+  hachiwareOutfitMenu.close();
   // Always pop the dedicated non-overlapping side menu window beside the cat so it NEVER blocks the pet!
   if (!menuEl.classList.contains('hidden')) {
     menuEl.classList.add('hidden');
@@ -1415,7 +1418,7 @@ async function bootstrap(): Promise<void> {
     if (tailPickerOpen) {
       // Enter and Space can be selected without activating the focused toolbar button.
       e.preventDefault();
-    } else if (e.key === 'Escape') {
+    } else if (e.key === 'Escape' && !hachiwareOutfitMenu.close(true)) {
       closeContextMenu();
     }
   });
