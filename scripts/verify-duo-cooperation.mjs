@@ -1639,32 +1639,34 @@ try {
     await page.goto(`http://127.0.0.1:${port}/wand.html?appearance=${appearance}`);
     await page.locator('#wand-status').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#wand-names').textContent(), `${names} · Esc 退出`);
-    const rendered = await page.evaluate(() => new Promise((resolve) => {
-      const gl = document.querySelector('#wand-canvas').getContext('webgl2');
-      if (!gl) return resolve(false);
-      requestAnimationFrame(() => {
-        const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
-        const pixels = new Uint8Array(w * h * 4);
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        let opaque = 0;
-        let clear = 0;
-        for (let i = 3; i < pixels.length; i += 4) {
-          if (pixels[i] > 220) opaque += 1;
-          if (pixels[i] === 0) clear += 1;
-        }
-        resolve(opaque > 2500 && clear > opaque * 8);
-      });
-    }));
-    assert.ok(rendered, `${appearance} renders 3D cats into a transparent canvas`);
-    if (appearance === 'hachiware') {
-      await page.evaluate(async () => {
-        const { FeatherWandScene3D } = await import('/src/featherWand3d.ts');
-        const draw = FeatherWandScene3D.prototype.draw;
+    const rendered = await page.evaluate(async () => {
+      const { FeatherWandScene3D } = await import('/src/featherWand3d.ts');
+      const draw = FeatherWandScene3D.prototype.draw;
+      return new Promise((resolve) => {
+        let sampled = false;
         FeatherWandScene3D.prototype.draw = function (game) {
           window.wandState = { scene: this, game };
           draw.call(this, window.wandReplay ?? game);
+          if (sampled) return;
+          sampled = true;
+          // Read the same render before the browser can clear the WebGL drawing buffer.
+          const gl = this.renderer.getContext();
+          const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+          const pixels = new Uint8Array(w * h * 4);
+          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          let opaque = 0;
+          let clear = 0;
+          for (let i = 3; i < pixels.length; i += 4) {
+            if (pixels[i] > 220) opaque += 1;
+            if (pixels[i] === 0) clear += 1;
+          }
+          resolve({ opaque, clear });
         };
       });
+    });
+    assert.ok(rendered.opaque > 2500 && rendered.clear > rendered.opaque * 8,
+      `${appearance} renders 3D cats into a transparent canvas: ${JSON.stringify(rendered)}`);
+    if (appearance === 'hachiware') {
       await page.waitForFunction(() => window.wandState?.scene.actors.get('hachiware')?.model.coat.isSkinnedMesh);
       assert.deepEqual(await page.evaluate(() => wandState.game.cats.map(({ id }) => id)), ['hachiware']);
       assert.ok(await page.evaluate(() => {
