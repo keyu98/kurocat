@@ -265,6 +265,7 @@ export class HachiwareModel3D {
   );
   private outfitKey = 'classic';
   private activeOutfit?: LoadedHachiwareOutfit;
+  private readonly outfitLoads = new Map<string, Promise<boolean>>();
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
   private readonly arms: TaperTube3D[];
@@ -395,24 +396,39 @@ export class HachiwareModel3D {
     if (key === this.outfitKey) return false;
     this.outfitKey = key;
     if (official) {
-      // Keep the current outfit while the verified local model is parsed.
-      void loadOfficialOutfit(official).then((parts) => {
-        if (this.outfitKey !== key) {
-          parts.dispose?.();
-          return;
-        }
-        this.mountOutfit(parts);
-        this.onOutfitReady?.();
-      }).catch((error) => {
-        if (this.outfitKey === key) {
-          this.outfitKey = '';
-          console.warn('无法穿戴官方装扮', error);
-        }
-      });
+      void this.loadOutfit(selection).catch((error) => console.warn('无法穿戴官方装扮', error));
       return false;
     }
     this.mountOutfit();
     return true;
+  }
+
+  async loadOutfit(selection?: string | null): Promise<boolean> {
+    const official = installedOutfit(selection);
+    const key = official ? `${official.id}:${official.sha256}` : 'classic';
+    if (key === this.outfitKey && (!official || this.activeOutfit)) return false;
+    if (this.outfitLoads.get(key)) return this.outfitLoads.get(key)!;
+    this.outfitKey = key;
+    if (!official) {
+      this.mountOutfit();
+      return true;
+    }
+    const pending = loadOfficialOutfit(official).then((parts) => {
+      if (this.outfitKey !== key) {
+        parts.dispose?.();
+        return false;
+      }
+      this.mountOutfit(parts);
+      this.onOutfitReady?.();
+      return true;
+    }).catch((error) => {
+      if (this.outfitKey === key) this.outfitKey = '';
+      throw error;
+    }).finally(() => {
+      this.outfitLoads.delete(key);
+    });
+    this.outfitLoads.set(key, pending);
+    return pending;
   }
 
   poseHead(

@@ -2321,6 +2321,13 @@ export class KuroCatEngine3D {
     if (this.hachiware?.setOutfit(outfit) && this.hachiware.root.visible) this.wakeRendering();
   }
 
+  public async loadHachiwareOutfit(outfit?: string | null): Promise<void> {
+    this.hachiwareOutfit = outfit;
+    if (!this.hachiware) return;
+    const changed = await this.hachiware.loadOutfit(outfit);
+    if (changed && this.hachiware.root.visible) this.wakeRendering();
+  }
+
   public setHachiwareDeskPropsHidden(hidden: boolean): void {
     if (hidden === this.hachiwareDeskPropsHidden) return;
     this.hachiwareDeskPropsHidden = hidden;
