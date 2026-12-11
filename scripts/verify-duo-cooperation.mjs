@@ -1841,7 +1841,9 @@ try {
     await page.evaluate(() => updateTestSettings({ catBreed: 'hachiware' }));
     await page.waitForFunction(() => fishingState.scene.pets.length === 1 && fishingState.scene.pets[0].model.coat.isSkinnedMesh);
   } else {
-    await page.goto(`http://127.0.0.1:${port}/fishing-journal.html`);
+    // Stop the fishing renderer before reusing this page for the journal window.
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await page.goto(`http://127.0.0.1:${port}/fishing-journal.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('#guide-progress')?.textContent.startsWith('已发现 0/'));
   }
 
