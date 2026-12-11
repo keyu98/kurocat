@@ -577,6 +577,9 @@ try {
   await outfitPanel.waitFor();
   const classicOutfit = page.getByRole('button', { name: '原版', exact: true });
   const holidayOutfits = page.getByRole('switch', { name: '节日自动换装', exact: true });
+  await outfitPanel.getByRole('region', { name: '本地装扮', exact: true }).waitFor();
+  await outfitPanel.getByRole('region', { name: '装扮市场', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: '全部更新', exact: true }).isDisabled(), true);
   assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'true', 'Older settings default to automatic holiday outfits');
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true', 'Uninstalled outfits are not selectable');
   await page.keyboard.press('Escape');

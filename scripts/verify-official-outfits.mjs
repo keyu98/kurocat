@@ -68,7 +68,7 @@ try {
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   });
   // Simulate only the native bridge. Render the exact Pages download in each actual application entry.
-  await context.addInitScript(({ outfits, models }) => {
+  await context.addInitScript(({ outfits, models, thumbnails }) => {
     const calls = new Map();
     const events = new Map();
     let next = 0;
@@ -77,7 +77,12 @@ try {
       renderMode: '3d', tailKeyIds: [], hachiwareHolidayOutfits: localStorage.getItem('test-holidays') !== 'false',
       hachiwareOutfit: localStorage.getItem('test-outfit'),
     });
-    const installed = () => outfits.filter(({ id }) => localStorage.getItem(`outfit-installed:${id}`));
+    const remoteCatalog = () => localStorage.getItem('catalog-update')
+      ? outfits.map((item) => ({ ...item, version: item.version + 1, sha256: 'f'.repeat(64) }))
+      : outfits;
+    const installed = () => outfits
+      .filter(({ id }) => localStorage.getItem(`outfit-installed:${id}`))
+      .map((item) => JSON.parse(localStorage.getItem(`outfit-entry:${item.id}`) ?? 'null') ?? item);
     window.sendNative = (event, payload) => {
       for (const id of events.get(event) ?? []) calls.get(id)?.({ payload });
     };
@@ -108,13 +113,25 @@ try {
         if (command === 'get_app_version') return '5.3.0';
         if (command === 'get_official_outfits') {
           if (localStorage.getItem('catalog-offline')) throw new Error('目录暂不可用');
-          return outfits;
+          return remoteCatalog();
         }
         if (command === 'get_installed_outfits') return installed();
-        if (command === 'install_official_outfit' && outfits.some(({ id }) => id === args.id)) {
+        if (command === 'install_official_outfit' && remoteCatalog().some(({ id }) => id === args.id)) {
           localStorage.setItem(`outfit-installed:${args.id}`, '1');
+          localStorage.setItem(`outfit-entry:${args.id}`, JSON.stringify(remoteCatalog().find(({ id }) => id === args.id)));
           window.sendNative('kuro-outfits', installed());
           return installed();
+        }
+        if (command === 'update_official_outfits') {
+          localStorage.setItem('update-all-ids', JSON.stringify(args.ids));
+          for (const id of args.ids) {
+            localStorage.setItem(`outfit-entry:${id}`, JSON.stringify(remoteCatalog().find((item) => item.id === id)));
+          }
+          window.sendNative('kuro-outfits', installed());
+          return installed();
+        }
+        if (command === 'get_outfit_thumbnail' && thumbnails[args.id]) {
+          return Uint8Array.from(atob(thumbnails[args.id]), (c) => c.charCodeAt(0)).buffer;
         }
         if (command === 'get_outfit_model' && installed().some(({ id, sha256 }) => id === args.id && sha256 === args.digest)) {
           return Uint8Array.from(atob(models[args.id]), (c) => c.charCodeAt(0)).buffer;
@@ -140,6 +157,7 @@ try {
   }, {
     outfits: packs.map(({ outfit, png }) => ({ ...outfit, thumbnail: Boolean(png) })),
     models: Object.fromEntries(packs.map(({ outfit, bytes }) => [outfit.id, bytes.toString('base64')])),
+    thumbnails: Object.fromEntries(packs.map(({ outfit, png }) => [outfit.id, png?.toString('base64')])),
   });
   async function setDate(page, date) {
     await page.clock.setFixedTime(date);
@@ -149,18 +167,57 @@ try {
   await menu.clock.setFixedTime(ordinaryDate);
   await menu.goto(`${base}/menu.html`);
   await menu.getByRole('button', { name: '装扮', exact: true }).click();
+  await menu.getByRole('region', { name: '本地装扮', exact: true }).waitFor();
+  await menu.getByRole('region', { name: '装扮市场', exact: true }).waitFor();
+  assert.equal(await menu.locator('#local-outfits-count').textContent(), '0 套已下载');
+  assert.equal(await menu.getByRole('button', { name: '全部更新', exact: true }).isDisabled(), true);
+  await menu.waitForFunction(() => {
+    const classic = document.querySelector('#hachiware-outfit-list img');
+    return classic?.naturalWidth > 0;
+  });
   assert.equal(await menu.getByRole('button', { name: '圣诞装扮', exact: true }).count(), 0);
   const download = menu.getByRole('button', { name: '下载 蜗牛雨衣' });
   if (packs.every(({ png }) => png)) {
     await menu.waitForFunction(() => {
       const previews = Array.from(document.querySelectorAll('#official-outfits-list img'));
-      return previews.length === 2 && previews.every((img) => img.naturalWidth > 0);
+      return previews.length === 2 && previews.every((img) =>
+        img.naturalWidth > 0 && img.src.startsWith('https://kyle-z.com/chiikawa-hachiware/outfits/'));
     });
   }
-  await menu.getByRole('button', { name: '官方装扮', exact: true }).click();
+  await menu.getByRole('button', { name: '刷新装扮市场' }).click();
   await download.click();
   await menu.getByRole('button', { name: '蜗牛雨衣', exact: true }).click();
   await menu.getByRole('button', { name: '下载 圣诞装扮' }).click();
+  await menu.waitForFunction(() => document.querySelector('#local-outfits-count')?.textContent === '2 套已下载');
+  if (packs.every(({ png }) => png)) {
+    await menu.waitForFunction(() => {
+      const previews = Array.from(document.querySelectorAll('#hachiware-outfit-list img'));
+      return previews.length === 3 && previews.every((img) => img.naturalWidth > 0) &&
+        previews.slice(1).every((img) => img.src.startsWith('blob:'));
+    });
+  }
+  const updateAll = menu.getByRole('button', { name: '全部更新', exact: true });
+  await updateAll.waitFor();
+  await menu.evaluate(() => localStorage.setItem('catalog-update', '1'));
+  await menu.getByRole('button', { name: '刷新装扮市场' }).click();
+  await menu.getByRole('button', { name: '更新 蜗牛雨衣' }).waitFor();
+  await menu.getByRole('button', { name: '更新 圣诞装扮' }).waitFor();
+  await menu.locator('#official-outfits-update-all', { hasText: '全部更新 (2)' }).waitFor();
+  assert.equal(await menu.locator('#hachiware-outfit-list .update-ready:visible').count(), 2);
+  await menu.locator('#official-outfits-update-all').click();
+  await menu.getByText('已更新 2 个官方装扮', { exact: true }).waitFor();
+  assert.deepEqual(
+    (await menu.evaluate(() => JSON.parse(localStorage.getItem('update-all-ids')))).sort(),
+    [christmas.id, outfit.id].sort(),
+  );
+  await menu.waitForFunction(() => document.querySelectorAll('#hachiware-outfit-list .update-ready:not([hidden])').length === 0);
+  await menu.evaluate(() => {
+    localStorage.removeItem('catalog-update');
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('outfit-entry:')) localStorage.removeItem(key);
+    }
+  });
+  await menu.getByRole('button', { name: '刷新装扮市场' }).click();
   const holidayToggle = menu.getByRole('switch', { name: '节日自动换装' });
   assert.equal(await holidayToggle.getAttribute('aria-checked'), 'true');
   await setDate(menu, holidayDate);

@@ -195,16 +195,112 @@ html.win7-ulw-mode [data-breed="tudou-facai"] {
   color: #9ca3af;
 }
 
-.official-outfit-label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+.outfit-section {
+  margin-top: 4px;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
 }
 
-.official-outfit-label img {
+.outfit-market-section {
+  margin-top: 8px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.outfit-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 4px;
+}
+
+.outfit-section-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #d1d5db;
+}
+
+.outfit-market-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.outfit-action-btn {
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5e7eb;
+  font-size: 10.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.outfit-action-btn:hover:not(:disabled),
+.outfit-action-btn:focus-visible {
+  border-color: rgba(200, 245, 56, 0.55);
+  background: rgba(200, 245, 56, 0.12);
+}
+
+.outfit-action-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.outfit-option {
+  gap: 8px;
+}
+
+.outfit-option-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.outfit-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outfit-thumb {
+  display: block;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+
+.outfit-thumb img {
+  display: block;
   width: 36px;
   height: 36px;
   object-fit: contain;
+}
+
+.outfit-option-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.outfit-section-status {
+  margin: 0;
+  padding: 2px 4px 0;
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.outfit-section-status:empty {
+  display: none;
 }
 
 .menu-item.outfit-menu-back {

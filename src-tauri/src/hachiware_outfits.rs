@@ -13,6 +13,7 @@ use tauri::{ipc::Response, AppHandle, Emitter};
 const BASE_URL: &str = "https://kyle-z.com/chiikawa-hachiware/outfits";
 const MAX_CATALOG_BYTES: usize = 64 * 1024;
 const MAX_MODEL_BYTES: usize = 4 * 1024 * 1024;
+const MAX_THUMBNAIL_BYTES: usize = 2 * 1024 * 1024;
 const CATALOG_SCHEMA: u32 = 1;
 const HACHIWARE_RIG_VERSION: u32 = 1;
 const MAX_OUTFITS: usize = 128;
@@ -92,6 +93,14 @@ fn outfits_dir() -> PathBuf {
 
 fn model_path(root: &Path, id: &str, digest: &str) -> PathBuf {
     root.join(format!("{id}-{digest}.glb"))
+}
+
+fn thumbnail_path(root: &Path, id: &str) -> PathBuf {
+    root.join(format!("{id}.png"))
+}
+
+fn valid_thumbnail(bytes: &[u8]) -> bool {
+    (8..=MAX_THUMBNAIL_BYTES).contains(&bytes.len()) && &bytes[..8] == b"\x89PNG\r\n\x1a\n"
 }
 
 fn read_bounded(path: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
@@ -254,18 +263,133 @@ pub(crate) async fn get_outfit_model(id: String, digest: String) -> Result<Respo
         .await.map_err(|e| e.to_string())?
 }
 
+fn publish(app: &AppHandle, outfits: &[Outfit]) {
+    let _ = app.emit("kuro-outfits", outfits);
+    if let Ok(json) = serde_json::to_string(outfits) {
+        obs::broadcast_raw("outfits", &json);
+    }
+}
+
+fn fetch_model(entry: &Outfit) -> Result<Vec<u8>, String> {
+    let url = format!("{BASE_URL}/{}-{}.glb", entry.id, entry.version);
+    let bytes = updater::fetch_bounded_https(&url, entry.bytes)?;
+    if bytes.len() != entry.bytes || updater::sha256_hex(&bytes) != entry.sha256 {
+        return Err("SHA-256 或文件大小校验失败".into());
+    }
+    Ok(bytes)
+}
+
+fn fetch_thumbnail(entry: &Outfit) -> Result<Vec<u8>, String> {
+    let url = format!("{BASE_URL}/{}-{}.png", entry.id, entry.version);
+    let bytes = updater::fetch_bounded_https(&url, MAX_THUMBNAIL_BYTES)?;
+    if !valid_thumbnail(&bytes) {
+        return Err("缩略图格式无效".into());
+    }
+    Ok(bytes)
+}
+
+fn read_thumbnail(root: &Path, id: &str) -> Option<Vec<u8>> {
+    if !valid_id(id) {
+        return None;
+    }
+    read_entry(root, id).filter(|outfit| outfit.thumbnail)?;
+    let bytes = read_bounded(&thumbnail_path(root, id), MAX_THUMBNAIL_BYTES).ok()?;
+    valid_thumbnail(&bytes).then_some(bytes)
+}
+
+fn install_entry(root: &Path, entry: &Outfit, bytes: &[u8], png: Option<&[u8]>) -> Result<Vec<Outfit>, String> {
+    let outfits = install_into(root, entry, bytes)?;
+    let target = thumbnail_path(root, &entry.id);
+    if let Some(png) = png {
+        let _ = replace_file(&target, png);
+    } else if !entry.thumbnail {
+        let _ = fs::remove_file(target);
+    }
+    Ok(outfits)
+}
+
 #[tauri::command]
 pub(crate) async fn install_official_outfit(app: AppHandle, id: String) -> Result<Vec<Outfit>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let entry = fetch_catalog()?.into_iter().find(|item| item.id == id)
             .ok_or_else(|| "官方目录中找不到这个装扮".to_string())?;
-        let url = format!("{BASE_URL}/{}-{}.glb", entry.id, entry.version);
-        let bytes = updater::fetch_bounded_https(&url, entry.bytes)?;
+        let bytes = fetch_model(&entry)?;
+        let png = if entry.thumbnail { fetch_thumbnail(&entry).ok() } else { None };
         let _guard = STORE.lock().unwrap();
-        let outfits = install_into(&outfits_dir(), &entry, &bytes)?;
-        let _ = app.emit("kuro-outfits", &outfits);
-        if let Ok(json) = serde_json::to_string(&outfits) {
-            obs::broadcast_raw("outfits", &json);
+        let outfits = install_entry(&outfits_dir(), &entry, &bytes, png.as_deref())?;
+        publish(&app, &outfits);
+        Ok(outfits)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn get_outfit_thumbnail(id: String) -> Result<Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = outfits_dir();
+        let entry = {
+            let _guard = STORE.lock().unwrap();
+            if let Some(bytes) = read_thumbnail(&root, &id) {
+                return Ok(Response::new(bytes));
+            }
+            read_entry(&root, &id).filter(|outfit| outfit.thumbnail)
+                .ok_or_else(|| "该装扮尚未安装或不支持缩略图".to_string())?
+        };
+        let png = fetch_thumbnail(&entry)?;
+        let _guard = STORE.lock().unwrap();
+        if read_entry(&root, &id).is_some_and(|current| current.version <= entry.version) {
+            let _ = replace_file(&thumbnail_path(&root, &id), &png);
+        }
+        Ok(Response::new(png))
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn outdated_entries(catalog: Vec<Outfit>, installed: &[Outfit], ids: Option<&[String]>) -> Vec<Outfit> {
+    catalog.into_iter().filter(|entry| {
+        let Some(local) = installed.iter().find(|item| item.id == entry.id) else {
+            return false;
+        };
+        if local.version > entry.version || local.sha256 == entry.sha256 {
+            return false;
+        }
+        match ids {
+            Some(requested) => requested.contains(&entry.id),
+            None => true,
+        }
+    }).collect()
+}
+
+#[tauri::command]
+pub(crate) async fn update_official_outfits(
+    app: AppHandle,
+    ids: Option<Vec<String>>,
+) -> Result<Vec<Outfit>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = fetch_catalog()?;
+        let root = outfits_dir();
+        let targets = {
+            let _guard = STORE.lock().unwrap();
+            outdated_entries(catalog, &installed_in(&root), ids.as_deref())
+        };
+        if targets.is_empty() {
+            return Ok(installed());
+        }
+        let mut failures = Vec::new();
+        for entry in &targets {
+            let result = fetch_model(entry).and_then(|bytes| {
+                let png = if entry.thumbnail { fetch_thumbnail(entry).ok() } else { None };
+                let _guard = STORE.lock().unwrap();
+                install_entry(&root, entry, &bytes, png.as_deref())
+            });
+            if let Err(error) = result {
+                failures.push(format!("「{}」{error}", entry.name));
+            }
+        }
+        let outfits = installed();
+        if targets.len() > failures.len() {
+            publish(&app, &outfits);
+        }
+        if !failures.is_empty() {
+            return Err(format!("部分装扮更新失败：{}", failures.join("；")));
         }
         Ok(outfits)
     }).await.map_err(|e| e.to_string())?
@@ -349,5 +473,57 @@ mod tests {
         assert!(install_into(&root, &pack, &bytes[..bytes.len() - 1]).is_err());
         assert_eq!(read_entry(&root, &pack.id).unwrap().version, 1);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    fn temp_root(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("kurocat-{label}-{}-{}",
+            std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()))
+    }
+
+    #[test]
+    fn cached_thumbnail_requires_png_and_opt_in() {
+        let root = temp_root("outfit-thumb");
+        let mut pack = entry(&fixture(None));
+        pack.thumbnail = true;
+        let png = b"\x89PNG\r\n\x1a\nfake-payload";
+        install_into(&root, &pack, &fixture(None)).unwrap();
+        assert_eq!(read_thumbnail(&root, &pack.id), None);
+        fs::write(thumbnail_path(&root, &pack.id), b"not-a-png").unwrap();
+        assert_eq!(read_thumbnail(&root, &pack.id), None);
+        install_entry(&root, &pack, &fixture(None), Some(png)).unwrap();
+        assert_eq!(read_thumbnail(&root, &pack.id).as_deref(), Some(png.as_slice()));
+
+        let mut no_thumb = pack.clone();
+        no_thumb.version = 2;
+        no_thumb.thumbnail = false;
+        install_entry(&root, &no_thumb, &fixture(None), None).unwrap();
+        assert_eq!(read_thumbnail(&root, &pack.id), None);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn batch_update_targets_only_outdated_installed_outfits() {
+        let bytes = fixture(None);
+        let current = entry(&bytes);
+        let mut outdated = entry(&bytes);
+        outdated.id = "official-outdated".into();
+        outdated.version = 1;
+        let mut remote_newer = outdated.clone();
+        remote_newer.version = 2;
+        remote_newer.name = "Updated outfit".into();
+        remote_newer.sha256 = updater::sha256_hex(b"updated-v2");
+        let mut uninstalled = entry(&bytes);
+        uninstalled.id = "official-new".into();
+        let mut newer_local = current.clone();
+        newer_local.id = "official-ahead".into();
+        let mut remote_older = newer_local.clone();
+        remote_older.version = 1;
+
+        let catalog = vec![current.clone(), remote_newer.clone(), uninstalled, remote_older];
+        let installed = vec![current.clone(), outdated, newer_local];
+        assert_eq!(outdated_entries(catalog.clone(), &installed, None).len(), 1);
+        assert_eq!(outdated_entries(catalog.clone(), &installed, Some(&["official-outdated".into()])).len(), 1);
+        assert!(outdated_entries(catalog.clone(), &installed, Some(&["official-new".into()])).is_empty());
+        assert!(outdated_entries(catalog, &installed, Some(&[])).is_empty());
     }
 }

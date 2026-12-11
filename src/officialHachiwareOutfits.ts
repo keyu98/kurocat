@@ -1,10 +1,45 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import classicOutfitIcon from './assets/hachiware/classic.png';
 import { setInstalledOutfits, type OfficialOutfit } from './hachiwareOutfits';
 
+const OFFICIAL_OUTFIT_ASSETS = 'https://kyle-z.com/chiikawa-hachiware/outfits';
+const thumbnailUrls = new Map<string, Promise<string>>();
+
 export const officialOutfitActions = {
+  classicThumbnail: classicOutfitIcon,
   catalog: () => invoke<OfficialOutfit[]>('get_official_outfits'),
-  install: (id: string) => invoke('install_official_outfit', { id }),
+  install: async (id: string) => {
+    const outfits = await invoke<OfficialOutfit[]>('install_official_outfit', { id });
+    if (Array.isArray(outfits)) setInstalledOutfits(outfits);
+    return outfits;
+  },
+  updateAll: async (ids?: string[]) => {
+    const outfits = await invoke<OfficialOutfit[]>('update_official_outfits', { ids: ids ?? null });
+    if (Array.isArray(outfits)) setInstalledOutfits(outfits);
+    return outfits;
+  },
+  thumbnail(outfit: OfficialOutfit, local: boolean): Promise<string> {
+    if (!isTauri() || !local) {
+      return Promise.resolve(`${OFFICIAL_OUTFIT_ASSETS}/${outfit.id}-${outfit.version}.png`);
+    }
+    const key = `${outfit.id}:${outfit.sha256}`;
+    let pending = thumbnailUrls.get(key);
+    if (!pending) {
+      pending = invoke<ArrayBuffer>('get_outfit_thumbnail', { id: outfit.id }).then((bytes) => {
+        for (const [cachedKey, cachedUrl] of thumbnailUrls) {
+          if (cachedKey.startsWith(`${outfit.id}:`) && cachedKey !== key) {
+            void cachedUrl.then((url) => URL.revokeObjectURL(url));
+            thumbnailUrls.delete(cachedKey);
+          }
+        }
+        return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+      });
+      pending.catch(() => thumbnailUrls.delete(key));
+      thumbnailUrls.set(key, pending);
+    }
+    return pending;
+  },
 };
 
 export async function connectDesktopOutfits(onChange: () => void): Promise<void> {

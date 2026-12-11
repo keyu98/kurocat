@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../src/hachiwareOutfits.ts', import.meta.ur
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 });
-const { effectiveHachiwareOutfit, setInstalledOutfits } = await import(
+const { effectiveHachiwareOutfit, officialOutfitAction, setInstalledOutfits, updatableOfficialOutfits } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
 
@@ -37,4 +37,18 @@ test('disabling holiday outfits and ordinary dates preserve manual outfit select
   assert.deepEqual(effectiveHachiwareOutfit(manual, december25), { id: 'winter-outfit', automatic: false });
   assert.deepEqual(effectiveHachiwareOutfit({ ...manual, hachiwareHolidayOutfits: true }, january1), { id: 'winter-outfit', automatic: false });
   assert.deepEqual(effectiveHachiwareOutfit({ hachiwareOutfit: 'missing' }, january1), { id: 'classic', automatic: false });
+});
+
+test('market actions and update-all only target outdated installed outfits', () => {
+  const remote = { id: 'raincoat', name: 'Raincoat', version: 2, sha256: 'new' };
+  const installed = { ...remote, version: 1, sha256: 'old' };
+  assert.equal(officialOutfitAction(remote, undefined), 'download');
+  assert.equal(officialOutfitAction(remote, installed), 'update');
+  assert.equal(officialOutfitAction(remote, { ...remote }), 'current');
+  assert.equal(officialOutfitAction(remote, { ...installed, version: 3 }), 'ahead');
+
+  const catalog = [remote, { id: 'christmas', name: 'Christmas', version: 1, sha256: 'xmas' }];
+  const owned = [installed, { id: 'christmas', name: 'Christmas', version: 1, sha256: 'xmas' }];
+  assert.deepEqual(updatableOfficialOutfits(catalog, owned).map(({ id }) => id), ['raincoat']);
+  assert.deepEqual(updatableOfficialOutfits(catalog, []), []);
 });
