@@ -5,6 +5,7 @@ import { getHachiwareFocusFaceTexture, HACHIWARE_FOCUS_EXPRESSIONS, type Hachiwa
 import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
 import { installedOutfit } from './hachiwareOutfits';
 import { loadOfficialOutfit, type LoadedHachiwareOutfit } from './hachiwareOutfits3d';
+import { HachiwarePeekPaws3D, type PeekPawSprites } from './hachiwarePeekPaws3d';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
@@ -92,9 +93,9 @@ function sculptCoat() {
   return { geometry, earWeights, seatedPositions: new THREE.Float32BufferAttribute(seatedPositions, 3) };
 }
 
-type Part = 'COAT' | 'COAT_OUTLINE' | 'LIMB' | 'TAIL' | 'OUTLINE';
+export type Part = 'COAT' | 'COAT_OUTLINE' | 'LIMB' | 'TAIL' | 'OUTLINE';
 
-function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+export function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
   const outline = part === 'OUTLINE' || part === 'COAT_OUTLINE';
   const coat = part === 'COAT' || part === 'COAT_OUTLINE';
   return new THREE.ShaderMaterial({
@@ -265,6 +266,7 @@ export class HachiwareModel3D {
   );
   private outfitKey = 'classic';
   private activeOutfit?: LoadedHachiwareOutfit;
+  private peekPaws3d?: HachiwarePeekPaws3D;
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
   private readonly arms: TaperTube3D[];
@@ -475,6 +477,18 @@ export class HachiwareModel3D {
     return bounds;
   }
 
+  renderPeekPaws(renderer: THREE.WebGLRenderer): PeekPawSprites | null {
+    this.peekPaws3d ??= new HachiwarePeekPaws3D(this.palette);
+    const outfit = this.activeOutfit;
+    return this.peekPaws3d.render(renderer, {
+      key: this.outfitKey,
+      mode: outfit?.peekPaws ?? (outfit?.sleeveMaterial ? 'sleeved' : 'bare'),
+      sleeveMaterial: outfit?.sleeveMaterial,
+      pawMaterial: outfit?.pawMaterial,
+      pixelRatio: renderer.getPixelRatio(),
+    });
+  }
+
   poseFeet(stride: number, gait: number, lift = 0): void {
     const seated = this.palette.uSeated.value;
     for (const [i, foot] of this.feet.entries()) {
@@ -539,7 +553,7 @@ export class HachiwareModel3D {
   }
 }
 
-function roundedEnd(u: number, capStart: number): number {
+export function roundedEnd(u: number, capStart: number): number {
   const cap = Math.max(0, (u - capStart) / (1 - capStart));
   return Math.sqrt(Math.max(0, 1 - cap * cap));
 }

@@ -23,6 +23,7 @@ import {
 } from './keyboardLayout';
 import { isCollarColor, resolveCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import type { KuroCatEngine3D } from './catEngine3d';
+import { PEEK_PAW_SPRITE, type PeekPawSprites } from './hachiwarePeekPaws3d';
 import { placeCatAtEdge, type HeadBounds, type ScreenEdge } from './screenEdgePeek';
 import { toggleFeatherWand } from './wandMenu';
 import { bindFacingAngleSlider } from './facingAngleSlider';
@@ -210,7 +211,7 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
   if (!ctx) return;
   let lastBounds = '';
   let lastSent = -Infinity;
-  const render = (heads: HeadBounds[], mirrored: boolean, headwear?: HeadBounds) => {
+  const render = (heads: HeadBounds[], mirrored: boolean, headwear?: HeadBounds, peekPaws3d?: PeekPawSprites | null) => {
     const { clientWidth: width, clientHeight: height } = canvas3d;
     if (!width || !height) return;
     if (peekCanvas.width !== canvas3d.width) peekCanvas.width = canvas3d.width;
@@ -250,11 +251,25 @@ function applyEdgePeek(edge: ScreenEdge | null): void {
       group.style.setProperty('--peek-paw-width', `${frame.pawWidth * (hachiware ? .82 : 1)}px`);
       group.style.setProperty('--peek-paw-fill', skin?.pawColor ?? '#f3f0e9');
       group.style.setProperty('--peek-paw-shadow', skin?.pawOutlineColor ?? '#b6a3a3');
-      for (const [side, paw] of frame.paws.entries()) {
-        const el = paws[side];
-        el.style.left = `${paw.x}px`;
-        el.style.top = `${paw.y}px`;
-        el.style.transform = `translate(-50%, -100%) rotate(${paw.angle}deg)`;
+      if (hachiware && peekPaws3d) {
+        group.hidden = true;
+        for (const [side, paw] of frame.paws.entries()) {
+          const sprite = peekPaws3d[side];
+          const { size, gripX, gripY } = PEEK_PAW_SPRITE;
+          ctx.save();
+          ctx.translate(paw.x, paw.y);
+          ctx.rotate(paw.angle * Math.PI / 180);
+          if (mirrored) ctx.scale(-1, 1);
+          ctx.drawImage(sprite, -gripX, -gripY, size, size);
+          ctx.restore();
+        }
+      } else {
+        for (const [side, paw] of frame.paws.entries()) {
+          const el = paws[side];
+          el.style.left = `${paw.x}px`;
+          el.style.top = `${paw.y}px`;
+          el.style.transform = `translate(-50%, -100%) rotate(${paw.angle}deg)`;
+        }
       }
     }
     canvas3d.dataset.edgePeek = edge;
