@@ -1,13 +1,11 @@
 import * as THREE from 'three';
-import { material, roundedEnd } from './hachiware3d';
+import { material } from './hachiware3d';
 import type { PeekPawStyle } from './hachiwareOutfits3d';
-import { mix, TaperTube3D } from './keyboard3d';
 
 export type PeekPawSprites = [HTMLCanvasElement, HTMLCanvasElement];
 
-export const PEEK_PAW_SPRITE = { size: 144, gripX: 72, gripY: 118 } as const;
+export const PEEK_PAW_SPRITE = { size: 128, gripX: 64, gripY: 108 } as const;
 const SIZE = PEEK_PAW_SPRITE.size;
-const CUFF_U = 0.74;
 
 export type PeekPawOptions = {
   key: string;
@@ -23,70 +21,41 @@ export class HachiwarePeekPaws3D {
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { samples: 4, colorSpace: THREE.SRGBColorSpace });
   private readonly limbMaterial: THREE.ShaderMaterial;
   private readonly outlineMaterial: THREE.ShaderMaterial;
-  private readonly bare: TaperTube3D[] = [];
-  private readonly sleeves: TaperTube3D[] = [];
-  private readonly tips: TaperTube3D[] = [];
-  private readonly curve = new THREE.CubicBezierCurve3();
+  private readonly barePaws: THREE.Mesh[] = [];
+  private readonly cuffs: THREE.Mesh[] = [];
+  private readonly tips: THREE.Mesh[] = [];
   private cachedKey = '';
   private sprites: PeekPawSprites | null = null;
 
   constructor(palette: Record<string, THREE.IUniform>) {
     this.limbMaterial = material('LIMB', palette);
     this.outlineMaterial = material('OUTLINE', palette);
-    this.camera.position.set(0, 1.30, 3.2);
-    this.camera.lookAt(0, .22, 0);
-    this.curve.v0.set(.07, .58, -.05);
-    this.curve.v1.set(.06, .36, -.02);
-    this.curve.v2.set(.03, .16, .04);
-    this.curve.v3.set(0, .02, .11);
+    this.camera.position.set(0, 1.05, 3.4);
+    this.camera.lookAt(0, .26, 0);
+    const bareGeometry = new THREE.SphereGeometry(1, 28, 18);
     for (let index = 0; index < 2; index++) {
-      const bare = new TaperTube3D(20, 14, this.limbMaterial);
-      this.addOutline(bare);
-      const sleeve = new TaperTube3D(20, 16, this.limbMaterial);
-      this.addOutline(sleeve);
-      const tip = new TaperTube3D(16, 14, this.limbMaterial);
-      this.addOutline(tip);
-      this.scene.add(bare.mesh, sleeve.mesh, tip.mesh);
-      this.bare.push(bare);
-      this.sleeves.push(sleeve);
+      const side = index === 0 ? -1 : 1;
+      const bare = this.addPart(bareGeometry, this.limbMaterial, .175, .088, .135);
+      bare.position.set(side * .025, .015, .02);
+      const cuff = this.addPart(bareGeometry, this.limbMaterial, .185, .085, .115);
+      cuff.position.set(side * .018, .125, -.055);
+      const tip = this.addPart(bareGeometry, this.limbMaterial, .172, .086, .135);
+      tip.position.set(side * .025, .015, .025);
+      this.barePaws.push(bare);
+      this.cuffs.push(cuff);
       this.tips.push(tip);
     }
   }
 
-  private addOutline(tube: TaperTube3D): void {
-    const edge = new THREE.Mesh(tube.mesh.geometry, this.outlineMaterial);
+  private addPart(geometry: THREE.BufferGeometry, mat: THREE.Material, sx: number, sy: number, sz: number): THREE.Mesh {
+    const mesh = new THREE.Mesh(geometry, mat);
+    const edge = new THREE.Mesh(geometry, this.outlineMaterial);
     edge.frustumCulled = false;
-    tube.mesh.add(edge);
-  }
-
-  private traceArm(side: number, u: number, out: THREE.Vector3): void {
-    out.copy(this.curve.getPoint(u));
-    out.x *= side;
-  }
-
-  private updateGeometry(mode: PeekPawStyle): void {
-    const sleeved = mode === 'sleeved';
-    for (let index = 0; index < 2; index++) {
-      const side = index === 0 ? -1 : 1;
-      const bare = this.bare[index];
-      const sleeve = this.sleeves[index];
-      const tip = this.tips[index];
-      bare.mesh.visible = !sleeved;
-      sleeve.mesh.visible = sleeved;
-      tip.mesh.visible = sleeved;
-      if (!sleeved) {
-        bare.update((u, out) => this.traceArm(side, u, out), (u) =>
-          mix(.072, .094, Math.sin(u * Math.PI * .62)) * roundedEnd(u, .70) *
-          (u < .14 ? roundedEnd(1 - u, .86) / roundedEnd(.86, .86) : 1));
-        bare.mesh.geometry.computeVertexNormals();
-        continue;
-      }
-      sleeve.update((u, out) => this.traceArm(side, u * CUFF_U, out), (u) =>
-        mix(.128, .104, u) * (u < .14 ? roundedEnd(1 - u, .86) / roundedEnd(.86, .86) : 1));
-      sleeve.mesh.geometry.computeVertexNormals();
-      tip.update((u, out) => this.traceArm(side, mix(.64, 1, u), out), (u) => .082 * roundedEnd(u, .50));
-      tip.mesh.geometry.computeVertexNormals();
-    }
+    mesh.add(edge);
+    mesh.scale.set(sx, sy, sz);
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+    return mesh;
   }
 
   render(renderer: THREE.WebGLRenderer, options: PeekPawOptions): PeekPawSprites | null {
@@ -100,32 +69,37 @@ export class HachiwarePeekPaws3D {
     const previousTarget = renderer.getRenderTarget();
     const previousClear = renderer.getClearColor(new THREE.Color());
     const previousAlpha = renderer.getClearAlpha();
-    this.camera.left = -.62;
-    this.camera.right = .62;
-    this.camera.top = .62;
-    this.camera.bottom = -.62;
-    this.camera.updateProjectionMatrix();
-    this.sleeves[0].mesh.material = options.sleeveMaterial ?? this.limbMaterial;
-    this.sleeves[1].mesh.material = options.sleeveMaterial ?? this.limbMaterial;
-    const pawMaterial = options.pawMaterial ?? this.limbMaterial;
-    for (const tip of this.tips) tip.mesh.material = pawMaterial;
-    this.updateGeometry(options.mode);
     const previousScissorTest = renderer.getScissorTest();
+    this.camera.left = -.56;
+    this.camera.right = .56;
+    this.camera.top = .56;
+    this.camera.bottom = -.56;
+    this.camera.updateProjectionMatrix();
+    const sleeved = options.mode === 'sleeved';
+    const cuffMaterial = options.sleeveMaterial ?? this.limbMaterial;
+    const tipMaterial = options.pawMaterial ?? this.limbMaterial;
+    for (let index = 0; index < 2; index++) {
+      this.barePaws[index].visible = !sleeved;
+      this.cuffs[index].visible = sleeved;
+      this.tips[index].visible = sleeved;
+      this.cuffs[index].material = cuffMaterial;
+      this.tips[index].material = tipMaterial;
+    }
+    this.scene.updateMatrixWorld(true);
     renderer.setClearColor(0x000000, 0);
     this.target.scissorTest = true;
     for (let index = 0; index < 2; index++) {
-      this.bare[1 - index].mesh.visible = false;
-      this.sleeves[1 - index].mesh.visible = false;
-      this.tips[1 - index].mesh.visible = false;
-      this.scene.updateMatrixWorld(true);
+      this.barePaws[1 - index].visible = false;
+      this.cuffs[1 - index].visible = false;
+      this.tips[1 - index].visible = false;
       this.target.viewport.set(index * size, 0, size, size);
       this.target.scissor.set(index * size, 0, size, size);
       renderer.setRenderTarget(this.target);
       renderer.clear(true, true, false);
       renderer.render(this.scene, this.camera);
-      this.bare[1 - index].mesh.visible = true;
-      this.sleeves[1 - index].mesh.visible = true;
-      this.tips[1 - index].mesh.visible = true;
+      this.barePaws[1 - index].visible = true;
+      this.cuffs[1 - index].visible = true;
+      this.tips[1 - index].visible = true;
     }
     this.target.scissorTest = previousScissorTest;
     renderer.setRenderTarget(previousTarget);
@@ -137,9 +111,8 @@ export class HachiwarePeekPaws3D {
       const canvas = document.createElement('canvas');
       canvas.width = size;
       canvas.height = size;
-      const ctx = canvas.getContext('2d')!;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
       const image = ctx.createImageData(size, size);
-      // WebGL rows run bottom-up; ImageData expects top-down.
       for (let y = 0; y < size; y++) {
         const src = (size - 1 - y) * size * 4;
         image.data.set(pixels.subarray(src, src + size * 4), y * size * 4);
@@ -156,6 +129,6 @@ export class HachiwarePeekPaws3D {
     this.target.dispose();
     this.limbMaterial.dispose();
     this.outlineMaterial.dispose();
-    for (const tube of [...this.bare, ...this.sleeves, ...this.tips]) tube.mesh.geometry.dispose();
+    for (const mesh of [...this.barePaws, ...this.cuffs, ...this.tips]) mesh.geometry.dispose();
   }
 }
