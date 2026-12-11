@@ -1,10 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { HACHIWARE } from './catSkins';
+import { effectiveHachiwareOutfit, watchHachiwareHoliday, type HachiwareOutfitSettings } from './hachiwareOutfits';
 import { FISH_SPECIES, FishingLoop, type CaughtFish, type FishKind, type FishingJournal, type Insets } from './fishing';
 import { FishingScene3D, type BoatPosition, type CatReference, type FishingAppearance, type Hitbox } from './fishingScene3d';
 
-interface DesktopAppearance extends FishingAppearance { clickThroughLocked?: boolean; mirrorPet?: boolean }
+interface DesktopAppearance extends FishingAppearance, HachiwareOutfitSettings { clickThroughLocked?: boolean; mirrorPet?: boolean }
 interface Session { settings: DesktopAppearance; journal: FishingJournal; insets: Insets; catReference?: CatReference | null }
 interface Pulse { keystrokes: number; nearBasket: boolean }
 
@@ -124,8 +125,9 @@ async function start(): Promise<void> {
   await listen<DesktopAppearance>('kuro-settings', ({ payload }) => {
     if (!session) return;
     const catChanged = payload.catBreed !== session.settings.catBreed;
-    if (catChanged) rendering.setAppearance(payload);
-    else rendering.setHachiwareOutfit(payload.hachiwareOutfit);
+    const outfit = effectiveHachiwareOutfit(payload).id;
+    if (catChanged) rendering.setAppearance({ ...payload, hachiwareOutfit: outfit });
+    else rendering.setHachiwareOutfit(outfit);
     const layoutChanged = payload.keyboardLayout !== session.settings.keyboardLayout;
     const scaleChanged = payload.scale !== session.settings.scale;
     session.settings = payload;
@@ -155,7 +157,10 @@ async function start(): Promise<void> {
   } catch (error) {
     console.warn('未能读取小船位置', error);
   }
-  rendering.setAppearance(session.settings);
+  rendering.setAppearance({ ...session.settings, hachiwareOutfit: effectiveHachiwareOutfit(session.settings).id });
+  watchHachiwareHoliday(() => {
+    if (session) rendering.setHachiwareOutfit(effectiveHachiwareOutfit(session.settings).id);
+  });
   applyMirror();
   rendering.syncReleased(session.journal.fish.filter((fish) => fish.released));
   if (earlyReleaseState) rendering.syncReleased(earlyReleaseState, loop.time);

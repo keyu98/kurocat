@@ -179,6 +179,22 @@ html.win7-ulw-mode [data-breed="tudou-facai"] {
   display: none;
 }
 
+.outfit-holiday-status {
+  margin: 0;
+  padding: 0 9px;
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.outfit-menu-panel .menu-item:disabled {
+  cursor: default;
+  background: transparent;
+}
+
+.outfit-menu-panel .menu-item:disabled[aria-pressed="false"] {
+  color: #9ca3af;
+}
+
 .menu-item.outfit-menu-back {
   width: auto;
   align-self: flex-start;

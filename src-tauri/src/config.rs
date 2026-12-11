@@ -134,6 +134,10 @@ pub fn normalize_mouse_rest_seconds(value: f64) -> f64 {
     }
 }
 
+fn default_hachiware_holiday_outfits() -> bool {
+    true
+}
+
 pub fn default_hide_keyboard() -> bool {
     false
 }
@@ -293,6 +297,8 @@ pub struct AppSettings {
     pub hide_hachiware_desk_props: bool,
     #[serde(default)]
     pub hachiware_outfit: Option<String>,
+    #[serde(default = "default_hachiware_holiday_outfits")]
+    pub hachiware_holiday_outfits: bool,
     #[serde(default)]
     pub mirror_pet: bool,
     #[serde(default = "default_screenshot_shortcut")]
@@ -345,6 +351,7 @@ impl Default for AppSettings {
             hide_keyboard: default_hide_keyboard(),
             hide_hachiware_desk_props: false,
             hachiware_outfit: None,
+            hachiware_holiday_outfits: default_hachiware_holiday_outfits(),
             mirror_pet: false,
             screenshot_shortcut: default_screenshot_shortcut(),
             legacy_duo_cooperation: false,
@@ -774,6 +781,7 @@ mod tests {
         assert!(!parsed.mirror_pet);
         assert!(!parsed.hide_hachiware_desk_props);
         assert_eq!(parsed.hachiware_outfit, None);
+        assert!(parsed.hachiware_holiday_outfits);
         assert_eq!(parsed.tail_key_mode, "smart");
         assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
         let saved = serde_json::to_value(parsed).unwrap();
@@ -784,12 +792,15 @@ mod tests {
     fn hachiware_outfit_round_trips_in_settings() {
         let settings = AppSettings {
             hachiware_outfit: Some("christmas".to_string()),
+            hachiware_holiday_outfits: false,
             ..AppSettings::default()
         };
         let json = serde_json::to_value(&settings).unwrap();
         assert_eq!(json["hachiwareOutfit"], "christmas");
+        assert_eq!(json["hachiwareHolidayOutfits"], false);
         let parsed: AppSettings = serde_json::from_value(json).unwrap();
         assert_eq!(parsed.hachiware_outfit.as_deref(), Some("christmas"));
+        assert!(!parsed.hachiware_holiday_outfits);
     }
 
     #[test]

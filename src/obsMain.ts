@@ -9,11 +9,12 @@ import { DEFAULT_BUILTIN_CATS, DEFAULT_CAT_ID, DUO_CAT_ID, duoCooperationSkins, 
 import type { KeyboardLayoutId } from './keyboardLayout';
 import { isCollarColor, resolveCollarColor, type CollarColorId } from './catCollar';
 import type { KuroCatEngine3D } from './catEngine3d';
+import { effectiveHachiwareOutfit, watchHachiwareHoliday, type HachiwareOutfitSettings } from './hachiwareOutfits';
 
 type ObsRenderMode = '2d' | '3d';
 type ObsHeadphoneMode = 'auto' | 'on' | 'off';
 
-interface ObsAppSettings {
+interface ObsAppSettings extends HachiwareOutfitSettings {
   scale?: number;
   showKeyBubbles?: boolean;
   catBreed?: string;
@@ -28,7 +29,6 @@ interface ObsAppSettings {
   headphoneMode?: ObsHeadphoneMode;
   hideKeyboard?: boolean;
   hideHachiwareDeskProps?: boolean;
-  hachiwareOutfit?: string | null;
 }
 
 type InputEvent =
@@ -145,7 +145,7 @@ function syncObs3D(
     engine3d.setHeadPatSwatChance(currentSettings.headPatSwatChance);
     engine3d.setMouseRestSeconds(currentSettings.mouseRestSeconds);
     engine3d.setKeyboardHidden(Boolean(currentSettings.hideKeyboard));
-    engine3d.setHachiwareOutfit(currentSettings.hachiwareOutfit);
+    engine3d.setHachiwareOutfit(effectiveHachiwareOutfit(currentSettings).id);
     engine3d.setHachiwareDeskPropsHidden(Boolean(currentSettings.hideHachiwareDeskProps));
     engine3d.showKeyBubbles = showBubbles;
     engine3d.setRenderStyle('3d');
@@ -323,3 +323,4 @@ function connectStream(): void {
 applyState();
 if (!canvas.classList.contains('hidden')) engine.start();
 connectStream();
+watchHachiwareHoliday(() => engine3d?.setHachiwareOutfit(effectiveHachiwareOutfit(currentSettings).id));

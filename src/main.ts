@@ -1,5 +1,5 @@
 import './style.css';
-import { bindHachiwareOutfitMenu } from './hachiwareOutfits';
+import { bindHachiwareOutfitMenu, effectiveHachiwareOutfit, watchHachiwareHoliday, type HachiwareOutfitSettings } from './hachiwareOutfits';
 import { normalizeSwatChance } from './headPatSwat';
 import { bindMouseRestSlider } from './mouseRestSlider';
 import { Channel, invoke } from '@tauri-apps/api/core';
@@ -29,7 +29,7 @@ import { bindFacingAngleSlider } from './facingAngleSlider';
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
 
-interface AppSettings {
+interface AppSettings extends HachiwareOutfitSettings {
   x: number | null;
   y: number | null;
   scale: number;
@@ -57,7 +57,6 @@ interface AppSettings {
   headphoneMode?: HeadphoneMode;
   hideKeyboard?: boolean;
   hideHachiwareDeskProps?: boolean;
-  hachiwareOutfit?: string | null;
   mirrorPet?: boolean;
 }
 
@@ -282,7 +281,7 @@ const syncFacingAngleSlider = bindFacingAngleSlider(
   (angle) => { void applySettingsPatch({ facingAngle: angle }); },
 );
 const hachiwareOutfitMenu = bindHachiwareOutfitMenu(menuEl,
-  (hachiwareOutfit) => { void applySettingsPatch({ hachiwareOutfit }); },
+  (patch) => { void applySettingsPatch(patch); },
 );
 const syncMouseRestSlider = bindMouseRestSlider(
   (seconds) => { void applySettingsPatch({ mouseRestSeconds: seconds }); },
@@ -357,7 +356,7 @@ function syncEngine3DState(): void {
   engine3d.setFacingAngle(settings.facingAngle);
   engine3d.showKeyBubbles = settings.showKeyBubbles;
   engine3d.setKeyboardHidden(activeCat?.id === HACHIWARE.id && Boolean(settings.hideKeyboard));
-  engine3d.setHachiwareOutfit(settings.hachiwareOutfit);
+  engine3d.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);
   engine3d.setHachiwareDeskPropsHidden(Boolean(settings.hideHachiwareDeskProps));
   engine3d.setRenderStyle('3d');
   if (!duoSkins && activeCat) engine3d.setCatSkin(activeCat, animateAppearance);
@@ -557,7 +556,7 @@ function syncMenuUI(): void {
     soundBtnEl.classList.toggle('hidden', activeCat?.id === HACHIWARE.id);
   }
   document.getElementById('hachiware-controls')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
-  hachiwareOutfitMenu.sync(settings.hachiwareOutfit, activeCat?.id === HACHIWARE.id);
+  hachiwareOutfitMenu.sync(settings, activeCat?.id === HACHIWARE.id);
   document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
   document.getElementById('btn-toggle-hide-hachiware-desk-props')?.setAttribute('aria-pressed', String(Boolean(settings.hideHachiwareDeskProps)));
   document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
@@ -1719,4 +1718,8 @@ async function bootstrap(): Promise<void> {
   }
 }
 
+watchHachiwareHoliday(() => {
+  hachiwareOutfitMenu.refresh();
+  engine3d?.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);
+});
 void bootstrap();

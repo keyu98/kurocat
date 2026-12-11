@@ -1,5 +1,5 @@
 import './style.css';
-import { bindHachiwareOutfitMenu } from './hachiwareOutfits';
+import { bindHachiwareOutfitMenu, watchHachiwareHoliday, type HachiwareOutfitSettings } from './hachiwareOutfits';
 import { isCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import { normalizeSwatChance } from './headPatSwat';
 import { invoke } from '@tauri-apps/api/core';
@@ -12,7 +12,7 @@ import { bindFacingAngleSlider } from './facingAngleSlider';
 import { bindMouseRestSlider } from './mouseRestSlider';
 import { bindScreenshotMenu } from './screenshotMenu';
 
-interface AppSettings {
+interface AppSettings extends HachiwareOutfitSettings {
   x: number | null;
   y: number | null;
   scale: number;
@@ -40,7 +40,6 @@ interface AppSettings {
   headphoneMode?: 'auto' | 'on' | 'off';
   hideKeyboard?: boolean;
   hideHachiwareDeskProps?: boolean;
-  hachiwareOutfit?: string | null;
   mirrorPet?: boolean;
 }
 
@@ -123,7 +122,7 @@ const syncFacingAngleSlider = bindFacingAngleSlider(
   (angle) => { void applySettingsPatch({ facingAngle: angle }); },
 );
 const hachiwareOutfitMenu = bindHachiwareOutfitMenu(menuEl,
-  (hachiwareOutfit) => { void applySettingsPatch({ hachiwareOutfit }); },
+  (patch) => { void applySettingsPatch(patch); },
 );
 const syncMouseRestSlider = bindMouseRestSlider(
   (seconds) => { void applySettingsPatch({ mouseRestSeconds: seconds }); },
@@ -309,7 +308,7 @@ function syncUI(): void {
     soundBtnEl.classList.toggle('hidden', activeCat?.id === HACHIWARE.id);
   }
   document.getElementById('hachiware-controls')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
-  hachiwareOutfitMenu.sync(settings.hachiwareOutfit, activeCat?.id === HACHIWARE.id);
+  hachiwareOutfitMenu.sync(settings, activeCat?.id === HACHIWARE.id);
   document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
   document.getElementById('btn-toggle-hide-hachiware-desk-props')?.setAttribute('aria-pressed', String(Boolean(settings.hideHachiwareDeskProps)));
   document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
@@ -742,4 +741,5 @@ async function bootstrap(): Promise<void> {
   });
 }
 
+watchHachiwareHoliday(hachiwareOutfitMenu.refresh);
 void bootstrap();
