@@ -69,15 +69,29 @@ export async function connectDesktopOutfits(onChange: () => void): Promise<void>
   }
 }
 
+const webModelCache = new Map<string, Promise<ArrayBuffer>>();
+
 export async function readOutfitModel(outfit: OfficialOutfit): Promise<ArrayBuffer> {
   if (isTauri()) {
     return invoke<ArrayBuffer>('get_outfit_model', { id: outfit.id, digest: outfit.sha256 });
   }
-  const obsPath = `/obs/outfits/${encodeURIComponent(outfit.id)}/${outfit.sha256}.glb`;
-  let response = location.pathname.startsWith('/obs') ? await fetch(obsPath).catch(() => null) : null;
-  if (!response?.ok) {
-    response = await fetch(new URL(`outfits/${encodeURIComponent(outfit.id)}-${outfit.version}.glb`, document.baseURI));
+  const key = `${outfit.id}:${outfit.sha256}`;
+  let pending = webModelCache.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const obsPath = `/obs/outfits/${encodeURIComponent(outfit.id)}/${outfit.sha256}.glb`;
+      let response = location.pathname.startsWith('/obs') ? await fetch(obsPath).catch(() => null) : null;
+      if (!response?.ok) {
+        response = await fetch(new URL(`outfits/${encodeURIComponent(outfit.id)}-${outfit.version}.glb`, document.baseURI));
+      }
+      if (!response.ok) throw new Error('官方装扮资源当前不可用');
+      return response.arrayBuffer();
+    })();
+    pending.catch(() => webModelCache.delete(key));
+    if (webModelCache.size >= 16) webModelCache.delete(webModelCache.keys().next().value!);
+    webModelCache.set(key, pending);
   }
-  if (!response.ok) throw new Error('官方装扮资源当前不可用');
-  return response.arrayBuffer();
+  return pending;
 }
+
+window.addEventListener('pagehide', () => { webModelCache.clear(); }, { once: true });
