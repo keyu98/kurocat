@@ -284,6 +284,17 @@ try {
   });
   await desktop.locator('#edge-peek-canvas').waitFor({ state: 'visible' });
   await assertWorn(desktop);
+  const peekAnchor = await desktop.evaluate(async () => {
+    const { placeCatAtEdge } = await import('/src/screenEdgePeek.ts');
+    const engine = window.testEngine;
+    const { clientWidth: width, clientHeight: height } = document.querySelector('#pet-canvas-3d');
+    const [bounds] = engine.desktopHeads();
+    const normal = placeCatAtEdge('right', bounds, width, height, .5);
+    const expected = normal.sourceNdc(.9, .5);
+    const actual = engine.edgePeek.cursorAt(0, .9, .5);
+    return Math.hypot(expected[0] - actual[0], expected[1] - actual[1]);
+  });
+  assert.ok(peekAnchor < .025, 'The raincoat uses the same bezel anchor as the bare head');
   await desktop.close();
 
   for (const mode of ['wand', 'fishing']) {

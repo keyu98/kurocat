@@ -629,7 +629,7 @@ function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
  */
 export class KuroCatEngine3D {
   private edgePeek: {
-    render(heads: HeadBounds[], mirrored: boolean): void;
+    render(heads: HeadBounds[], mirrored: boolean, headwear?: HeadBounds): void;
     cursorAt(index: number, relX: number, relY: number): [number, number] | undefined;
   } | null = null;
   private edgePeekAt = -Infinity;
@@ -753,9 +753,9 @@ export class KuroCatEngine3D {
     return new DOMRect(x0, y0, x1 - x0, y1 - y0);
   }
 
-  private desktopHeads(includeOutfit = false): HeadBounds[] {
+  private desktopHeads(): HeadBounds[] {
     if (this.cooperation) return this.cooperation.projectHeads(this.camera);
-    if (this.hachiware?.root.visible) return [this.hachiware.projectHead(this.camera, includeOutfit)];
+    if (this.hachiware?.root.visible) return [this.hachiware.projectHead(this.camera)];
     return this.longhairActive && this.longhairModel ? [this.longhairModel.projectHead(this.camera)] : [];
   }
 
@@ -1914,7 +1914,11 @@ export class KuroCatEngine3D {
     this.update(Math.min(0.05, frameSeconds), frameSeconds);
     this.renderer.render(this.scene, this.camera);
     // Copy the current WebGL frame before the browser clears its drawing buffer.
-    if (this.edgePeek) this.edgePeek.render(this.desktopHeads(true), this.mirrored);
+    if (this.edgePeek) {
+      const headwear = !this.cooperation && this.hachiware?.root.visible
+        ? this.hachiware.projectHeadwear(this.camera) : undefined;
+      this.edgePeek.render(this.desktopHeads(), this.mirrored, headwear);
+    }
 
     if (this.rafId !== frameId) return;
 

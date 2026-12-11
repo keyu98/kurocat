@@ -234,6 +234,16 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
   });
 }
 
+function projectIntoBounds(point: THREE.Vector3, camera: THREE.Camera, bounds: HeadBounds): void {
+  point.project(camera);
+  const x = (point.x + 1) / 2;
+  const y = (1 - point.y) / 2;
+  bounds[0] = Math.min(bounds[0], x);
+  bounds[1] = Math.min(bounds[1], y);
+  bounds[2] = Math.max(bounds[2], x);
+  bounds[3] = Math.max(bounds[3], y);
+}
+
 export class HachiwareModel3D {
   private screenshotCamera: HachiwareCamera3D | null = null;
 
@@ -436,33 +446,29 @@ export class HachiwareModel3D {
     return this.head.localToWorld(out.set(.78, -.24, .44));
   }
 
-  projectHead(camera: THREE.Camera, includeOutfit = false): HeadBounds {
+  projectHead(camera: THREE.Camera): HeadBounds {
     this.root.updateWorldMatrix(true, false);
     this.coat.updateMatrixWorld(true);
     const bounds: HeadBounds = [Infinity, Infinity, -Infinity, -Infinity];
     const positions = this.coat.geometry.getAttribute('position');
-    const expand = () => {
-      this.point.project(camera);
-      const x = (this.point.x + 1) / 2;
-      const y = (1 - this.point.y) / 2;
-      bounds[0] = Math.min(bounds[0], x);
-      bounds[1] = Math.min(bounds[1], y);
-      bounds[2] = Math.max(bounds[2], x);
-      bounds[3] = Math.max(bounds[3], y);
-    };
     for (let i = 0; i < positions.count; i += 3) {
       if (positions.getY(i) < .80) continue;
       this.coat.getVertexPosition(i, this.point).applyMatrix4(this.coat.matrixWorld);
-      expand();
+      projectIntoBounds(this.point, camera, bounds);
     }
-    const headwear = includeOutfit ? this.activeOutfit?.headBounds : undefined;
-    if (headwear && !headwear.isEmpty()) {
-      for (const x of [headwear.min.x, headwear.max.x]) {
-        for (const y of [headwear.min.y, headwear.max.y]) {
-          for (const z of [headwear.min.z, headwear.max.z]) {
-            this.point.set(x, y, z).applyMatrix4(this.head.matrixWorld);
-            expand();
-          }
+    return bounds;
+  }
+
+  projectHeadwear(camera: THREE.Camera): HeadBounds | undefined {
+    const headwear = this.activeOutfit?.headBounds;
+    if (!headwear || headwear.isEmpty()) return;
+    const bounds: HeadBounds = [Infinity, Infinity, -Infinity, -Infinity];
+    this.head.updateWorldMatrix(true, false);
+    for (const x of [headwear.min.x, headwear.max.x]) {
+      for (const y of [headwear.min.y, headwear.max.y]) {
+        for (const z of [headwear.min.z, headwear.max.z]) {
+          this.point.set(x, y, z).applyMatrix4(this.head.matrixWorld);
+          projectIntoBounds(this.point, camera, bounds);
         }
       }
     }

@@ -2,14 +2,14 @@ export type ScreenEdge = 'left' | 'right' | 'top' | 'bottom';
 export type HeadBounds = [left: number, top: number, right: number, bottom: number];
 
 export function placeCatAtEdge(
-  edge: ScreenEdge, head: HeadBounds, width: number, height: number, alongEdge: number,
+  edge: ScreenEdge, head: HeadBounds, width: number, height: number, alongEdge: number, headwear = head,
 ) {
   const margin = width * (head[2] - head[0]) * 0.08;
   const left = Math.max(0, Math.floor(head[0] * width - margin));
   const right = Math.min(width, Math.ceil(head[2] * width + margin));
-  const top = Math.max(0, Math.floor(head[1] * height - margin));
   const chin = head[3] - (head[3] - head[1]) * 0.09;
   const jaw = Math.min(height, Math.ceil(chin * height));
+  const top = Math.max(0, Math.floor(Math.min(head[1], headwear[1]) * height - margin));
   if (right <= left || jaw <= top) return null;
 
   const side = edge === 'left' || edge === 'right';
@@ -28,9 +28,12 @@ export function placeCatAtEdge(
   // Keep the shoulders connected to the head in tilted poses. The viewport cuts the body at the bezel.
   const bottom = side ? Math.min(height, jaw + headWidth * 0.36) : jaw;
   const shoulderInset = side ? headWidth * 0.08 : 0;
+  // Give headwear room in the crop while keeping the face and grips at their original anchors.
+  const cropLeft = Math.max(0, Math.min(left, Math.floor(headwear[0] * width - margin)));
+  const cropRight = Math.min(width, Math.max(right, Math.ceil(headwear[2] * width + margin)));
   const crop: [number, number][] = [
-    [left, top], [right, top], [right, jaw], [right - shoulderInset, bottom],
-    [left + shoulderInset, bottom], [left, jaw],
+    [cropLeft, top], [cropRight, top], [cropRight, jaw], [right - shoulderInset, bottom],
+    [left + shoulderInset, bottom], [cropLeft, jaw],
   ];
   const xs = crop.map(([u, v]) => (a * u - b * v + tx) / width);
   const ys = crop.map(([u, v]) => (b * u + a * v + ty) / height);
