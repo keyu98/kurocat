@@ -67,6 +67,12 @@ try {
       return;
     }
     window.isTauri = true;
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+      unregisterListener(event, id) {
+        events.set(event, (events.get(event) ?? []).filter((listener) => listener !== id));
+        calls.delete(id);
+      },
+    };
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
       transformCallback(fn) { calls.set(++next, fn); return next; },

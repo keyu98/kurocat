@@ -80,6 +80,14 @@ try {
         }
       };
     }
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+      unregisterListener(event, id) {
+        const remaining = (listeners.get(event) ?? []).filter((listener) => listener !== id);
+        if (remaining.length) listeners.set(event, remaining);
+        else listeners.delete(event);
+        callbacks.delete(id);
+      },
+    };
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
       transformCallback(fn) { callbacks.set(++next, fn); return next; },
