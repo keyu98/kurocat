@@ -195,6 +195,78 @@ html.win7-ulw-mode [data-breed="tudou-facai"] {
   color: #9ca3af;
 }
 
+.menu-item.outfit-entry-card {
+  min-height: 52px;
+  margin: 2px 0 7px;
+  padding: 7px 10px;
+  gap: 9px;
+  border: 1px solid rgba(124, 192, 240, 0.42);
+  border-radius: 9px;
+  background: linear-gradient(135deg, rgba(91, 155, 213, 0.24), rgba(200, 245, 56, 0.08));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.menu-item.outfit-entry-card:hover,
+.menu-item.outfit-entry-card:focus-visible {
+  border-color: rgba(124, 192, 240, 0.8);
+  background: linear-gradient(135deg, rgba(91, 155, 213, 0.34), rgba(200, 245, 56, 0.13));
+}
+
+.outfit-entry-thumb {
+  display: block;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.outfit-entry-thumb img {
+  display: block;
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+}
+
+.outfit-entry-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.outfit-entry-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f9fafb;
+  letter-spacing: 0.2px;
+}
+
+.outfit-entry-subtitle {
+  overflow: hidden;
+  font-size: 10.5px;
+  color: #c3d2e3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outfit-entry-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  color: #c8f538;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.outfit-entry-action span {
+  font-size: 15px;
+  line-height: 1;
+}
+
 .outfit-section {
   margin-top: 4px;
   padding: 6px;

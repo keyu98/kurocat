@@ -229,6 +229,12 @@ try {
   await setDate(menu, afterHoliday);
   await menu.getByRole('button', { name: '蜗牛雨衣', exact: true, pressed: true }).waitFor();
   await menu.waitForFunction((id) => localStorage.getItem('test-outfit') === id, outfit.id);
+  if (packs.every(({ png }) => png)) {
+    await menu.waitForFunction(() => {
+      const preview = document.querySelector('#hachiware-outfit-entry-thumb img');
+      return preview?.naturalWidth > 0 && preview.src.startsWith('blob:');
+    });
+  }
   await menu.evaluate(() => localStorage.setItem('catalog-offline', '1'));
   await menu.reload();
   await menu.getByRole('button', { name: '装扮', exact: true }).click();

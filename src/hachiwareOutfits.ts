@@ -113,6 +113,7 @@ export function bindHachiwareOutfitMenu(
   const entry = menu.querySelector<HTMLElement>('#hachiware-outfit-entry')!;
   const open = menu.querySelector<HTMLButtonElement>('#hachiware-outfit-open')!;
   const current = menu.querySelector<HTMLElement>('#hachiware-outfit-current')!;
+  const entryThumb = menu.querySelector<HTMLElement>('#hachiware-outfit-entry-thumb')!;
   const panel = menu.querySelector<HTMLElement>('#hachiware-outfit-panel')!;
   const back = menu.querySelector<HTMLButtonElement>('#hachiware-outfit-back')!;
   const list = menu.querySelector<HTMLElement>('#hachiware-outfit-list')!;
@@ -128,12 +129,13 @@ export function bindHachiwareOutfitMenu(
   let catalog: OfficialOutfit[] = [];
   let busy = false;
   let updatingAll = false;
+  let entryThumbKey = '';
   let options: ReturnType<typeof createOption>[] = [];
 
-  function mountThumbnail(container: HTMLElement, outfit: OutfitOption, local: boolean): void {
+  function mountThumbnail(container: HTMLElement, outfit: OutfitOption, local: boolean, lazy = true): void {
     const image = document.createElement('img');
     image.alt = '';
-    image.loading = 'lazy';
+    if (lazy) image.loading = 'lazy';
     image.addEventListener('error', () => { image.src = FALLBACK_THUMBNAIL; }, { once: true });
     container.append(image);
     if (outfit.id === CLASSIC_OUTFIT.id) {
@@ -145,6 +147,14 @@ export function bindHachiwareOutfitMenu(
     } else {
       image.src = FALLBACK_THUMBNAIL;
     }
+  }
+
+  function refreshEntryThumb(outfit: OutfitOption): void {
+    const key = outfit.id === CLASSIC_OUTFIT.id ? CLASSIC_OUTFIT.id : `${outfit.id}:${(outfit as OfficialOutfit).sha256}`;
+    if (key === entryThumbKey) return;
+    entryThumbKey = key;
+    entryThumb.replaceChildren();
+    mountThumbnail(entryThumb, outfit, true, false);
   }
 
   function createOption(option: OutfitOption) {
@@ -293,6 +303,7 @@ export function bindHachiwareOutfitMenu(
       options = available.map(createOption);
     }
     const selected = effectiveHachiwareOutfit(settings);
+    refreshEntryThumb(outfitOptions().find((option) => option.id === selected.id) ?? CLASSIC_OUTFIT);
     const updatable = new Set(updatableOfficialOutfits(catalog, installedOutfits).map((item) => item.id));
     localCount.textContent = `${installedOutfits.length} 套已下载`;
     const enabled = settings.hachiwareHolidayOutfits !== false;

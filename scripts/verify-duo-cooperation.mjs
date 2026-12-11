@@ -582,6 +582,10 @@ try {
   assert.equal(await page.getByRole('button', { name: '全部更新', exact: true }).isDisabled(), true);
   assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'true', 'Older settings default to automatic holiday outfits');
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true', 'Uninstalled outfits are not selectable');
+  await page.waitForFunction(() => {
+    const preview = document.querySelector('#hachiware-outfit-entry-thumb img');
+    return preview?.naturalWidth > 0;
+  });
   await page.keyboard.press('Escape');
   await outfitEntry.waitFor();
   await outfitPanel.waitFor({ state: 'hidden' });
