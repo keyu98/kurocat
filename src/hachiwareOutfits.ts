@@ -1,11 +1,5 @@
-export const HACHIWARE_OUTFITS = [
-  { id: 'classic', name: '原版' },
-  { id: 'christmas', name: '圣诞装扮', holidayDates: [[12, 24], [12, 25]] },
-] as const;
-
-export type HachiwareOutfitId = (typeof HACHIWARE_OUTFITS)[number]['id'];
-
 const OFFICIAL_OUTFIT_ASSETS = 'https://kyle-z.com/chiikawa-hachiware/outfits';
+const CLASSIC_OUTFIT = { id: 'classic', name: '原版' };
 
 export interface OfficialOutfit {
   id: string;
@@ -21,7 +15,6 @@ export interface OfficialOutfit {
 interface OutfitOption {
   id: string;
   name: string;
-  holidayDates?: readonly (readonly [number, number])[];
 }
 
 let installedOutfits: OfficialOutfit[] = [];
@@ -34,22 +27,14 @@ export function installedOutfit(id?: string | null): OfficialOutfit | undefined 
   return installedOutfits.find((outfit) => outfit.id === id);
 }
 
-export function builtinOutfitId(id?: string | null): HachiwareOutfitId {
-  return HACHIWARE_OUTFITS.find((outfit) => outfit.id === id)?.id ?? 'classic';
-}
-
-export function resolveHachiwareOutfit(value?: string | null): string {
-  return installedOutfit(value)?.id ?? builtinOutfitId(value);
-}
-
 function outfitOptions(): readonly OutfitOption[] {
-  return [...HACHIWARE_OUTFITS, ...installedOutfits];
+  return [CLASSIC_OUTFIT, ...installedOutfits];
 }
 
 function holidayOutfitAt(date: Date): string | undefined {
   const month = date.getMonth() + 1;
   const day = date.getDate();
-  return outfitOptions().find((outfit) =>
+  return installedOutfits.find((outfit) =>
     outfit.holidayDates?.some(([m, d]) => month === m && day === d),
   )?.id;
 }
@@ -62,7 +47,7 @@ export interface HachiwareOutfitSettings {
 export function effectiveHachiwareOutfit(settings: HachiwareOutfitSettings, date = new Date()) {
   const holiday = settings.hachiwareHolidayOutfits === false ? undefined : holidayOutfitAt(date);
   return {
-    id: holiday ?? resolveHachiwareOutfit(settings.hachiwareOutfit),
+    id: holiday ?? installedOutfit(settings.hachiwareOutfit)?.id ?? CLASSIC_OUTFIT.id,
     automatic: holiday !== undefined,
   };
 }

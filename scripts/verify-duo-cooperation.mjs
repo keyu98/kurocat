@@ -26,13 +26,6 @@ try {
   const page = await browser.newPage({
     viewport: { width: 420, height: 440 }, deviceScaleFactor: 1, timezoneId: 'Asia/Shanghai',
   });
-  const christmasEve = new Date('2026-12-24T00:00:00+08:00');
-  const afterChristmas = new Date('2026-12-26T00:00:00+08:00');
-  await page.clock.setFixedTime(new Date('2026-12-23T23:59:00+08:00'));
-  const setOutfitDate = async (date) => {
-    await page.clock.setFixedTime(date);
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  };
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (line) => { if (line.type() === 'error') errors.push(line.text()); });
@@ -582,35 +575,15 @@ try {
   await outfitPanel.waitFor({ state: 'hidden' });
   await outfitEntry.click();
   await outfitPanel.waitFor();
-  const christmasOutfit = page.getByRole('button', { name: '圣诞装扮', exact: true });
   const classicOutfit = page.getByRole('button', { name: '原版', exact: true });
   const holidayOutfits = page.getByRole('switch', { name: '节日自动换装', exact: true });
   assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'true', 'Older settings default to automatic holiday outfits');
-  await setOutfitDate(christmasEve);
-  assert.equal(await christmasOutfit.getAttribute('aria-pressed'), 'true');
-  assert.equal(await classicOutfit.isDisabled(), true);
-  assert.ok(await page.evaluate(() => g.hachiware.head.getObjectByName('圣诞装扮')), 'The running desktop changes at the start of the holiday');
-  await holidayOutfits.click();
-  assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'false');
-  assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
-  assert.equal(await classicOutfit.isEnabled(), true);
-  await holidayOutfits.click();
-  assert.equal(await christmasOutfit.getAttribute('aria-pressed'), 'true');
-  await setOutfitDate(afterChristmas);
-  assert.ok(await page.evaluate(() => !g.hachiware.head.getObjectByName('圣诞装扮')), 'The running desktop restores the manual outfit after the holiday');
-  assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
-  await christmasOutfit.click();
-  assert.equal(await christmasOutfit.getAttribute('aria-pressed'), 'true');
-  await page.evaluate(() => advance(.25));
-  assert.ok(await page.evaluate(() => {
-    const outfit = g.hachiware.head.getObjectByName('圣诞装扮');
-    return outfit?.parent === g.hachiware.head && g.desktopHeads(true)[0][1] < g.desktopHeads()[0][1];
-  }), 'Christmas headwear follows the head bone and extends the edge-peek crop');
+  assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true', 'Uninstalled outfits are not selectable');
   await page.keyboard.press('Escape');
   await outfitEntry.waitFor();
   await outfitPanel.waitFor({ state: 'hidden' });
   assert.equal(await outfitEntry.evaluate((button) => button === document.activeElement), true);
-  assert.equal(await currentOutfit.textContent(), '圣诞装扮');
+  assert.equal(await currentOutfit.textContent(), '原版');
   if (!hachiwareOnly) assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
   await page.keyboard.press('Escape');
   await page.locator('#context-menu').waitFor({ state: 'hidden' });
@@ -1481,21 +1454,15 @@ try {
   await page.goto(`http://127.0.0.1:${port}/menu.html?appearance=hachiware`);
   assert.equal(await hidePropsButton.getAttribute('aria-pressed'), 'true');
   await hidePropsButton.click();
-  assert.equal(await currentOutfit.textContent(), '圣诞装扮', 'The outfit survives window reload');
   await outfitEntry.click();
   await outfitPanel.waitFor();
   await mirrorButton.waitFor({ state: 'hidden' });
-  assert.equal(await christmasOutfit.getAttribute('aria-pressed'), 'true');
-  await classicOutfit.click();
-  assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
   await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'unavailable-outfit' }));
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
-  await christmasOutfit.click();
   await holidayOutfits.click();
   await page.reload();
   await outfitEntry.click();
   assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'false', 'Disabling the holiday setting survives reload');
-  assert.equal(await christmasOutfit.getAttribute('aria-pressed'), 'true', 'The manual outfit is still saved');
   await holidayOutfits.click();
   await outfitPanel.getByRole('button', { name: '返回', exact: true }).click();
   await outfitEntry.waitFor();
@@ -1678,22 +1645,6 @@ try {
     if (appearance === 'hachiware') {
       await page.waitForFunction(() => window.wandState?.scene.actors.get('hachiware')?.model.coat.isSkinnedMesh);
       assert.deepEqual(await page.evaluate(() => wandState.game.cats.map(({ id }) => id)), ['hachiware']);
-      assert.ok(await page.evaluate(() => {
-        const { scene, game } = wandState;
-        const { model } = scene.actors.get('hachiware');
-        const cat = game.cats[0];
-        const hat = model.head.getObjectByName('圣诞装扮');
-        updateTestSettings({ hachiwareOutfit: 'classic' });
-        const cleared = !model.head.getObjectByName('圣诞装扮');
-        updateTestSettings({ hachiwareOutfit: 'christmas' });
-        return cleared && hat?.parent === model.head && game.cats[0] === cat;
-      }), 'The wand session loads the saved outfit and changes it without respawning the cat');
-      await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'classic' }));
-      await setOutfitDate(christmasEve);
-      assert.ok(await page.evaluate(() => wandState.scene.actors.get('hachiware').model.head.getObjectByName('圣诞装扮')));
-      await setOutfitDate(afterChristmas);
-      assert.ok(await page.evaluate(() => !wandState.scene.actors.get('hachiware').model.head.getObjectByName('圣诞装扮')));
-      await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'christmas' }));
       if (capture) {
         const posed = await page.evaluate(async () => {
           const { FeatherWand } = await import('/src/featherWand.ts');
@@ -1789,21 +1740,6 @@ try {
   }, capture);
   await page.locator('#basket').waitFor({ state: 'visible' });
   await page.waitForFunction(() => window.fishingState?.scene.pets[0]?.model.coat.isSkinnedMesh);
-  assert.ok(await page.evaluate(() => {
-    const { scene } = fishingState;
-    const { model } = scene.pets[0];
-    const hat = model.head.getObjectByName('圣诞装扮');
-    updateTestSettings({ hachiwareOutfit: 'classic' });
-    const cleared = !model.head.getObjectByName('圣诞装扮');
-    updateTestSettings({ hachiwareOutfit: 'christmas' });
-    return cleared && hat?.parent === model.head && scene.pets[0].model === model;
-  }), 'The fishing session loads the saved outfit and changes it on the live actor');
-  await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'classic' }));
-  await setOutfitDate(christmasEve);
-  assert.ok(await page.evaluate(() => fishingState.scene.pets[0].model.head.getObjectByName('圣诞装扮')));
-  await setOutfitDate(afterChristmas);
-  assert.ok(await page.evaluate(() => !fishingState.scene.pets[0].model.head.getObjectByName('圣诞装扮')));
-  await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'christmas' }));
   if (capture) {
     await page.waitForFunction(() => window.fishingStill?.phase === 'cast');
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-fishing-cast.png'), omitBackground: true });
@@ -1881,13 +1817,7 @@ try {
     KuroCatEngine3D.prototype.resize = function () { window.obsEngine = this; resize.call(this); };
     try { window.dispatchEvent(new Event('resize')); }
     finally { KuroCatEngine3D.prototype.resize = resize; }
-    emitObs('state', { settings: { hachiwareOutfit: 'christmas' } });
-    const head = obsEngine.hachiware.head;
-    const hat = head.getObjectByName('圣诞装扮');
-    emitObs('settings', { hachiwareOutfit: 'classic' });
-    if (!hat || head.getObjectByName('圣诞装扮')) throw new Error('OBS did not load and switch outfits');
-    emitObs('settings', { hachiwareOutfit: 'christmas' });
-    if (hat.parent !== head) throw new Error('OBS did not restore the outfit');
+    emitObs('state', {});
     const random = Math.random;
     Math.random = () => .1;
     try {
@@ -1912,11 +1842,6 @@ try {
     obsEngine.hachiware.palette.uFocusTongue.value === 0 &&
     obsEngine.hachiware.palette.uSeated.value === 0 && !obsEngine.hachiwareCarton.root.visible &&
     !obsEngine.desk.getKeyById('g').down && obsEngine.popups.length === 0);
-  await page.evaluate(() => emitObs('settings', { hachiwareOutfit: 'classic' }));
-  await setOutfitDate(christmasEve);
-  assert.ok(await page.evaluate(() => obsEngine.hachiware.head.getObjectByName('圣诞装扮')));
-  await setOutfitDate(afterChristmas);
-  assert.ok(await page.evaluate(() => !obsEngine.hachiware.head.getObjectByName('圣诞装扮')));
   assert.deepEqual(errors, []);
   console.log(hachiwareOnly
     ? 'Hachiware-only catalog, mirroring, typing, screen-edge peeking, privacy, updates, feather wand, fishing and OBS passed'

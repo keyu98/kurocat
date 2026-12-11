@@ -3,8 +3,8 @@ import { HACHIWARE, type CatSkinConfig } from './catSkins';
 import { HachiwareCamera3D } from './hachiwareCamera3d';
 import { getHachiwareFocusFaceTexture, HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
-import { builtinOutfitId, installedOutfit, type HachiwareOutfitId } from './hachiwareOutfits';
-import { hachiwareOutfitFactories, loadOfficialOutfit, type LoadedHachiwareOutfit } from './hachiwareOutfits3d';
+import { installedOutfit } from './hachiwareOutfits';
+import { loadOfficialOutfit, type LoadedHachiwareOutfit } from './hachiwareOutfits3d';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
@@ -255,10 +255,10 @@ export class HachiwareModel3D {
   );
   private outfitKey = 'classic';
   private activeOutfit?: LoadedHachiwareOutfit;
-  private readonly builtinOutfits = new Map<HachiwareOutfitId, LoadedHachiwareOutfit>();
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
   private readonly arms: TaperTube3D[];
+  private readonly armMaterial: THREE.Material;
   private readonly tail: TaperTube3D;
   private readonly fromWorld = new THREE.Matrix4();
   private readonly point = new THREE.Vector3();
@@ -325,6 +325,7 @@ export class HachiwareModel3D {
     this.root.add(this.shadow);
 
     const parts = material('LIMB', this.palette);
+    this.armMaterial = parts;
     const footGeometry = new THREE.SphereGeometry(1, 24, 16).scale(.064, .090, .112);
     const addOutline = (mesh: THREE.Mesh) => {
       const edge = new THREE.Mesh(mesh.geometry, outline);
@@ -368,6 +369,7 @@ export class HachiwareModel3D {
     this.activeOutfit = parts;
     if (parts?.head) this.head.add(parts.head);
     if (parts?.body) this.root.add(parts.body);
+    for (const arm of this.arms) arm.mesh.material = parts?.sleeveMaterial ?? this.armMaterial;
     this.applyOutfitSeat(this.palette.uSeated.value);
   }
 
@@ -379,8 +381,7 @@ export class HachiwareModel3D {
 
   setOutfit(selection?: string | null): boolean {
     const official = installedOutfit(selection);
-    const builtin = builtinOutfitId(selection);
-    const key = official ? `${official.id}:${official.sha256}` : builtin;
+    const key = official ? `${official.id}:${official.sha256}` : 'classic';
     if (key === this.outfitKey) return false;
     this.outfitKey = key;
     if (official) {
@@ -400,14 +401,7 @@ export class HachiwareModel3D {
       });
       return false;
     }
-    let parts = this.builtinOutfits.get(builtin);
-    if (!parts && builtin !== 'classic') {
-      const meshes = hachiwareOutfitFactories[builtin]();
-      const headBounds = meshes.head && new THREE.Box3().setFromObject(meshes.head, true);
-      parts = { ...meshes, headBounds };
-      this.builtinOutfits.set(builtin, parts);
-    }
-    this.mountOutfit(parts);
+    this.mountOutfit();
     return true;
   }
 
@@ -516,10 +510,13 @@ export class HachiwareModel3D {
 
   updateArm(index: number, point: (u: number, out: THREE.Vector3) => void, worldSpace = true): void {
     if (worldSpace) this.fromWorld.copy(this.root.matrixWorld).invert();
+    const sleeved = Boolean(this.activeOutfit?.sleeveMaterial);
     this.arms[index].update((u, out) => {
       point(u, out);
       if (worldSpace) out.applyMatrix4(this.fromWorld);
-    }, (u) => .077 * roundedEnd(u, .71));
+    }, (u) => sleeved
+      ? mix(.15, .102, u) * roundedEnd(u, .83)
+      : .077 * roundedEnd(u, .71));
     this.arms[index].mesh.geometry.computeVertexNormals();
   }
 

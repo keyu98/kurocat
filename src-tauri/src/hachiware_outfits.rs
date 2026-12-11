@@ -41,8 +41,8 @@ struct Catalog {
 }
 
 fn valid_id(id: &str) -> bool {
-    id.starts_with("official-")
-        && id.len() > "official-".len()
+    id != "classic"
+        && !id.is_empty()
         && id.len() <= 48
         && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
@@ -325,6 +325,9 @@ mod tests {
         future.id = "official-future".into();
         future.rig_version += 1;
         assert_eq!(parse_catalog(&catalog(&[pack.clone(), future])).unwrap().len(), 1);
+        let mut reserved = pack.clone();
+        reserved.id = "classic".into();
+        assert!(parse_catalog(&catalog(&[reserved])).is_err());
         pack.id = "official-../../other".into();
         assert!(parse_catalog(&catalog(&[pack])).is_err());
     }
