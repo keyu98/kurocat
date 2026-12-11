@@ -99,6 +99,7 @@ fn build_state_snapshot_json(app: &AppHandle) -> String {
     serde_json::to_string(&json!({
         "settings": settings,
         "cats": cats,
+        "outfits": crate::hachiware_outfits::installed(),
         "privacy": privacy,
         "gameActive": game_active,
     }))
@@ -305,6 +306,20 @@ fn handle_connection(mut stream: TcpStream, app: &AppHandle, running: &Arc<Atomi
             "no-store",
             if method == "HEAD" { b"" } else { body.as_bytes() },
         );
+        return;
+    }
+
+    if let Some(part) = clean_route.strip_prefix("/obs/outfits/") {
+        let model = part
+            .strip_suffix(".glb")
+            .and_then(|path| path.split_once('/'))
+            .and_then(|(id, sha)| crate::hachiware_outfits::read_model(id, sha).ok());
+        if let Some(bytes) = model {
+            write_response(&mut stream, "200 OK", "model/gltf-binary", "no-cache",
+                if method == "HEAD" { b"" } else { &bytes });
+        } else {
+            write_response(&mut stream, "404 Not Found", "text/plain", "no-store", b"Outfit not found");
+        }
         return;
     }
 

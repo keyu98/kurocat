@@ -1,4 +1,5 @@
 import './style.css';
+import { connectDesktopOutfits, officialOutfitActions } from './officialHachiwareOutfits';
 import { bindHachiwareOutfitMenu, effectiveHachiwareOutfit, watchHachiwareHoliday, type HachiwareOutfitSettings } from './hachiwareOutfits';
 import { normalizeSwatChance } from './headPatSwat';
 import { bindMouseRestSlider } from './mouseRestSlider';
@@ -282,6 +283,7 @@ const syncFacingAngleSlider = bindFacingAngleSlider(
 );
 const hachiwareOutfitMenu = bindHachiwareOutfitMenu(menuEl,
   (patch) => { void applySettingsPatch(patch); },
+  officialOutfitActions,
 );
 const syncMouseRestSlider = bindMouseRestSlider(
   (seconds) => { void applySettingsPatch({ mouseRestSeconds: seconds }); },
@@ -1718,6 +1720,10 @@ async function bootstrap(): Promise<void> {
   }
 }
 
+void connectDesktopOutfits(() => {
+  hachiwareOutfitMenu.refreshInstalled();
+  engine3d?.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);
+});
 watchHachiwareHoliday(() => {
   hachiwareOutfitMenu.refresh();
   engine3d?.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);

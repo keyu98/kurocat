@@ -363,7 +363,6 @@ fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
 }
 
 /// Compact pure-Rust FIPS 180-4 SHA-256 hasher (zero external crate overhead, zero PowerShell).
-#[cfg(any(windows, test))]
 struct Sha256 {
     state: [u32; 8],
     buf: [u8; 64],
@@ -371,7 +370,6 @@ struct Sha256 {
     total_bytes: u64,
 }
 
-#[cfg(any(windows, test))]
 impl Sha256 {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -495,6 +493,57 @@ impl Sha256 {
         }
         out
     }
+}
+
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(bytes);
+    hash.finish_hex()
+}
+
+#[cfg(windows)]
+pub(crate) fn fetch_bounded_https(url: &str, limit: usize) -> Result<Vec<u8>, String> {
+    if !url.starts_with("https://") {
+        return Err("装扮下载需要 HTTPS".into());
+    }
+    let mut bytes = Vec::new();
+    winhttp_client::get_stream(url, "KuroCat", None, 15_000, |chunk| {
+        if chunk.len() > limit - bytes.len() {
+            return Err("下载的装扮文件过大".into());
+        }
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    })?;
+    Ok(bytes)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn fetch_bounded_https(url: &str, limit: usize) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+
+    let binary = if cfg!(target_os = "macos") { "/usr/bin/curl" } else { "curl" };
+    let mut download = Command::new(binary)
+        .args(["-q", "-fsS", "--proto", "=https", "--connect-timeout", "8", "--max-time", "20",
+            "--max-filesize", &limit.to_string(), "--", url])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("无法启动装扮下载：{e}"))?;
+    let mut bytes = Vec::new();
+    let read = download.stdout.take().expect("piped stdout")
+        .take(limit as u64 + 1).read_to_end(&mut bytes);
+    if read.is_err() || bytes.len() > limit {
+        let _ = download.kill();
+    }
+    let status = download.wait().map_err(|e| e.to_string())?;
+    if bytes.len() > limit {
+        return Err("下载的装扮文件过大".into());
+    }
+    if !status.success() || read.is_err() || bytes.is_empty() {
+        return Err("无法下载官方装扮文件，请检查网络后重试".into());
+    }
+    Ok(bytes)
 }
 
 #[cfg(windows)]

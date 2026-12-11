@@ -2182,7 +2182,9 @@ export class KuroCatEngine3D {
     const sculptedHachiware = skin.id === HACHIWARE.id;
     if (sculptedHachiware) {
       if (!this.hachiware) {
-        this.hachiware = new HachiwareModel3D(skin);
+        this.hachiware = new HachiwareModel3D(skin, () => {
+          if (this.hachiware?.root.visible) this.wakeRendering();
+        });
         this.hachiware.setOutfit(this.hachiwareOutfit);
         this.catRoot.add(this.hachiware.root);
         this.hachiwareCarton = new HachiwareCarton3D();

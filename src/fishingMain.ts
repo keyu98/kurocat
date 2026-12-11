@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { HACHIWARE } from './catSkins';
+import { connectDesktopOutfits } from './officialHachiwareOutfits';
 import { effectiveHachiwareOutfit, watchHachiwareHoliday, type HachiwareOutfitSettings } from './hachiwareOutfits';
 import { FISH_SPECIES, FishingLoop, type CaughtFish, type FishKind, type FishingJournal, type Insets } from './fishing';
 import { FishingScene3D, type BoatPosition, type CatReference, type FishingAppearance, type Hitbox } from './fishingScene3d';
@@ -158,9 +159,11 @@ async function start(): Promise<void> {
     console.warn('未能读取小船位置', error);
   }
   rendering.setAppearance({ ...session.settings, hachiwareOutfit: effectiveHachiwareOutfit(session.settings).id });
-  watchHachiwareHoliday(() => {
+  const syncOutfit = () => {
     if (session) rendering.setHachiwareOutfit(effectiveHachiwareOutfit(session.settings).id);
-  });
+  };
+  void connectDesktopOutfits(syncOutfit);
+  watchHachiwareHoliday(syncOutfit);
   applyMirror();
   rendering.syncReleased(session.journal.fish.filter((fish) => fish.released));
   if (earlyReleaseState) rendering.syncReleased(earlyReleaseState, loop.time);

@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { FeatherWand } from './featherWand';
 import { FeatherWandScene3D } from './featherWand3d';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU } from './catSkins';
+import { connectDesktopOutfits } from './officialHachiwareOutfits';
 import { effectiveHachiwareOutfit, watchHachiwareHoliday, type HachiwareOutfitSettings } from './hachiwareOutfits';
 
 interface Appearance extends HachiwareOutfitSettings {
@@ -99,9 +100,11 @@ async function start(): Promise<void> {
   initial = session;
   resize();
   setAppearance(session, { x: session.spawnX, y: session.spawnY });
-  watchHachiwareHoliday(() => {
+  const syncOutfit = () => {
     if (applied) rendering.setHachiwareOutfit(effectiveHachiwareOutfit(applied).id);
-  });
+  };
+  void connectDesktopOutfits(syncOutfit);
+  watchHachiwareHoliday(syncOutfit);
   status.hidden = false;
   rendering.draw(game);
   window.addEventListener('resize', resize);

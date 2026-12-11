@@ -1,0 +1,339 @@
+use crate::{config::app_data_dir, obs, updater};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::HashSet,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+use tauri::{ipc::Response, AppHandle, Emitter};
+
+const BASE_URL: &str = "https://kyle-z.com/chiikawa-hachiware/outfits";
+const MAX_CATALOG_BYTES: usize = 64 * 1024;
+const MAX_MODEL_BYTES: usize = 4 * 1024 * 1024;
+const CATALOG_SCHEMA: u32 = 1;
+const MAX_OUTFITS: usize = 128;
+static STORE: Mutex<()> = Mutex::new(());
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Outfit {
+    pub id: String,
+    pub name: String,
+    pub version: u32,
+    pub sha256: String,
+    pub bytes: usize,
+    #[serde(default)]
+    pub holiday_dates: Vec<[u8; 2]>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Catalog {
+    schema_version: u32,
+    outfits: Vec<Outfit>,
+}
+
+fn valid_id(id: &str) -> bool {
+    id.starts_with("official-")
+        && id.len() > "official-".len()
+        && id.len() <= 48
+        && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn valid_digest(digest: &str) -> bool {
+    digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn valid_entry(outfit: &Outfit) -> bool {
+    const MONTH_DAYS: [u8; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    valid_id(&outfit.id)
+        && !outfit.name.trim().is_empty()
+        && outfit.name.chars().count() <= 48
+        && !outfit.name.chars().any(char::is_control)
+        && outfit.version > 0
+        && valid_digest(&outfit.sha256)
+        && (20..=MAX_MODEL_BYTES).contains(&outfit.bytes)
+        && outfit.holiday_dates.len() <= 31
+        && outfit.holiday_dates.iter().all(|[month, day]| {
+            (1..=12).contains(month) && (1..=MONTH_DAYS[*month as usize - 1]).contains(day)
+        })
+}
+
+fn parse_catalog(raw: &[u8]) -> Result<Vec<Outfit>, String> {
+    let catalog: Catalog = serde_json::from_slice(raw)
+        .map_err(|_| "官方装扮目录格式无效".to_string())?;
+    if catalog.schema_version != CATALOG_SCHEMA || catalog.outfits.len() > MAX_OUTFITS {
+        return Err("客户端暂不支持这个官方装扮目录".into());
+    }
+    let mut ids = HashSet::new();
+    if catalog.outfits.iter().any(|outfit| !valid_entry(outfit) || !ids.insert(outfit.id.clone())) {
+        return Err("官方装扮目录包含无效或重复的装扮".into());
+    }
+    Ok(catalog.outfits)
+}
+
+fn fetch_catalog() -> Result<Vec<Outfit>, String> {
+    parse_catalog(&updater::fetch_bounded_https(
+        &format!("{BASE_URL}/index.json"), MAX_CATALOG_BYTES,
+    )?)
+}
+
+fn outfits_dir() -> PathBuf {
+    app_data_dir().join("hachiware-outfits")
+}
+
+fn model_path(root: &Path, id: &str, digest: &str) -> PathBuf {
+    root.join(format!("{id}-{digest}.glb"))
+}
+
+fn read_bounded(path: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "装扮文件过大"));
+    }
+    Ok(bytes)
+}
+
+fn read_entry(root: &Path, id: &str) -> Option<Outfit> {
+    if !valid_id(id) {
+        return None;
+    }
+    let raw = read_bounded(&root.join(format!("{id}.json")), 8192).ok()?;
+    let outfit: Outfit = serde_json::from_slice(&raw).ok()?;
+    (outfit.id == id && valid_entry(&outfit)).then_some(outfit)
+}
+
+fn installed_in(root: &Path) -> Vec<Outfit> {
+    let Ok(entries) = fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut outfits: Vec<_> = entries.flatten().filter_map(|entry| {
+        let path = entry.path();
+        if path.extension()?.to_str()? != "json" {
+            return None;
+        }
+        let outfit = read_entry(root, path.file_stem()?.to_str()?)?;
+        let model = model_path(root, &outfit.id, &outfit.sha256);
+        (fs::metadata(model).ok()?.len() == outfit.bytes as u64).then_some(outfit)
+    }).collect();
+    outfits.sort_by(|a, b| a.id.cmp(&b.id));
+    outfits
+}
+
+fn contains_external_reference(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => fields.contains_key("uri") || fields.values().any(contains_external_reference),
+        Value::Array(items) => items.iter().any(contains_external_reference),
+        _ => false,
+    }
+}
+
+fn valid_model(bytes: &[u8]) -> bool {
+    if bytes.len() < 20 || &bytes[..8] != b"glTF\x02\x00\x00\x00" || &bytes[16..20] != b"JSON" {
+        return false;
+    }
+    let length = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    let json_length = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    if length != bytes.len() || json_length > length - 20 || json_length % 4 != 0 {
+        return false;
+    }
+    let bin = 20 + json_length;
+    let Some(header) = bytes.get(bin..bin + 8) else {
+        return false;
+    };
+    let bin_length = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
+    if &header[4..] != b"BIN\0" || bin_length == 0 || bin_length != length - bin - 8 {
+        return false;
+    }
+    let Ok(document) = serde_json::from_slice::<Value>(&bytes[20..bin]) else {
+        return false;
+    };
+    if contains_external_reference(&document) || document.get("skins").is_some()
+        || document.get("animations").is_some() {
+        return false;
+    }
+    if let Some(extensions) = document.get("extensionsUsed") {
+        if !extensions.as_array().is_some_and(|values| values.iter().all(|v| v == "KHR_materials_unlit")) {
+            return false;
+        }
+    }
+    let scene = document.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let (Some(nodes), Some(roots)) = (
+        document.get("nodes").and_then(Value::as_array),
+        document.get("scenes").and_then(|scenes| scenes.get(scene))
+            .and_then(|scene| scene.get("nodes")).and_then(Value::as_array),
+    ) else {
+        return false;
+    };
+    roots.iter().filter_map(Value::as_u64).any(|index| {
+        let name = nodes.get(index as usize).and_then(|node| node.get("name"));
+        matches!(name.and_then(Value::as_str), Some("head" | "body"))
+    })
+}
+
+fn verified_bytes(root: &Path, outfit: &Outfit) -> Result<Vec<u8>, String> {
+    let bytes = read_bounded(&model_path(root, &outfit.id, &outfit.sha256), outfit.bytes)
+        .map_err(|_| "装扮文件缺失，请重新下载".to_string())?;
+    if bytes.len() != outfit.bytes || updater::sha256_hex(&bytes) != outfit.sha256 {
+        return Err("装扮文件校验失败，请重新下载".into());
+    }
+    Ok(bytes)
+}
+
+fn replace_file(target: &Path, contents: &[u8]) -> std::io::Result<()> {
+    // Writes are serialized. The metadata is replaced only after the verified model exists.
+    let temporary = target.with_extension("part");
+    let mut file = OpenOptions::new().create(true).truncate(true).write(true).open(&temporary)?;
+    let result = file.write_all(contents).and_then(|_| file.sync_all());
+    drop(file);
+    let result = result.and_then(|_| fs::rename(&temporary, target));
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result
+}
+
+fn install_into(root: &Path, outfit: &Outfit, bytes: &[u8]) -> Result<Vec<Outfit>, String> {
+    if !valid_entry(outfit) || bytes.len() != outfit.bytes || updater::sha256_hex(bytes) != outfit.sha256 {
+        return Err("官方装扮的 SHA-256 或文件大小校验失败".into());
+    }
+    if !valid_model(bytes) {
+        return Err("装扮模型格式无效".into());
+    }
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    let previous = read_entry(root, &outfit.id);
+    if previous.as_ref().is_some_and(|old| old.version > outfit.version) {
+        return Ok(installed_in(root));
+    }
+    replace_file(&model_path(root, &outfit.id, &outfit.sha256), bytes).map_err(|e| e.to_string())?;
+    replace_file(
+        &root.join(format!("{}.json", outfit.id)),
+        &serde_json::to_vec(outfit).map_err(|e| e.to_string())?,
+    ).map_err(|e| e.to_string())?;
+    if let Some(old) = previous.filter(|old| old.sha256 != outfit.sha256) {
+        let _ = fs::remove_file(model_path(root, &old.id, &old.sha256));
+    }
+    Ok(installed_in(root))
+}
+
+pub(crate) fn installed() -> Vec<Outfit> {
+    let _guard = STORE.lock().unwrap();
+    installed_in(&outfits_dir())
+}
+
+pub(crate) fn read_model(id: &str, digest: &str) -> Result<Vec<u8>, String> {
+    let _guard = STORE.lock().unwrap();
+    let root = outfits_dir();
+    let outfit = read_entry(&root, id).filter(|outfit| outfit.sha256 == digest)
+        .ok_or_else(|| "该装扮尚未安装".to_string())?;
+    verified_bytes(&root, &outfit)
+}
+
+#[tauri::command]
+pub(crate) async fn get_official_outfits() -> Result<Vec<Outfit>, String> {
+    tauri::async_runtime::spawn_blocking(fetch_catalog).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn get_installed_outfits() -> Result<Vec<Outfit>, String> {
+    tauri::async_runtime::spawn_blocking(installed).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn get_outfit_model(id: String, digest: String) -> Result<Response, String> {
+    tauri::async_runtime::spawn_blocking(move || read_model(&id, &digest).map(Response::new))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn install_official_outfit(app: AppHandle, id: String) -> Result<Vec<Outfit>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let entry = fetch_catalog()?.into_iter().find(|item| item.id == id)
+            .ok_or_else(|| "官方目录中找不到这个装扮".to_string())?;
+        let url = format!("{BASE_URL}/{}-{}.glb", entry.id, entry.version);
+        let bytes = updater::fetch_bounded_https(&url, entry.bytes)?;
+        let _guard = STORE.lock().unwrap();
+        let outfits = install_into(&outfits_dir(), &entry, &bytes)?;
+        let _ = app.emit("kuro-outfits", &outfits);
+        if let Ok(json) = serde_json::to_string(&outfits) {
+            obs::broadcast_raw("outfits", &json);
+        }
+        Ok(outfits)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn fixture(uri: Option<&str>) -> Vec<u8> {
+        let mut buffer = json!({ "byteLength": 4 });
+        if let Some(uri) = uri {
+            buffer["uri"] = json!(uri);
+        }
+        let mut metadata = serde_json::to_vec(&json!({
+            "asset": { "version": "2.0" }, "nodes": [{ "name": "head" }, { "name": "body" }],
+            "scene": 0, "scenes": [{ "nodes": [0, 1] }],
+            "buffers": [buffer],
+        })).unwrap();
+        while metadata.len() % 4 != 0 {
+            metadata.push(b' ');
+        }
+        let mut bytes = b"glTF\x02\x00\x00\x00".to_vec();
+        bytes.extend((32 + metadata.len() as u32).to_le_bytes());
+        bytes.extend((metadata.len() as u32).to_le_bytes());
+        bytes.extend(b"JSON");
+        bytes.extend(metadata);
+        bytes.extend(4u32.to_le_bytes());
+        bytes.extend(b"BIN\0\0\0\0\0");
+        bytes
+    }
+
+    fn entry(bytes: &[u8]) -> Outfit {
+        Outfit {
+            id: "official-test".into(),
+            name: "Test outfit".into(),
+            version: 1,
+            sha256: updater::sha256_hex(bytes),
+            bytes: bytes.len(),
+            holiday_dates: vec![[12, 24]],
+        }
+    }
+
+    #[test]
+    fn catalog_rejects_untrusted_paths_and_duplicates() {
+        let mut pack = entry(&fixture(None));
+        let catalog = |packs: &[Outfit]| serde_json::to_vec(&json!({
+            "schemaVersion": 1, "outfits": packs,
+        })).unwrap();
+        assert_eq!(parse_catalog(&catalog(&[pack.clone()])).unwrap().len(), 1);
+        assert!(parse_catalog(&catalog(&[pack.clone(), pack.clone()])).is_err());
+        pack.id = "official-../../other".into();
+        assert!(parse_catalog(&catalog(&[pack])).is_err());
+    }
+
+    #[test]
+    fn invalid_download_keeps_the_working_offline_model() {
+        let name = format!("kurocat-outfit-test-{}-{}", std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos());
+        let root = std::env::temp_dir().join(name);
+        let bytes = fixture(None);
+        let pack = entry(&bytes);
+        assert_eq!(install_into(&root, &pack, &bytes).unwrap().len(), 1);
+        assert_eq!(verified_bytes(&root, &read_entry(&root, &pack.id).unwrap()).unwrap(), bytes);
+
+        let external = fixture(Some("https://example.invalid/model.bin"));
+        let mut invalid = entry(&external);
+        invalid.version = 2;
+        assert!(install_into(&root, &invalid, &external).is_err());
+        assert!(install_into(&root, &pack, &bytes[..bytes.len() - 1]).is_err());
+        assert_eq!(read_entry(&root, &pack.id).unwrap().version, 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

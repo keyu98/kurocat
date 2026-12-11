@@ -5,15 +5,48 @@ export const HACHIWARE_OUTFITS = [
 
 export type HachiwareOutfitId = (typeof HACHIWARE_OUTFITS)[number]['id'];
 
-export function resolveHachiwareOutfit(value?: string | null): HachiwareOutfitId {
-  return HACHIWARE_OUTFITS.find(({ id }) => id === value)?.id ?? 'classic';
+export interface OfficialOutfit {
+  id: string;
+  name: string;
+  version: number;
+  sha256: string;
+  bytes: number;
+  holidayDates?: readonly (readonly [number, number])[];
 }
 
-function holidayOutfitAt(date: Date): HachiwareOutfitId | undefined {
+interface OutfitOption {
+  id: string;
+  name: string;
+  holidayDates?: readonly (readonly [number, number])[];
+}
+
+let installedOutfits: OfficialOutfit[] = [];
+
+export function setInstalledOutfits(outfits: OfficialOutfit[]): void {
+  installedOutfits = outfits;
+}
+
+export function installedOutfit(id?: string | null): OfficialOutfit | undefined {
+  return installedOutfits.find((outfit) => outfit.id === id);
+}
+
+export function builtinOutfitId(id?: string | null): HachiwareOutfitId {
+  return HACHIWARE_OUTFITS.find((outfit) => outfit.id === id)?.id ?? 'classic';
+}
+
+export function resolveHachiwareOutfit(value?: string | null): string {
+  return installedOutfit(value)?.id ?? builtinOutfitId(value);
+}
+
+function outfitOptions(): readonly OutfitOption[] {
+  return [...HACHIWARE_OUTFITS, ...installedOutfits];
+}
+
+function holidayOutfitAt(date: Date): string | undefined {
   const month = date.getMonth() + 1;
   const day = date.getDate();
-  return HACHIWARE_OUTFITS.find((outfit) =>
-    'holidayDates' in outfit && outfit.holidayDates.some(([m, d]) => month === m && day === d),
+  return outfitOptions().find((outfit) =>
+    outfit.holidayDates?.some(([m, d]) => month === m && day === d),
   )?.id;
 }
 
@@ -55,7 +88,11 @@ export function watchHachiwareHoliday(onChange: () => void): void {
   }, { once: true });
 }
 
-export function bindHachiwareOutfitMenu(menu: HTMLElement, onChange: (patch: HachiwareOutfitSettings) => void) {
+export function bindHachiwareOutfitMenu(
+  menu: HTMLElement,
+  onChange: (patch: HachiwareOutfitSettings) => void,
+  official: { catalog(): Promise<OfficialOutfit[]>; install(id: string): Promise<unknown> },
+) {
   const entry = menu.querySelector<HTMLElement>('#hachiware-outfit-entry')!;
   const open = menu.querySelector<HTMLButtonElement>('#hachiware-outfit-open')!;
   const current = menu.querySelector<HTMLElement>('#hachiware-outfit-current')!;
@@ -65,9 +102,15 @@ export function bindHachiwareOutfitMenu(menu: HTMLElement, onChange: (patch: Hac
   const automaticToggle = menu.querySelector<HTMLButtonElement>('#hachiware-holiday-outfits')!;
   const automaticCheck = automaticToggle.querySelector<HTMLElement>('.menu-check')!;
   const automaticStatus = menu.querySelector<HTMLElement>('#hachiware-holiday-status')!;
+  const refreshButton = menu.querySelector<HTMLButtonElement>('#official-outfits-refresh')!;
+  const officialList = menu.querySelector<HTMLElement>('#official-outfits-list')!;
+  const officialStatus = menu.querySelector<HTMLElement>('#official-outfits-status')!;
   let settings: HachiwareOutfitSettings = {};
+  let catalog: OfficialOutfit[] = [];
+  let busy = false;
+  let options: ReturnType<typeof createOption>[] = [];
 
-  const options = HACHIWARE_OUTFITS.map(({ id, name }) => {
+  function createOption({ id, name }: OutfitOption) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'menu-item';
@@ -81,6 +124,58 @@ export function bindHachiwareOutfitMenu(menu: HTMLElement, onChange: (patch: Hac
     button.addEventListener('click', () => onChange({ hachiwareOutfit: id }));
     list.append(button);
     return { id, name, button, check };
+  }
+
+  function refreshOfficialList(): void {
+    officialList.replaceChildren();
+    for (const outfit of catalog) {
+      const local = installedOutfit(outfit.id);
+      const older = (local?.version ?? 0) > outfit.version;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'menu-item';
+      button.disabled = busy || older;
+      const label = document.createElement('span');
+      label.textContent = outfit.name;
+      const status = document.createElement('span');
+      status.className = 'menu-hint';
+      status.textContent = older ? '已下载' : local?.sha256 === outfit.sha256 ? '重新下载' : local ? '更新' : '下载';
+      button.append(label, status);
+      button.setAttribute('aria-label', `${status.textContent} ${outfit.name}`);
+      button.addEventListener('click', () => {
+        void runOfficialAction(`正在下载「${outfit.name}」…`, async () => {
+          await official.install(outfit.id);
+          return `「${outfit.name}」已下载，可在装扮列表穿戴`;
+        });
+      });
+      officialList.append(button);
+    }
+  }
+
+  async function runOfficialAction(message: string, action: () => Promise<string>): Promise<void> {
+    busy = true;
+    refreshButton.disabled = true;
+    officialStatus.textContent = message;
+    refreshOfficialList();
+    try {
+      officialStatus.textContent = await action();
+    } catch (error) {
+      officialStatus.textContent = String(error);
+    } finally {
+      busy = false;
+      refreshButton.disabled = false;
+      refreshOfficialList();
+      if (panel.contains(document.activeElement) || document.activeElement === document.body) {
+        if (!panel.hidden) refreshButton.focus();
+      }
+    }
+  }
+
+  refreshButton.addEventListener('click', () => {
+    void runOfficialAction('正在读取官方目录…', async () => {
+      catalog = await official.catalog();
+      return catalog.length ? '' : '官方目录暂无装扮';
+    });
   });
 
   function close(returnFocus = false): boolean {
@@ -92,6 +187,13 @@ export function bindHachiwareOutfitMenu(menu: HTMLElement, onChange: (patch: Hac
   }
 
   function refresh(): void {
+    const available = outfitOptions();
+    if (options.length !== available.length || options.some(({ id, name }, index) =>
+      id !== available[index].id || name !== available[index].name,
+    )) {
+      list.replaceChildren();
+      options = available.map(createOption);
+    }
     const selected = effectiveHachiwareOutfit(settings);
     const enabled = settings.hachiwareHolidayOutfits !== false;
     automaticToggle.setAttribute('aria-checked', String(enabled));
@@ -122,6 +224,10 @@ export function bindHachiwareOutfitMenu(menu: HTMLElement, onChange: (patch: Hac
   return {
     close,
     refresh,
+    refreshInstalled(): void {
+      refresh();
+      refreshOfficialList();
+    },
     sync(next: HachiwareOutfitSettings, available: boolean): void {
       settings = next;
       entry.hidden = !available;

@@ -3,8 +3,8 @@ import { HACHIWARE, type CatSkinConfig } from './catSkins';
 import { HachiwareCamera3D } from './hachiwareCamera3d';
 import { getHachiwareFocusFaceTexture, HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
-import { resolveHachiwareOutfit, type HachiwareOutfitId } from './hachiwareOutfits';
-import { hachiwareOutfitFactories, type HachiwareOutfit3D } from './hachiwareOutfits3d';
+import { builtinOutfitId, installedOutfit, type HachiwareOutfitId } from './hachiwareOutfits';
+import { hachiwareOutfitFactories, loadOfficialOutfit, type LoadedHachiwareOutfit } from './hachiwareOutfits3d';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
@@ -253,8 +253,9 @@ export class HachiwareModel3D {
     new THREE.CircleGeometry(1, 48).scale(.34, .37, 1),
     new THREE.MeshBasicMaterial({ color: '#514337', opacity: .45, transparent: true, depthWrite: false }),
   );
-  private outfitId: HachiwareOutfitId = 'classic';
-  private readonly outfits = new Map<HachiwareOutfitId, HachiwareOutfit3D & { headBounds?: THREE.Box3 }>();
+  private outfitKey = 'classic';
+  private activeOutfit?: LoadedHachiwareOutfit;
+  private readonly builtinOutfits = new Map<HachiwareOutfitId, LoadedHachiwareOutfit>();
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
   private readonly arms: TaperTube3D[];
@@ -278,7 +279,7 @@ export class HachiwareModel3D {
     uFocusFace: { value: getHachiwareFocusFaceTexture() },
   };
 
-  constructor(skin: CatSkinConfig) {
+  constructor(skin: CatSkinConfig, private readonly onOutfitReady?: () => void) {
     const outline = material('OUTLINE', this.palette);
     const { geometry: coat, earWeights, seatedPositions } = sculptCoat();
     const bones: number[] = [];
@@ -360,25 +361,53 @@ export class HachiwareModel3D {
     this.palette.uBlush.value.set(skin.blushColor || '#ffc2ca');
   }
 
-  setOutfit(selection?: string | null): boolean {
-    const id = resolveHachiwareOutfit(selection);
-    if (id === this.outfitId) return false;
-    const previous = this.outfits.get(this.outfitId);
-    previous?.head?.removeFromParent();
-    previous?.body?.removeFromParent();
+  private mountOutfit(parts?: LoadedHachiwareOutfit): void {
+    this.activeOutfit?.head?.removeFromParent();
+    this.activeOutfit?.body?.removeFromParent();
+    this.activeOutfit?.dispose?.();
+    this.activeOutfit = parts;
+    if (parts?.head) this.head.add(parts.head);
+    if (parts?.body) this.root.add(parts.body);
+    this.applyOutfitSeat(this.palette.uSeated.value);
+  }
 
-    this.outfitId = id;
-    if (id !== 'classic') {
-      let outfit = this.outfits.get(id);
-      if (!outfit) {
-        const parts = hachiwareOutfitFactories[id]();
-        const headBounds = parts.head && new THREE.Box3().setFromObject(parts.head, true);
-        outfit = { ...parts, headBounds };
-        this.outfits.set(id, outfit);
-      }
-      if (outfit.head) this.head.add(outfit.head);
-      if (outfit.body) this.root.add(outfit.body);
+  private applyOutfitSeat(amount: number): void {
+    for (const { mesh, index } of this.activeOutfit?.seatMorphs ?? []) {
+      mesh.morphTargetInfluences![index] = amount;
     }
+  }
+
+  setOutfit(selection?: string | null): boolean {
+    const official = installedOutfit(selection);
+    const builtin = builtinOutfitId(selection);
+    const key = official ? `${official.id}:${official.sha256}` : builtin;
+    if (key === this.outfitKey) return false;
+    this.outfitKey = key;
+    if (official) {
+      // Keep the current outfit while the verified local model is parsed.
+      void loadOfficialOutfit(official).then((parts) => {
+        if (this.outfitKey !== key) {
+          parts.dispose?.();
+          return;
+        }
+        this.mountOutfit(parts);
+        this.onOutfitReady?.();
+      }).catch((error) => {
+        if (this.outfitKey === key) {
+          this.outfitKey = '';
+          console.warn('无法穿戴官方装扮', error);
+        }
+      });
+      return false;
+    }
+    let parts = this.builtinOutfits.get(builtin);
+    if (!parts && builtin !== 'classic') {
+      const meshes = hachiwareOutfitFactories[builtin]();
+      const headBounds = meshes.head && new THREE.Box3().setFromObject(meshes.head, true);
+      parts = { ...meshes, headBounds };
+      this.builtinOutfits.set(builtin, parts);
+    }
+    this.mountOutfit(parts);
     return true;
   }
 
@@ -405,6 +434,7 @@ export class HachiwareModel3D {
 
   setSeatedPose(amount: number): void {
     this.palette.uSeated.value = amount;
+    this.applyOutfitSeat(amount);
     this.shadow.material.opacity = .45 * (1 - amount);
   }
 
@@ -431,7 +461,7 @@ export class HachiwareModel3D {
       this.coat.getVertexPosition(i, this.point).applyMatrix4(this.coat.matrixWorld);
       expand();
     }
-    const headwear = includeOutfit ? this.outfits.get(this.outfitId)?.headBounds : undefined;
+    const headwear = includeOutfit ? this.activeOutfit?.headBounds : undefined;
     if (headwear && !headwear.isEmpty()) {
       for (const x of [headwear.min.x, headwear.max.x]) {
         for (const y of [headwear.min.y, headwear.max.y]) {

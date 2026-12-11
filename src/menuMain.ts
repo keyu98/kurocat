@@ -1,4 +1,5 @@
 import './style.css';
+import { connectDesktopOutfits, officialOutfitActions } from './officialHachiwareOutfits';
 import { bindHachiwareOutfitMenu, watchHachiwareHoliday, type HachiwareOutfitSettings } from './hachiwareOutfits';
 import { isCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import { normalizeSwatChance } from './headPatSwat';
@@ -123,6 +124,7 @@ const syncFacingAngleSlider = bindFacingAngleSlider(
 );
 const hachiwareOutfitMenu = bindHachiwareOutfitMenu(menuEl,
   (patch) => { void applySettingsPatch(patch); },
+  officialOutfitActions,
 );
 const syncMouseRestSlider = bindMouseRestSlider(
   (seconds) => { void applySettingsPatch({ mouseRestSeconds: seconds }); },
@@ -741,5 +743,6 @@ async function bootstrap(): Promise<void> {
   });
 }
 
+void connectDesktopOutfits(hachiwareOutfitMenu.refreshInstalled);
 watchHachiwareHoliday(hachiwareOutfitMenu.refresh);
 void bootstrap();
