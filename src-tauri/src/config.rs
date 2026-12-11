@@ -292,6 +292,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub hide_hachiware_desk_props: bool,
     #[serde(default)]
+    pub hachiware_outfit: Option<String>,
+    #[serde(default)]
     pub mirror_pet: bool,
     #[serde(default = "default_screenshot_shortcut")]
     pub(crate) screenshot_shortcut: String,
@@ -342,6 +344,7 @@ impl Default for AppSettings {
             mouse_rest_seconds: default_mouse_rest_seconds(),
             hide_keyboard: default_hide_keyboard(),
             hide_hachiware_desk_props: false,
+            hachiware_outfit: None,
             mirror_pet: false,
             screenshot_shortcut: default_screenshot_shortcut(),
             legacy_duo_cooperation: false,
@@ -770,10 +773,23 @@ mod tests {
         assert_eq!(parsed.facing_angle, 0.0);
         assert!(!parsed.mirror_pet);
         assert!(!parsed.hide_hachiware_desk_props);
+        assert_eq!(parsed.hachiware_outfit, None);
         assert_eq!(parsed.tail_key_mode, "smart");
         assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
         let saved = serde_json::to_value(parsed).unwrap();
         assert!(saved.get("hachiwareFocusTongueChance").is_none());
+    }
+
+    #[test]
+    fn hachiware_outfit_round_trips_in_settings() {
+        let settings = AppSettings {
+            hachiware_outfit: Some("christmas".to_string()),
+            ..AppSettings::default()
+        };
+        let json = serde_json::to_value(&settings).unwrap();
+        assert_eq!(json["hachiwareOutfit"], "christmas");
+        let parsed: AppSettings = serde_json::from_value(json).unwrap();
+        assert_eq!(parsed.hachiware_outfit.as_deref(), Some("christmas"));
     }
 
     #[test]

@@ -6,7 +6,12 @@ import { FishingCat3D, FishingHachiware3D, type FishingActor } from './fishingCa
 import { disposeFishingMeshes, FishModel3D, FishSchool3D } from './fishingFish3d';
 import { fishingLights, fishingRenderer } from './fishingRender3d';
 
-export interface FishingAppearance { catBreed: string; scale: number; keyboardLayout?: string }
+export interface FishingAppearance {
+  catBreed: string;
+  scale: number;
+  keyboardLayout?: string;
+  hachiwareOutfit?: string | null;
+}
 export interface CatReference { catBreed: string; keyboardLayout: string; headFractions: readonly number[] }
 export type Hitbox = [left: number, top: number, right: number, bottom: number];
 export type BoatPosition = [x: number, y: number];
@@ -48,6 +53,11 @@ export class FishingScene3D {
     fishingLights(this.scene);
   }
 
+  setHachiwareOutfit(outfit?: string | null): void {
+    const actor = this.actors.get(HACHIWARE.id);
+    if (actor instanceof FishingHachiware3D) actor.setOutfit(outfit);
+  }
+
   setAppearance(appearance: FishingAppearance): void {
     const skins = appearance.catBreed === DUO_CAT_ID ? [TUDOU, ORANGE_WHITE_LONGHAIR]
       : [[TUDOU, ORANGE_WHITE_LONGHAIR, HACHIWARE].find((skin) => skin.id === appearance.catBreed) ?? TUDOU];
@@ -65,6 +75,7 @@ export class FishingScene3D {
       actor.root.position.set(duo ? i === 0 ? -35 : 33 : -5, 16.2, duo && i === 1 ? -7 : 3);
       return actor;
     });
+    this.setHachiwareOutfit(appearance.hachiwareOutfit);
     // Measure the visible heads in the seated pose, with the boat at unit scale.
     const previousScale = this.boat.root.scale.x;
     const previousRotation = this.boat.deck.rotation.clone();

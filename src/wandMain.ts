@@ -4,7 +4,12 @@ import { FeatherWand } from './featherWand';
 import { FeatherWandScene3D } from './featherWand3d';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU } from './catSkins';
 
-interface Appearance { catBreed: string; scale: number; keyboardLayout?: string }
+interface Appearance {
+  catBreed: string;
+  scale: number;
+  keyboardLayout?: string;
+  hachiwareOutfit?: string | null;
+}
 interface Session extends Appearance { spawnX: number; spawnY: number; headHeight?: number | null }
 interface Cursor { x: number; y: number; inside: boolean }
 
@@ -29,6 +34,7 @@ function resize(): void {
 }
 
 function setAppearance(settings: Appearance, spawn?: { x: number; y: number }): void {
+  scene?.setHachiwareOutfit(settings.hachiwareOutfit);
   if (applied?.catBreed === settings.catBreed && applied.scale === settings.scale &&
     applied.keyboardLayout === settings.keyboardLayout) return;
   applied = settings;

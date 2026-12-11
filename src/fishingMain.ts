@@ -125,6 +125,7 @@ async function start(): Promise<void> {
     if (!session) return;
     const catChanged = payload.catBreed !== session.settings.catBreed;
     if (catChanged) rendering.setAppearance(payload);
+    else rendering.setHachiwareOutfit(payload.hachiwareOutfit);
     const layoutChanged = payload.keyboardLayout !== session.settings.keyboardLayout;
     const scaleChanged = payload.scale !== session.settings.scale;
     session.settings = payload;

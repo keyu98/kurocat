@@ -123,6 +123,10 @@ export class FishingHachiware3D implements FishingActor {
   readonly paw = new THREE.Vector3();
   private readonly wrist = new THREE.Vector3();
 
+  setOutfit(outfit?: string | null): void {
+    this.model.setOutfit(outfit);
+  }
+
   headFraction(camera: THREE.Camera): number {
     const [, top, , bottom] = this.model.projectHead(camera);
     return bottom - top;

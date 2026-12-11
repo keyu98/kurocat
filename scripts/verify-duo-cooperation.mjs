@@ -36,6 +36,7 @@ try {
       scale: 1, clickThroughLocked: false, alwaysOnTop: true, showKeyBubbles: true,
       soundEnabled: false, renderMode: '3d', keyboardLayout: '65', keyboardOrientation: 'viewer', tailKeyIds: [],
       facingAngle: Number(sessionStorage.getItem('testFacingAngle') ?? 0),
+      hachiwareOutfit: sessionStorage.getItem('testHachiwareOutfit'),
       hideHachiwareDeskProps: sessionStorage.getItem('testHideHachiwareDeskProps') === 'true',
     };
     window.sendNative = (event, payload) => {
@@ -161,6 +162,7 @@ try {
         }
         if (cmd === 'update_settings') {
           sessionStorage.setItem('testHideHachiwareDeskProps', String(Boolean(args.patch.hideHachiwareDeskProps)));
+          sessionStorage.setItem('testHachiwareOutfit', args.patch.hachiwareOutfit ?? 'classic');
           sessionStorage.setItem('testFacingAngle', String(args.patch.facingAngle));
           updateTestSettings(args.patch);
           return settings;
@@ -270,7 +272,7 @@ try {
     window.advance = (seconds) => {
       for (let i = 0; i < Math.round(seconds * 60); i++) g.update(1 / 60);
       g.renderer.render(g.scene, g.camera);
-      g.edgePeek?.render(g.desktopHeads(), g.mirrored);
+      g.edgePeek?.render(g.desktopHeads(true), g.mirrored);
     };
     window.press = (vk, repeat = false) => sendNative('kuro-input', { kind: 'keyDown', vk, repeat });
     window.release = (vk) => sendNative('kuro-input', { kind: 'keyUp', vk });
@@ -545,12 +547,27 @@ try {
     advance(0.2);
   });
   await page.locator('#pet-canvas-3d[data-edge-peek="left"]').waitFor();
+  if (!hachiwareOnly) {
+    await page.locator('[data-breed="hachiware"]').click();
+    await page.locator('#context-menu').waitFor({ state: 'hidden' });
+    await canvas.click({ button: 'right' });
+  }
+  const christmasOutfit = page.getByRole('button', { name: '圣诞装扮', exact: true });
+  const classicOutfit = page.getByRole('button', { name: '原版', exact: true });
+  assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
+  await christmasOutfit.click();
+  assert.equal(await christmasOutfit.getAttribute('aria-pressed'), 'true');
+  await page.evaluate(() => advance(.25));
+  assert.ok(await page.evaluate(() => {
+    const outfit = g.hachiware.head.getObjectByName('圣诞装扮');
+    return outfit?.parent === g.hachiware.head && g.desktopHeads(true)[0][1] < g.desktopHeads()[0][1];
+  }), 'Christmas headwear follows the head bone and extends the edge-peek crop');
   if (hachiwareOnly) {
     assert.equal(await page.title(), 'KuroCat 小八版');
     assert.deepEqual(await page.locator('[data-breed]').evaluateAll((buttons) => buttons.map((button) => button.dataset.breed)), ['hachiware']);
-    await page.keyboard.press('Escape');
-    await page.locator('#context-menu').waitFor({ state: 'hidden' });
-  } else await hachiware.click();
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('#context-menu').waitFor({ state: 'hidden' });
   assert.match(await hachiware.getAttribute('class'), /\bactive\b/);
   assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
   assert.match(await page.locator('#swat-chance-row').getAttribute('class'), /\bhidden\b/);
@@ -1419,6 +1436,12 @@ try {
   await page.goto(`http://127.0.0.1:${port}/menu.html?appearance=hachiware`);
   assert.equal(await hidePropsButton.getAttribute('aria-pressed'), 'true');
   await hidePropsButton.click();
+  assert.equal(await christmasOutfit.getAttribute('aria-pressed'), 'true', 'The outfit survives window reload');
+  await classicOutfit.click();
+  assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
+  await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'unavailable-outfit' }));
+  assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
+  await christmasOutfit.click();
   const shortcutButton = page.getByRole('button', { name: /更改截图快捷键/ });
   const shortcutHint = page.locator('#screenshot-hint');
   await shortcutButton.waitFor();
@@ -1592,6 +1615,16 @@ try {
       });
       await page.waitForFunction(() => window.wandState?.scene.actors.get('hachiware')?.model.coat.isSkinnedMesh);
       assert.deepEqual(await page.evaluate(() => wandState.game.cats.map(({ id }) => id)), ['hachiware']);
+      assert.ok(await page.evaluate(() => {
+        const { scene, game } = wandState;
+        const { model } = scene.actors.get('hachiware');
+        const cat = game.cats[0];
+        const hat = model.head.getObjectByName('圣诞装扮');
+        updateTestSettings({ hachiwareOutfit: 'classic' });
+        const cleared = !model.head.getObjectByName('圣诞装扮');
+        updateTestSettings({ hachiwareOutfit: 'christmas' });
+        return cleared && hat?.parent === model.head && game.cats[0] === cat;
+      }), 'The wand session loads the saved outfit and changes it without respawning the cat');
       if (capture) {
         const posed = await page.evaluate(async () => {
           const { FeatherWand } = await import('/src/featherWand.ts');
@@ -1675,6 +1708,15 @@ try {
   }, capture);
   await page.locator('#basket').waitFor({ state: 'visible' });
   await page.waitForFunction(() => window.fishingState?.scene.pets[0]?.model.coat.isSkinnedMesh);
+  assert.ok(await page.evaluate(() => {
+    const { scene } = fishingState;
+    const { model } = scene.pets[0];
+    const hat = model.head.getObjectByName('圣诞装扮');
+    updateTestSettings({ hachiwareOutfit: 'classic' });
+    const cleared = !model.head.getObjectByName('圣诞装扮');
+    updateTestSettings({ hachiwareOutfit: 'christmas' });
+    return cleared && hat?.parent === model.head && scene.pets[0].model === model;
+  }), 'The fishing session loads the saved outfit and changes it on the live actor');
   if (capture) {
     await page.waitForFunction(() => window.fishingStill?.phase === 'cast');
     await page.screenshot({ path: join(tmpdir(), 'kurocat-hachiware-fishing-cast.png'), omitBackground: true });
@@ -1748,6 +1790,13 @@ try {
     KuroCatEngine3D.prototype.resize = function () { window.obsEngine = this; resize.call(this); };
     try { window.dispatchEvent(new Event('resize')); }
     finally { KuroCatEngine3D.prototype.resize = resize; }
+    emitObs('state', { settings: { hachiwareOutfit: 'christmas' } });
+    const head = obsEngine.hachiware.head;
+    const hat = head.getObjectByName('圣诞装扮');
+    emitObs('settings', { hachiwareOutfit: 'classic' });
+    if (!hat || head.getObjectByName('圣诞装扮')) throw new Error('OBS did not load and switch outfits');
+    emitObs('settings', { hachiwareOutfit: 'christmas' });
+    if (hat.parent !== head) throw new Error('OBS did not restore the outfit');
     const random = Math.random;
     Math.random = () => .1;
     try {

@@ -3,6 +3,8 @@ import { HACHIWARE, type CatSkinConfig } from './catSkins';
 import { HachiwareCamera3D } from './hachiwareCamera3d';
 import { getHachiwareFocusFaceTexture, HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
+import { resolveHachiwareOutfit, type HachiwareOutfitId } from './hachiwareOutfits';
+import { hachiwareOutfitFactories, type HachiwareOutfit3D } from './hachiwareOutfits3d';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
@@ -251,6 +253,8 @@ export class HachiwareModel3D {
     new THREE.CircleGeometry(1, 48).scale(.34, .37, 1),
     new THREE.MeshBasicMaterial({ color: '#514337', opacity: .45, transparent: true, depthWrite: false }),
   );
+  private outfitId: HachiwareOutfitId = 'classic';
+  private readonly outfits = new Map<HachiwareOutfitId, HachiwareOutfit3D & { headBounds?: THREE.Box3 }>();
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
   private readonly arms: TaperTube3D[];
@@ -356,6 +360,28 @@ export class HachiwareModel3D {
     this.palette.uBlush.value.set(skin.blushColor || '#ffc2ca');
   }
 
+  setOutfit(selection?: string | null): boolean {
+    const id = resolveHachiwareOutfit(selection);
+    if (id === this.outfitId) return false;
+    const previous = this.outfits.get(this.outfitId);
+    previous?.head?.removeFromParent();
+    previous?.body?.removeFromParent();
+
+    this.outfitId = id;
+    if (id !== 'classic') {
+      let outfit = this.outfits.get(id);
+      if (!outfit) {
+        const parts = hachiwareOutfitFactories[id]();
+        const headBounds = parts.head && new THREE.Box3().setFromObject(parts.head, true);
+        outfit = { ...parts, headBounds };
+        this.outfits.set(id, outfit);
+      }
+      if (outfit.head) this.head.add(outfit.head);
+      if (outfit.body) this.root.add(outfit.body);
+    }
+    return true;
+  }
+
   poseHead(
     bend: { x: number; z: number; squash: number },
     rotation: { pitch: number; yaw: number; roll: number },
@@ -386,20 +412,35 @@ export class HachiwareModel3D {
     return this.head.localToWorld(out.set(.78, -.24, .44));
   }
 
-  projectHead(camera: THREE.Camera): HeadBounds {
+  projectHead(camera: THREE.Camera, includeOutfit = false): HeadBounds {
     this.root.updateWorldMatrix(true, false);
     this.coat.updateMatrixWorld(true);
     const bounds: HeadBounds = [Infinity, Infinity, -Infinity, -Infinity];
     const positions = this.coat.geometry.getAttribute('position');
-    for (let i = 0; i < positions.count; i += 3) {
-      if (positions.getY(i) < .80) continue;
-      this.coat.getVertexPosition(i, this.point).applyMatrix4(this.coat.matrixWorld).project(camera);
+    const expand = () => {
+      this.point.project(camera);
       const x = (this.point.x + 1) / 2;
       const y = (1 - this.point.y) / 2;
       bounds[0] = Math.min(bounds[0], x);
       bounds[1] = Math.min(bounds[1], y);
       bounds[2] = Math.max(bounds[2], x);
       bounds[3] = Math.max(bounds[3], y);
+    };
+    for (let i = 0; i < positions.count; i += 3) {
+      if (positions.getY(i) < .80) continue;
+      this.coat.getVertexPosition(i, this.point).applyMatrix4(this.coat.matrixWorld);
+      expand();
+    }
+    const headwear = includeOutfit ? this.outfits.get(this.outfitId)?.headBounds : undefined;
+    if (headwear && !headwear.isEmpty()) {
+      for (const x of [headwear.min.x, headwear.max.x]) {
+        for (const y of [headwear.min.y, headwear.max.y]) {
+          for (const z of [headwear.min.z, headwear.max.z]) {
+            this.point.set(x, y, z).applyMatrix4(this.head.matrixWorld);
+            expand();
+          }
+        }
+      }
     }
     return bounds;
   }

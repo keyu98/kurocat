@@ -753,9 +753,9 @@ export class KuroCatEngine3D {
     return new DOMRect(x0, y0, x1 - x0, y1 - y0);
   }
 
-  private desktopHeads(): HeadBounds[] {
+  private desktopHeads(includeOutfit = false): HeadBounds[] {
     if (this.cooperation) return this.cooperation.projectHeads(this.camera);
-    if (this.hachiware?.root.visible) return [this.hachiware.projectHead(this.camera)];
+    if (this.hachiware?.root.visible) return [this.hachiware.projectHead(this.camera, includeOutfit)];
     return this.longhairActive && this.longhairModel ? [this.longhairModel.projectHead(this.camera)] : [];
   }
 
@@ -856,6 +856,7 @@ export class KuroCatEngine3D {
   // Head mount tracks exact head pivot inside the continuous one-piece body mesh
   private readonly headMount = new THREE.Group();
   private hachiware: HachiwareModel3D | null = null;
+  private hachiwareOutfit?: string | null;
   private hachiwareCarton: HachiwareCarton3D | null = null;
   private readonly headsetGroup = new THREE.Group();
   private readonly headsetShaderMats: THREE.ShaderMaterial[] = [];
@@ -1913,7 +1914,7 @@ export class KuroCatEngine3D {
     this.update(Math.min(0.05, frameSeconds), frameSeconds);
     this.renderer.render(this.scene, this.camera);
     // Copy the current WebGL frame before the browser clears its drawing buffer.
-    if (this.edgePeek) this.edgePeek.render(this.desktopHeads(), this.mirrored);
+    if (this.edgePeek) this.edgePeek.render(this.desktopHeads(true), this.mirrored);
 
     if (this.rafId !== frameId) return;
 
@@ -2182,6 +2183,7 @@ export class KuroCatEngine3D {
     if (sculptedHachiware) {
       if (!this.hachiware) {
         this.hachiware = new HachiwareModel3D(skin);
+        this.hachiware.setOutfit(this.hachiwareOutfit);
         this.catRoot.add(this.hachiware.root);
         this.hachiwareCarton = new HachiwareCarton3D();
         this.placeHachiwareCarton();
@@ -2306,6 +2308,11 @@ export class KuroCatEngine3D {
       this.tailTap.keyId = null;
     }
     this.applyKeyboardVisibility();
+  }
+
+  public setHachiwareOutfit(outfit?: string | null): void {
+    this.hachiwareOutfit = outfit;
+    if (this.hachiware?.setOutfit(outfit) && this.hachiware.root.visible) this.wakeRendering();
   }
 
   public setHachiwareDeskPropsHidden(hidden: boolean): void {

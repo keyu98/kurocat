@@ -1,4 +1,5 @@
 import './style.css';
+import { bindHachiwareOutfitMenu } from './hachiwareOutfits';
 import { isCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import { normalizeSwatChance } from './headPatSwat';
 import { invoke } from '@tauri-apps/api/core';
@@ -39,6 +40,7 @@ interface AppSettings {
   headphoneMode?: 'auto' | 'on' | 'off';
   hideKeyboard?: boolean;
   hideHachiwareDeskProps?: boolean;
+  hachiwareOutfit?: string | null;
   mirrorPet?: boolean;
 }
 
@@ -118,6 +120,9 @@ const facingAngleRow = document.getElementById('facing-angle-row');
 const syncFacingAngleSlider = bindFacingAngleSlider(
   (angle) => { void invoke('preview_facing_angle', { angle }); },
   (angle) => { void applySettingsPatch({ facingAngle: angle }); },
+);
+const syncHachiwareOutfitMenu = bindHachiwareOutfitMenu(
+  (hachiwareOutfit) => { void applySettingsPatch({ hachiwareOutfit }); },
 );
 const syncMouseRestSlider = bindMouseRestSlider(
   (seconds) => { void applySettingsPatch({ mouseRestSeconds: seconds }); },
@@ -302,6 +307,7 @@ function syncUI(): void {
     soundBtnEl.classList.toggle('hidden', activeCat?.id === HACHIWARE.id);
   }
   document.getElementById('hachiware-controls')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
+  syncHachiwareOutfitMenu(settings.hachiwareOutfit);
   document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
   document.getElementById('btn-toggle-hide-hachiware-desk-props')?.setAttribute('aria-pressed', String(Boolean(settings.hideHachiwareDeskProps)));
   document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
