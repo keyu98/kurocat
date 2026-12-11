@@ -1,14 +1,10 @@
 import * as THREE from 'three';
 import type { OfficialOutfit } from './hachiwareOutfits';
 
-export type PeekPawStyle = 'bare' | 'sleeved' | 'hidden';
-
 export type LoadedHachiwareOutfit = {
   head?: THREE.Group;
   body?: THREE.Group;
   sleeveMaterial?: THREE.Material;
-  pawMaterial?: THREE.Material;
-  peekPaws?: PeekPawStyle;
   headBounds?: THREE.Box3;
   seatMorphs?: { mesh: THREE.Mesh; index: number }[];
   dispose?: () => void;
@@ -57,23 +53,11 @@ export async function loadOfficialOutfit(outfit: OfficialOutfit): Promise<Loaded
   const sleeveMaterial = sleeve instanceof THREE.Mesh && sleeve.material instanceof THREE.MeshBasicMaterial
     ? sleeve.material : undefined;
   sleeve?.removeFromParent();
-  const paw = scene.getObjectByName('paws');
-  const pawMaterial = paw instanceof THREE.Mesh && paw.material instanceof THREE.MeshBasicMaterial
-    ? paw.material : undefined;
-  paw?.removeFromParent();
-  const peekPaws = [
-    scene.userData.peekPaws,
-    scene.getObjectByName('head')?.userData.peekPaws,
-    scene.getObjectByName('body')?.userData.peekPaws,
-  ].find((value): value is PeekPawStyle => value === 'bare' || value === 'sleeved' || value === 'hidden');
   const seatMorphs: NonNullable<LoadedHachiwareOutfit['seatMorphs']> = [];
   body?.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const index = object.morphTargetDictionary?.seated;
     if (index !== undefined && object.morphTargetInfluences) seatMorphs.push({ mesh: object, index });
   });
-  return {
-    head, body, headBounds: head && new THREE.Box3().setFromObject(head),
-    seatMorphs, sleeveMaterial, pawMaterial, peekPaws, dispose,
-  };
+  return { head, body, headBounds: head && new THREE.Box3().setFromObject(head), seatMorphs, sleeveMaterial, dispose };
 }

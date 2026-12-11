@@ -269,20 +269,23 @@ try {
   await page.goto(`http://127.0.0.1:${port}`);
   await canvas.waitFor({ state: 'visible' });
   await page.waitForFunction(() => hasNativeListener('kuro-edge-peek'));
+  await page.evaluate(() => sendNative('kuro-edge-peek', 'right'));
+  await page.waitForFunction(() => window.peekBounds?.length === 1);
+  assert.equal(await page.locator('#edge-peek-paws > div:not([hidden]) > span').count(), 2);
+  await page.evaluate(() => sendNative('kuro-edge-peek', null));
+  await page.locator('#edge-peek-canvas').waitFor({ state: 'hidden' });
   await page.evaluate(async () => {
     const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');
     const resize = KuroCatEngine3D.prototype.resize;
     KuroCatEngine3D.prototype.resize = function () { window.g = this; resize.call(this); };
     window.dispatchEvent(new Event('resize'));
-    KuroCatEngine3D.prototype.resize = resize;
     cancelAnimationFrame(g.rafId);
     clearTimeout(g.idleTimer);
     g.rafId = g.idleTimer = null;
     window.advance = (seconds) => {
       for (let i = 0; i < Math.round(seconds * 60); i++) g.update(1 / 60);
       g.renderer.render(g.scene, g.camera);
-      const solo = !g.cooperation && g.hachiware?.root.visible ? g.hachiware : null;
-      g.edgePeek?.render(g.desktopHeads(), g.mirrored, solo?.projectHeadwear(g.camera), solo?.renderPeekPaws(g.renderer) ?? null);
+      g.edgePeek?.render(g.desktopHeads(), g.mirrored);
     };
     window.press = (vk, repeat = false) => sendNative('kuro-input', { kind: 'keyDown', vk, repeat });
     window.release = (vk) => sendNative('kuro-input', { kind: 'keyUp', vk });
@@ -313,31 +316,6 @@ try {
       throw new Error(`Unable to find head for ${side}`);
     };
   });
-  await page.evaluate(() => { sendNative('kuro-edge-peek', 'right'); advance(.3); });
-  await page.waitForFunction(() => window.peekBounds?.length === 1);
-  if (hachiwareOnly) {
-    const soloPeek = await page.evaluate(() => {
-      const sprites = g.hachiware.renderPeekPaws(g.renderer);
-      const drawPixels = (canvas) => {
-        const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-        let opaque = 0;
-        for (let i = 3; i < data.length; i += 4) if (data[i] > 220) opaque++;
-        return opaque;
-      };
-      return {
-        cssGroups: document.querySelectorAll('#edge-peek-paws > div:not([hidden])').length,
-        spriteCount: sprites?.length ?? 0,
-        spritePixels: sprites?.map(drawPixels) ?? [],
-      };
-    });
-    assert.equal(soloPeek.cssGroups, 0, 'Hachiware hides the generic CSS paw spans');
-    assert.equal(soloPeek.spriteCount, 2);
-    assert.ok(soloPeek.spritePixels.every((count) => count > 400), JSON.stringify(soloPeek));
-  } else {
-    assert.equal(await page.locator('#edge-peek-paws > div:not([hidden]) > span').count(), 2);
-  }
-  await page.evaluate(() => sendNative('kuro-edge-peek', null));
-  await page.locator('#edge-peek-canvas').waitFor({ state: 'hidden' });
   if (!hachiwareOnly) {
     assert.equal(await page.evaluate(() => g.isDuoCooperationActive), false);
     await canvas.click({ button: 'right' });
@@ -621,20 +599,7 @@ try {
     }, edge);
     await page.locator(`#pet-canvas-3d[data-edge-peek="${edge}"]`).waitFor();
     await page.waitForFunction(() => peekBounds?.length === 1);
-    assert.equal(await page.locator('#edge-peek-paws .hachiware-peek:not([hidden])').count(), 0);
-    assert.ok(await page.evaluate(() => {
-      const sprites = g.hachiware.renderPeekPaws(g.renderer);
-      return Boolean(sprites?.every((sprite) => {
-        const { width, height } = sprite;
-        const data = sprite.getContext('2d').getImageData(0, 0, width, height).data;
-        const cx = Math.floor(width / 2), cy = Math.floor(height * .68);
-        let opaque = 0;
-        for (let y = cy - 8; y <= cy + 8; y++) for (let x = cx - 8; x <= cx + 8; x++) {
-          if (data[(y * width + x) * 4 + 3] > 220) opaque++;
-        }
-        return opaque > 150;
-      }));
-    }), `The 3D paw grips are rendered for the ${edge} edge`);
+    assert.equal(await page.locator('#edge-peek-paws .hachiware-peek:not([hidden]) > span').count(), 2);
     assert.deepEqual(await page.evaluate(() => g.hachiware.arms.map(({ mesh }) => mesh.visible)), [false, false],
       `The 3D front paws stay hidden while the two grips are shown on the ${edge} edge`);
     assert.ok(await page.evaluate(() => g.desktopHeads()[0][2] - g.desktopHeads()[0][0] > .45 && !window.edgePeekCleared));

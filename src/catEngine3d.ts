@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
 import { HACHIWARE_TAIL, hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
-import type { PeekPawSprites } from './hachiwarePeekPaws3d';
 import { HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_CARTON_HEIGHT, HachiwareCarton3D } from './hachiwareCarton3d';
 import { MAX_PAW_HANDOFF_FRAME_SECONDS, PawHandoff3D } from './pawHandoff3d';
@@ -630,7 +629,7 @@ function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
  */
 export class KuroCatEngine3D {
   private edgePeek: {
-    render(heads: HeadBounds[], mirrored: boolean, headwear?: HeadBounds, paws?: PeekPawSprites | null): void;
+    render(heads: HeadBounds[], mirrored: boolean, headwear?: HeadBounds): void;
     cursorAt(index: number, relX: number, relY: number): [number, number] | undefined;
   } | null = null;
   private edgePeekAt = -Infinity;
@@ -1916,10 +1915,9 @@ export class KuroCatEngine3D {
     this.renderer.render(this.scene, this.camera);
     // Copy the current WebGL frame before the browser clears its drawing buffer.
     if (this.edgePeek) {
-      const soloHachiware = !this.cooperation && this.hachiware?.root.visible ? this.hachiware : null;
-      const headwear = soloHachiware?.projectHeadwear(this.camera);
-      const paws = soloHachiware?.renderPeekPaws(this.renderer) ?? null;
-      this.edgePeek.render(this.desktopHeads(), this.mirrored, headwear, paws);
+      const headwear = !this.cooperation && this.hachiware?.root.visible
+        ? this.hachiware.projectHeadwear(this.camera) : undefined;
+      this.edgePeek.render(this.desktopHeads(), this.mirrored, headwear);
     }
 
     if (this.rafId !== frameId) return;

@@ -296,35 +296,13 @@ try {
       const dressed = placeCatAtEdge(edge, bounds, width, height, .5, engine.hachiware.projectHeadwear(engine.camera));
       const expected = normal.sourceNdc(rx, ry);
       const actual = engine.edgePeek.cursorAt(0, rx, ry);
-      const sprites = engine.hachiware.renderPeekPaws(engine.renderer);
-      const samplePaw = (canvas) => {
-        const { width, height } = canvas;
-        const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
-        let cuff = 0, tip = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          if (data[i + 3] < 220) continue;
-          const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
-          if (r > 230 && g > 220 && b < 200) cuff++;
-          if (r > 235 && g > 230 && b > 225) tip++;
-        }
-        return { cuff, tip };
-      };
-      const outfit = engine.hachiware.activeOutfit;
-      outfit.peekPaws = 'hidden';
-      const hidden = engine.hachiware.renderPeekPaws(engine.renderer);
-      delete outfit.peekPaws;
       return {
         anchorDelta: Math.hypot(expected[0] - actual[0], expected[1] - actual[1]),
         pawDelta: Math.max(...normal.paws.flatMap((paw, i) => [Math.abs(paw.x - dressed.paws[i].x), Math.abs(paw.y - dressed.paws[i].y)])),
-        paws: sprites?.map(samplePaw),
-        hidden,
       };
     }, { edge, rx, ry });
     assert.ok(peekFrame.anchorDelta < .025, `The raincoat uses the bare-head bezel anchor on the ${edge} edge`);
     assert.ok(peekFrame.pawDelta < .001, `The raincoat keeps the bare-head paw placement on the ${edge} edge`);
-    assert.ok(peekFrame.paws?.every(({ cuff, tip }) => cuff > 250 && tip > 40),
-      `The raincoat peek grips show yellow cuffs and white paw tips on the ${edge} edge: ${JSON.stringify(peekFrame.paws)}`);
-    assert.equal(peekFrame.hidden, null, `The ${edge} edge honors peekPaws: hidden`);
   }
   await desktop.close();
 
