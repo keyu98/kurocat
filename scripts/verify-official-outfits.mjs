@@ -223,6 +223,32 @@ try {
   await desktop.goto(base);
   await exposeDesktop(desktop, '#pet-canvas-3d');
   await assertWorn(desktop);
+  const centerline = await desktop.evaluate(() => {
+    const { renderer, scene, camera } = window.testEngine;
+    const model = window.testModel();
+    const material = model.coat.material;
+    const probe = material.clone();
+    // Sample the exact center at eye height, even when no pixel is centered on the seam.
+    probe.fragmentShader = probe.fragmentShader.replace('paintHachiwareFace(color, facePoint, deskExpression)',
+      'paintHachiwareFace(color, vec2(0.0, 1.443), deskExpression)');
+    probe.uniforms.uExpression.value = 0;
+    probe.uniforms.uFocusTongue.value = 0;
+    probe.uniforms.uFace.value.set(1, 0, 0);
+    model.coat.material = probe;
+    try {
+      renderer.render(scene, camera);
+      const gl = renderer.getContext();
+      const pixel = new Uint8Array(4);
+      gl.readPixels(Math.floor(gl.drawingBufferWidth / 2), gl.drawingBufferHeight - 161, 1, 1,
+        gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      const white = probe.uniforms.uWhite.value.getHex();
+      return { pixel: Array.from(pixel), fur: [white >> 16, (white >> 8) & 255, white & 255, 255] };
+    } finally {
+      model.coat.material = material;
+      probe.dispose();
+    }
+  });
+  assert.deepEqual(centerline.pixel, centerline.fur, 'The face center at eye height should be unmarked fur');
   if (captures) {
     await snapshot(desktop, 'raincoat-standing.png');
     await desktop.evaluate(() => window.testEngine.addOrbitDelta(140, 0));
