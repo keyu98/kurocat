@@ -16,9 +16,9 @@
 
 「节日自动换装」默认开启，可在装扮目录中关闭。按电脑本地日期，12 月 24 日和 25 日自动穿上圣诞装扮。日期结束或关闭开关后，恢复上次手动选择的装扮。应用运行时会检查日期变化。
 
-「官方装扮」从小八的 GitHub Pages 下载版本化资源。首次下载后，在装扮列表选择即可离线穿戴。目录也可以给已下载的装扮配置自动换装日期。
+打开装扮时会刷新官方目录，也可以点「官方装扮」手动刷新。首次下载后，在装扮列表选择即可离线穿戴。目录也可以给已下载的装扮配置自动换装日期。
 
-官方目录维护在 `keyu98/chiikawa-hachiware` 的 `public/outfits/index.json`。条目为 `official-` 开头的稳定 ID、展示名、整数版本号、字节数和 SHA-256。对应文件为 `{id}-{version}.glb`。使用自包含 GLB，场景的直接子节点可包含 `head`（跟随头骨）和 `body`（跟随模型根节点）。衣服网格可带名为 `seated` 的形变目标，对应小八的完整坐姿。
+官方目录维护在 `keyu98/chiikawa-hachiware` 的 `public/outfits/index.json`。条目使用 `official-` 开头的稳定 ID、展示名、整数版本号、`rigVersion`、字节数和 SHA-256。当前客户端读取 `rigVersion: 1`。对应文件为 `{id}-{version}.glb`，可选的 `thumbnail: true` 会显示同名 PNG。使用自包含 GLB，场景的直接子节点可包含 `head`（跟随头骨）和 `body`（跟随模型根节点）。衣服网格可带名为 `seated` 的形变目标，对应小八的完整坐姿。
 
 随客户端内置的装扮继续在 `src/hachiwareOutfits.ts` 注册元数据，在 `src/hachiwareOutfits3d.ts` 注册 3D 工厂。已保存的装扮缺失时会显示原版。
 

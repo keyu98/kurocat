@@ -5,10 +5,14 @@ export const HACHIWARE_OUTFITS = [
 
 export type HachiwareOutfitId = (typeof HACHIWARE_OUTFITS)[number]['id'];
 
+const OFFICIAL_OUTFIT_ASSETS = 'https://kyle-z.com/chiikawa-hachiware/outfits';
+
 export interface OfficialOutfit {
   id: string;
   name: string;
   version: number;
+  rigVersion: number;
+  thumbnail?: boolean;
   sha256: string;
   bytes: number;
   holidayDates?: readonly (readonly [number, number])[];
@@ -136,7 +140,17 @@ export function bindHachiwareOutfitMenu(
       button.className = 'menu-item';
       button.disabled = busy || older;
       const label = document.createElement('span');
-      label.textContent = outfit.name;
+      label.className = 'official-outfit-label';
+      if (outfit.thumbnail) {
+        const thumbnail = document.createElement('img');
+        thumbnail.alt = '';
+        thumbnail.loading = 'lazy';
+        thumbnail.referrerPolicy = 'no-referrer';
+        thumbnail.src = `${OFFICIAL_OUTFIT_ASSETS}/${outfit.id}-${outfit.version}.png`;
+        thumbnail.addEventListener('error', () => thumbnail.remove(), { once: true });
+        label.append(thumbnail);
+      }
+      label.append(outfit.name);
       const status = document.createElement('span');
       status.className = 'menu-hint';
       status.textContent = older ? '已下载' : local?.sha256 === outfit.sha256 ? '重新下载' : local ? '更新' : '下载';
@@ -146,13 +160,13 @@ export function bindHachiwareOutfitMenu(
         void runOfficialAction(`正在下载「${outfit.name}」…`, async () => {
           await official.install(outfit.id);
           return `「${outfit.name}」已下载，可在装扮列表穿戴`;
-        });
+        }, true);
       });
       officialList.append(button);
     }
   }
 
-  async function runOfficialAction(message: string, action: () => Promise<string>): Promise<void> {
+  async function runOfficialAction(message: string, action: () => Promise<string>, returnFocus: boolean): Promise<void> {
     busy = true;
     refreshButton.disabled = true;
     officialStatus.textContent = message;
@@ -165,18 +179,20 @@ export function bindHachiwareOutfitMenu(
       busy = false;
       refreshButton.disabled = false;
       refreshOfficialList();
-      if (panel.contains(document.activeElement) || document.activeElement === document.body) {
+      if (returnFocus && (panel.contains(document.activeElement) || document.activeElement === document.body)) {
         if (!panel.hidden) refreshButton.focus();
       }
     }
   }
 
-  refreshButton.addEventListener('click', () => {
+  function refreshCatalog(returnFocus: boolean): void {
+    if (busy) return;
     void runOfficialAction('正在读取官方目录…', async () => {
       catalog = await official.catalog();
       return catalog.length ? '' : '官方目录暂无装扮';
-    });
-  });
+    }, returnFocus);
+  }
+  refreshButton.addEventListener('click', () => refreshCatalog(true));
 
   function close(returnFocus = false): boolean {
     if (panel.hidden) return false;
@@ -215,6 +231,7 @@ export function bindHachiwareOutfitMenu(
     menu.scrollTop = panel.scrollTop = 0;
     const selected = list.querySelector<HTMLButtonElement>('[aria-pressed="true"]:enabled');
     (selected ?? automaticToggle).focus();
+    refreshCatalog(false);
   });
   back.addEventListener('click', () => close(true));
   automaticToggle.addEventListener('click', () => onChange({

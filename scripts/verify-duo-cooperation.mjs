@@ -87,6 +87,7 @@ try {
       async invoke(cmd, args) {
         if (cmd === 'get_settings') return settings;
         if (cmd === 'get_cats') return [];
+        if (cmd === 'get_official_outfits' || cmd === 'get_installed_outfits') return [];
         if (cmd === 'get_screenshot_shortcut') {
           return settings.catBreed === 'hachiware'
             ? { shortcut: sessionStorage.getItem('testScreenshotShortcut') ?? 'CommandOrControl+Shift+9', warning: null }
@@ -1719,23 +1720,35 @@ try {
       await page.setViewportSize({ width, height });
       await page.goto(`http://127.0.0.1:${port}/wand.html?appearance=tudou&size-check`);
       await page.locator('#wand-status').waitFor({ state: 'visible' });
-      heights.push(await page.evaluate(() => new Promise((resolve) => {
+      heights.push(await page.evaluate(async () => {
+        const { FeatherWandScene3D } = await import('/src/featherWand3d.ts');
         const gl = document.querySelector('#wand-canvas').getContext('webgl2');
-        requestAnimationFrame(() => {
-          const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
-          const pixels = new Uint8Array(w * h * 4);
-          gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-          let bottom = h;
-          let top = -1;
-          for (let i = 3; i < pixels.length; i += 4) {
-            if (pixels[i] < 220) continue;
-            const y = Math.floor(i / (w * 4));
-            bottom = Math.min(bottom, y);
-            top = y;
-          }
-          resolve(top - bottom + 1);
+        const draw = FeatherWandScene3D.prototype.draw;
+        return new Promise((resolve, reject) => {
+          const deadline = setTimeout(() => {
+            FeatherWandScene3D.prototype.draw = draw;
+            reject(new Error('The wand scene did not render'));
+          }, 5000);
+          // Read the buffer immediately after the scene draws, before the browser clears it.
+          FeatherWandScene3D.prototype.draw = function (...args) {
+            draw.apply(this, args);
+            clearTimeout(deadline);
+            FeatherWandScene3D.prototype.draw = draw;
+            const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+            const pixels = new Uint8Array(w * h * 4);
+            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            let bottom = h;
+            let top = -1;
+            for (let i = 3; i < pixels.length; i += 4) {
+              if (pixels[i] < 220) continue;
+              const y = Math.floor(i / (w * 4));
+              bottom = Math.min(bottom, y);
+              top = y;
+            }
+            resolve(top - bottom + 1);
+          };
         });
-      })));
+      }));
     }
     assert.ok(heights[0] > 100 && Math.abs(heights[0] - heights[1]) <= 2, JSON.stringify(heights));
   }
@@ -1840,6 +1853,7 @@ try {
     await page.waitForFunction(() => fishingState.scene.pets.length === 2);
     await page.evaluate(() => updateTestSettings({ catBreed: 'hachiware' }));
     await page.waitForFunction(() => fishingState.scene.pets.length === 1 && fishingState.scene.pets[0].model.coat.isSkinnedMesh);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
   } else {
     // Stop the fishing renderer before reusing this page for the journal window.
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
@@ -1848,7 +1862,8 @@ try {
   }
 
   await page.setViewportSize({ width: 420, height: 440 });
-  await page.goto(`http://127.0.0.1:${port}/obs.html?collar=red${hachiwareOnly ? '' : '&breed=hachiware'}`);
+  await page.goto(`http://127.0.0.1:${port}/obs.html?collar=red${hachiwareOnly ? '' : '&breed=hachiware'}`,
+    { waitUntil: 'domcontentloaded' });
   await page.locator('#obs-canvas-3d').waitFor({ state: 'visible' });
   await page.evaluate(async () => {
     const { KuroCatEngine3D } = await import('/src/catEngine3d.ts');

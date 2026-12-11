@@ -195,6 +195,18 @@ html.win7-ulw-mode [data-breed="tudou-facai"] {
   color: #9ca3af;
 }
 
+.official-outfit-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.official-outfit-label img {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+}
+
 .menu-item.outfit-menu-back {
   width: auto;
   align-self: flex-start;

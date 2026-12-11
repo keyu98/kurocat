@@ -14,6 +14,7 @@ const BASE_URL: &str = "https://kyle-z.com/chiikawa-hachiware/outfits";
 const MAX_CATALOG_BYTES: usize = 64 * 1024;
 const MAX_MODEL_BYTES: usize = 4 * 1024 * 1024;
 const CATALOG_SCHEMA: u32 = 1;
+const HACHIWARE_RIG_VERSION: u32 = 1;
 const MAX_OUTFITS: usize = 128;
 static STORE: Mutex<()> = Mutex::new(());
 
@@ -23,6 +24,9 @@ pub(crate) struct Outfit {
     pub id: String,
     pub name: String,
     pub version: u32,
+    pub rig_version: u32,
+    #[serde(default)]
+    pub thumbnail: bool,
     pub sha256: String,
     pub bytes: usize,
     #[serde(default)]
@@ -54,6 +58,7 @@ fn valid_entry(outfit: &Outfit) -> bool {
         && outfit.name.chars().count() <= 48
         && !outfit.name.chars().any(char::is_control)
         && outfit.version > 0
+        && outfit.rig_version > 0
         && valid_digest(&outfit.sha256)
         && (20..=MAX_MODEL_BYTES).contains(&outfit.bytes)
         && outfit.holiday_dates.len() <= 31
@@ -72,7 +77,7 @@ fn parse_catalog(raw: &[u8]) -> Result<Vec<Outfit>, String> {
     if catalog.outfits.iter().any(|outfit| !valid_entry(outfit) || !ids.insert(outfit.id.clone())) {
         return Err("官方装扮目录包含无效或重复的装扮".into());
     }
-    Ok(catalog.outfits)
+    Ok(catalog.outfits.into_iter().filter(|item| item.rig_version == HACHIWARE_RIG_VERSION).collect())
 }
 
 fn fetch_catalog() -> Result<Vec<Outfit>, String> {
@@ -104,7 +109,7 @@ fn read_entry(root: &Path, id: &str) -> Option<Outfit> {
     }
     let raw = read_bounded(&root.join(format!("{id}.json")), 8192).ok()?;
     let outfit: Outfit = serde_json::from_slice(&raw).ok()?;
-    (outfit.id == id && valid_entry(&outfit)).then_some(outfit)
+    (outfit.id == id && outfit.rig_version == HACHIWARE_RIG_VERSION && valid_entry(&outfit)).then_some(outfit)
 }
 
 fn installed_in(root: &Path) -> Vec<Outfit> {
@@ -300,6 +305,8 @@ mod tests {
             id: "official-test".into(),
             name: "Test outfit".into(),
             version: 1,
+            rig_version: HACHIWARE_RIG_VERSION,
+            thumbnail: false,
             sha256: updater::sha256_hex(bytes),
             bytes: bytes.len(),
             holiday_dates: vec![[12, 24]],
@@ -314,6 +321,10 @@ mod tests {
         })).unwrap();
         assert_eq!(parse_catalog(&catalog(&[pack.clone()])).unwrap().len(), 1);
         assert!(parse_catalog(&catalog(&[pack.clone(), pack.clone()])).is_err());
+        let mut future = pack.clone();
+        future.id = "official-future".into();
+        future.rig_version += 1;
+        assert_eq!(parse_catalog(&catalog(&[pack.clone(), future])).unwrap().len(), 1);
         pack.id = "official-../../other".into();
         assert!(parse_catalog(&catalog(&[pack])).is_err());
     }

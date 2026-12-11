@@ -10,6 +10,9 @@ assert.ok(assets, 'Pass the built Pages outfits directory as the first argument'
 const catalog = JSON.parse(await readFile(join(assets, 'index.json'), 'utf8'));
 const outfit = catalog.outfits.find(({ id }) => id === 'official-lemon-raincoat');
 const bytes = await readFile(join(assets, `${outfit.id}-${outfit.version}.glb`));
+const png = await readFile(join(assets, `${outfit.id}-${outfit.version}.png`));
+assert.equal(outfit.rigVersion, 1);
+assert.equal(outfit.thumbnail, true);
 assert.equal(bytes.length, outfit.bytes);
 assert.equal(createHash('sha256').update(bytes).digest('hex'), outfit.sha256);
 if (captures) await mkdir(captures, { recursive: true });
@@ -31,6 +34,8 @@ try {
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
   const context = await browser.newContext({ viewport: { width: 420, height: 440 } });
+  await context.route(`https://kyle-z.com/chiikawa-hachiware/outfits/${outfit.id}-${outfit.version}.png`, (route) =>
+    route.fulfill({ body: png, contentType: 'image/png' }));
   const errors = [];
   context.on('page', (page) => {
     page.setDefaultTimeout(25000);
@@ -103,15 +108,17 @@ try {
   const menu = await context.newPage();
   await menu.goto(`${base}/menu.html`);
   await menu.getByRole('button', { name: '装扮', exact: true }).click();
+  const download = menu.getByRole('button', { name: '下载 柠檬雨衣' });
+  await download.locator('img').waitFor();
+  await menu.waitForFunction(() => document.querySelector('#official-outfits-list img')?.naturalWidth > 0);
   await menu.getByRole('button', { name: '官方装扮', exact: true }).click();
-  await menu.getByRole('button', { name: '下载 柠檬雨衣' }).click();
+  await download.click();
   await menu.getByRole('button', { name: '柠檬雨衣', exact: true }).click();
   await menu.waitForFunction((id) => localStorage.getItem('test-outfit') === id, outfit.id);
   await menu.evaluate(() => localStorage.setItem('catalog-offline', '1'));
   await menu.reload();
   await menu.getByRole('button', { name: '装扮', exact: true }).click();
   await menu.getByRole('button', { name: '柠檬雨衣', exact: true, pressed: true }).waitFor();
-  await menu.getByRole('button', { name: '官方装扮', exact: true }).click();
   await menu.getByText('目录暂不可用', { exact: false }).waitFor();
   await menu.getByRole('button', { name: '柠檬雨衣', exact: true, pressed: true }).waitFor();
   await menu.close();
