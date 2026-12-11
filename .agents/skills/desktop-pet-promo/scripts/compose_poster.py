@@ -6,7 +6,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 
 WIDTH, HEIGHT = 1242, 1656
@@ -25,6 +25,25 @@ def card_frames(count):
     return frames + [(68, 895, 538, 535), (635, 895, 538, 535)]
 
 
+def to_light_button(image):
+    histogram = image.convert("L").histogram()
+    total = sum(histogram)
+    median = next(i for i in range(256) if sum(histogram[:i + 1]) >= total * 0.5)
+    low = min(median, 60)
+    high = max(low + 32, next(i for i in range(255, -1, -1) if sum(histogram[:i + 1]) >= total * 0.99))
+    low, high = max(0, low - 2), min(255, high + 2)
+    gray = image.convert("L")
+    channels = [
+        gray.point([round(bg + (fg - bg) * min(1.0, max(0.0, (v - low) / (high - low)))) for v in range(256)])
+        for bg, fg in zip((255, 255, 255), (40, 110, 155), strict=True)
+    ]
+    remapped = Image.merge("RGBA", (*channels, image.getchannel("A")))
+    mask = Image.new("L", remapped.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, remapped.width - 1, remapped.height - 1), radius=10, fill=255)
+    remapped.putalpha(ImageChops.multiply(remapped.getchannel("A"), mask))
+    return remapped
+
+
 def load_screenshot(spec, source_dir):
     path = source_dir / spec["file"]
     with Image.open(path) as original:
@@ -38,7 +57,10 @@ def load_screenshot(spec, source_dir):
     cropped = screenshot.crop(crop)
     if cropped.getchannel("A").getbbox() is None:
         raise ValueError(f"{path}: crop {crop} contains no visible pixels")
-    return cropped
+    tone = spec.get("tone")
+    if tone not in (None, "light"):
+        raise ValueError(f"{path}: expected tone 'light', got {tone!r}")
+    return to_light_button(cropped) if tone == "light" else cropped
 
 
 def compose(manifest, source_dir, regular, bold):
@@ -70,6 +92,12 @@ def compose(manifest, source_dir, regular, bold):
         fitted = ImageOps.contain(screenshot, (width, height), Image.Resampling.LANCZOS)
         position = (x + (width - fitted.width) // 2, y + (height - fitted.height) // 2)
         poster.paste(fitted, position, fitted)
+        if spec.get("tone") == "light":
+            radius = round(10 * fitted.width / screenshot.width)
+            draw.rounded_rectangle(
+                (position[0], position[1], position[0] + fitted.width - 1, position[1] + fitted.height - 1),
+                radius=radius, outline="#8cb9d4", width=2,
+            )
 
     draw.rounded_rectangle((69, 85, 177, 96), radius=5, fill="#307c9f")
     text(67, 129, manifest["title"], 71, 1106, strong=True)
