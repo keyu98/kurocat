@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../src/hachiwareOutfits.ts', import.meta.ur
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 });
-const { effectiveHachiwareOutfit, officialOutfitAction, setInstalledOutfits, updatableOfficialOutfits } = await import(
+const { effectiveHachiwareOutfit, missingOfficialOutfits, officialOutfitAction, setInstalledOutfits, updatableOfficialOutfits } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
 
@@ -51,4 +51,6 @@ test('market actions and update-all only target outdated installed outfits', () 
   const owned = [installed, { id: 'christmas', name: 'Christmas', version: 1, sha256: 'xmas' }];
   assert.deepEqual(updatableOfficialOutfits(catalog, owned).map(({ id }) => id), ['raincoat']);
   assert.deepEqual(updatableOfficialOutfits(catalog, []), []);
+  assert.deepEqual(missingOfficialOutfits(catalog, owned), []);
+  assert.deepEqual(missingOfficialOutfits(catalog, [owned[1]]).map(({ id }) => id), ['raincoat']);
 });

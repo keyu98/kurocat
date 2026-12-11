@@ -19,6 +19,12 @@ export const officialOutfitActions = {
     if (Array.isArray(outfits)) setInstalledOutfits(outfits);
     return outfits;
   },
+  downloadAll: async () => {
+    const outfits = await invoke<OfficialOutfit[]>('download_all_official_outfits');
+    if (Array.isArray(outfits)) setInstalledOutfits(outfits);
+    return outfits;
+  },
+  openGallery: (outfitId?: string) => invoke('open_official_outfit_gallery', { outfitId: outfitId ?? null }),
   thumbnail(outfit: OfficialOutfit, local: boolean): Promise<string> {
     if (!isTauri() || !local) {
       return Promise.resolve(`${OFFICIAL_OUTFIT_ASSETS}/${outfit.id}-${outfit.version}.png`);
@@ -67,7 +73,11 @@ export async function readOutfitModel(outfit: OfficialOutfit): Promise<ArrayBuff
   if (isTauri()) {
     return invoke<ArrayBuffer>('get_outfit_model', { id: outfit.id, digest: outfit.sha256 });
   }
-  const response = await fetch(`/obs/outfits/${encodeURIComponent(outfit.id)}/${outfit.sha256}.glb`);
+  const obsPath = `/obs/outfits/${encodeURIComponent(outfit.id)}/${outfit.sha256}.glb`;
+  let response = location.pathname.startsWith('/obs') ? await fetch(obsPath).catch(() => null) : null;
+  if (!response?.ok) {
+    response = await fetch(new URL(`outfits/${encodeURIComponent(outfit.id)}-${outfit.version}.glb`, document.baseURI));
+  }
   if (!response.ok) throw new Error('官方装扮资源当前不可用');
   return response.arrayBuffer();
 }

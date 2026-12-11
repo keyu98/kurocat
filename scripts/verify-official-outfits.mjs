@@ -130,6 +130,19 @@ try {
           window.sendNative('kuro-outfits', installed());
           return installed();
         }
+        if (command === 'download_all_official_outfits') {
+          localStorage.setItem('download-all-called', '1');
+          for (const item of remoteCatalog()) {
+            localStorage.setItem(`outfit-installed:${item.id}`, '1');
+            localStorage.setItem(`outfit-entry:${item.id}`, JSON.stringify(item));
+          }
+          window.sendNative('kuro-outfits', installed());
+          return installed();
+        }
+        if (command === 'open_official_outfit_gallery') {
+          localStorage.setItem('open-gallery-outfit', JSON.stringify(args.outfitId));
+          return null;
+        }
         if (command === 'get_outfit_thumbnail' && thumbnails[args.id]) {
           return Uint8Array.from(atob(thumbnails[args.id]), (c) => c.charCodeAt(0)).buffer;
         }
@@ -167,16 +180,20 @@ try {
   await menu.clock.setFixedTime(ordinaryDate);
   await menu.goto(`${base}/menu.html`);
   await menu.getByRole('button', { name: '装扮', exact: true }).click();
-  await menu.getByRole('region', { name: '本地装扮', exact: true }).waitFor();
-  await menu.getByRole('region', { name: '装扮市场', exact: true }).waitFor();
-  assert.equal(await menu.locator('#local-outfits-count').textContent(), '0 套已下载');
+  const localTab = menu.getByRole('tab', { name: /本地装扮/ });
+  const marketTab = menu.getByRole('tab', { name: '装扮市场', exact: true });
+  const downloadAll = menu.locator('#local-outfits-download-all');
+  await localTab.waitFor();
+  assert.equal(await localTab.getAttribute('aria-selected'), 'true', 'Wardrobe opens on the local tab by default');
+  assert.equal(await menu.locator('#local-outfits-count').textContent(), '1');
+  await menu.waitForFunction(() => document.querySelector('#hachiware-outfit-list img')?.naturalWidth > 0);
+  await menu.locator('#local-outfits-gallery').click();
+  assert.equal(await menu.evaluate(() => localStorage.getItem('open-gallery-outfit')), 'null');
+
+  await marketTab.click();
+  assert.equal(await marketTab.getAttribute('aria-selected'), 'true');
   assert.equal(await menu.getByRole('button', { name: '全部更新', exact: true }).isDisabled(), true);
-  await menu.waitForFunction(() => {
-    const classic = document.querySelector('#hachiware-outfit-list img');
-    return classic?.naturalWidth > 0;
-  });
   assert.equal(await menu.getByRole('button', { name: '圣诞装扮', exact: true }).count(), 0);
-  const download = menu.getByRole('button', { name: '下载 蜗牛雨衣' });
   if (packs.every(({ png }) => png)) {
     await menu.waitForFunction(() => {
       const previews = Array.from(document.querySelectorAll('#official-outfits-list img'));
@@ -184,11 +201,21 @@ try {
         img.naturalWidth > 0 && img.src.startsWith('https://kyle-z.com/chiikawa-hachiware/outfits/'));
     });
   }
+  await menu.getByRole('button', { name: '实机演示 蜗牛雨衣' }).click();
+  assert.equal(await menu.evaluate(() => JSON.parse(localStorage.getItem('open-gallery-outfit'))), outfit.id);
   await menu.getByRole('button', { name: '刷新装扮市场' }).click();
-  await download.click();
+  await menu.getByRole('button', { name: '下载 蜗牛雨衣' }).click();
+
+  await localTab.click();
   await menu.getByRole('button', { name: '蜗牛雨衣', exact: true }).click();
-  await menu.getByRole('button', { name: '下载 圣诞装扮' }).click();
-  await menu.waitForFunction(() => document.querySelector('#local-outfits-count')?.textContent === '2 套已下载');
+  await menu.locator('#local-outfits-download-all', { hasText: '一键下载全部 (1)' }).waitFor();
+  assert.equal(await menu.locator('#local-outfits-count').textContent(), '2');
+  await downloadAll.click();
+  await menu.getByText('已下载全部官方装扮，点击上方即可穿戴', { exact: true }).waitFor();
+  assert.equal(await menu.evaluate(() => localStorage.getItem('download-all-called')), '1');
+  await menu.waitForFunction(() => document.querySelector('#local-outfits-count')?.textContent === '3');
+  assert.equal(await downloadAll.textContent(), '已全部下载');
+  assert.equal(await downloadAll.isDisabled(), true);
   if (packs.every(({ png }) => png)) {
     await menu.waitForFunction(() => {
       const previews = Array.from(document.querySelectorAll('#hachiware-outfit-list img'));
@@ -196,20 +223,18 @@ try {
         previews.slice(1).every((img) => img.src.startsWith('blob:'));
     });
   }
-  const updateAll = menu.getByRole('button', { name: '全部更新', exact: true });
-  await updateAll.waitFor();
+
   await menu.evaluate(() => localStorage.setItem('catalog-update', '1'));
+  await marketTab.click();
   await menu.getByRole('button', { name: '刷新装扮市场' }).click();
   await menu.getByRole('button', { name: '更新 蜗牛雨衣' }).waitFor();
   await menu.getByRole('button', { name: '更新 圣诞装扮' }).waitFor();
   await menu.locator('#official-outfits-update-all', { hasText: '全部更新 (2)' }).waitFor();
+  await localTab.click();
+  await menu.locator('#local-outfits-download-all', { hasText: '一键全部更新 (2)' }).waitFor();
   assert.equal(await menu.locator('#hachiware-outfit-list .update-ready:visible').count(), 2);
-  await menu.locator('#official-outfits-update-all').click();
+  await downloadAll.click();
   await menu.getByText('已更新 2 个官方装扮', { exact: true }).waitFor();
-  assert.deepEqual(
-    (await menu.evaluate(() => JSON.parse(localStorage.getItem('update-all-ids')))).sort(),
-    [christmas.id, outfit.id].sort(),
-  );
   await menu.waitForFunction(() => document.querySelectorAll('#hachiware-outfit-list .update-ready:not([hidden])').length === 0);
   await menu.evaluate(() => {
     localStorage.removeItem('catalog-update');
@@ -217,7 +242,10 @@ try {
       if (key.startsWith('outfit-entry:')) localStorage.removeItem(key);
     }
   });
+  await marketTab.click();
   await menu.getByRole('button', { name: '刷新装扮市场' }).click();
+  await localTab.click();
+
   const holidayToggle = menu.getByRole('switch', { name: '节日自动换装' });
   assert.equal(await holidayToggle.getAttribute('aria-checked'), 'true');
   await setDate(menu, holidayDate);
@@ -239,7 +267,9 @@ try {
   await menu.reload();
   await menu.getByRole('button', { name: '装扮', exact: true }).click();
   await menu.getByRole('button', { name: '蜗牛雨衣', exact: true, pressed: true }).waitFor();
+  await marketTab.click();
   await menu.getByText('目录暂不可用', { exact: false }).waitFor();
+  await localTab.click();
   await menu.getByRole('button', { name: '蜗牛雨衣', exact: true, pressed: true }).waitFor();
   await menu.close();
 

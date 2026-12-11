@@ -358,6 +358,31 @@ fn outdated_entries(catalog: Vec<Outfit>, installed: &[Outfit], ids: Option<&[St
     }).collect()
 }
 
+fn install_batch(app: &AppHandle, root: &Path, targets: &[Outfit], failure_label: &str) -> Result<Vec<Outfit>, String> {
+    if targets.is_empty() {
+        return Ok(installed());
+    }
+    let mut failures = Vec::new();
+    for entry in targets {
+        let result = fetch_model(entry).and_then(|bytes| {
+            let png = if entry.thumbnail { fetch_thumbnail(entry).ok() } else { None };
+            let _guard = STORE.lock().unwrap();
+            install_entry(root, entry, &bytes, png.as_deref())
+        });
+        if let Err(error) = result {
+            failures.push(format!("「{}」{error}", entry.name));
+        }
+    }
+    let outfits = installed();
+    if targets.len() > failures.len() {
+        publish(app, &outfits);
+    }
+    if !failures.is_empty() {
+        return Err(format!("{failure_label}：{}", failures.join("；")));
+    }
+    Ok(outfits)
+}
+
 #[tauri::command]
 pub(crate) async fn update_official_outfits(
     app: AppHandle,
@@ -370,29 +395,36 @@ pub(crate) async fn update_official_outfits(
             let _guard = STORE.lock().unwrap();
             outdated_entries(catalog, &installed_in(&root), ids.as_deref())
         };
-        if targets.is_empty() {
-            return Ok(installed());
-        }
-        let mut failures = Vec::new();
-        for entry in &targets {
-            let result = fetch_model(entry).and_then(|bytes| {
-                let png = if entry.thumbnail { fetch_thumbnail(entry).ok() } else { None };
-                let _guard = STORE.lock().unwrap();
-                install_entry(&root, entry, &bytes, png.as_deref())
-            });
-            if let Err(error) = result {
-                failures.push(format!("「{}」{error}", entry.name));
-            }
-        }
-        let outfits = installed();
-        if targets.len() > failures.len() {
-            publish(&app, &outfits);
-        }
-        if !failures.is_empty() {
-            return Err(format!("部分装扮更新失败：{}", failures.join("；")));
-        }
-        Ok(outfits)
+        install_batch(&app, &root, &targets, "部分装扮更新失败")
     }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn download_all_official_outfits(app: AppHandle) -> Result<Vec<Outfit>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = fetch_catalog()?;
+        let root = outfits_dir();
+        let targets = {
+            let _guard = STORE.lock().unwrap();
+            let current = installed_in(&root);
+            catalog.into_iter().filter(|entry| {
+                current.iter().find(|item| item.id == entry.id)
+                    .is_none_or(|local| local.version <= entry.version && local.sha256 != entry.sha256)
+            }).collect::<Vec<_>>()
+        };
+        install_batch(&app, &root, &targets, "部分装扮下载失败")
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) fn open_official_outfit_gallery(outfit_id: Option<String>) -> Result<(), String> {
+    let url = match outfit_id {
+        Some(id) if valid_id(&id) => format!("https://kyle-z.com/chiikawa-hachiware/outfits.html?outfit={id}"),
+        Some(_) => return Err("装扮 ID 无效".into()),
+        None => "https://kyle-z.com/chiikawa-hachiware/outfits.html".to_string(),
+    };
+    updater::open_url_in_browser(&url);
+    Ok(())
 }
 
 #[cfg(test)]

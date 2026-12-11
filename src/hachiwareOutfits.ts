@@ -31,11 +31,20 @@ export function updatableOfficialOutfits(
     officialOutfitAction(remote, installed.find((item) => item.id === remote.id)) === 'update');
 }
 
+export function missingOfficialOutfits(
+  catalog: readonly OfficialOutfit[],
+  installed: readonly OfficialOutfit[],
+): OfficialOutfit[] {
+  return catalog.filter((remote) => !installed.some((item) => item.id === remote.id));
+}
+
 export interface OutfitMenuActions {
   classicThumbnail: string;
   catalog(): Promise<OfficialOutfit[]>;
   install(id: string): Promise<unknown>;
   updateAll(ids?: string[]): Promise<unknown>;
+  downloadAll(): Promise<unknown>;
+  openGallery(outfitId?: string): Promise<unknown>;
   thumbnail(outfit: OfficialOutfit, local: boolean): Promise<string>;
 }
 
@@ -121,16 +130,45 @@ export function bindHachiwareOutfitMenu(
   const automaticToggle = menu.querySelector<HTMLButtonElement>('#hachiware-holiday-outfits')!;
   const automaticCheck = automaticToggle.querySelector<HTMLElement>('.menu-check')!;
   const automaticStatus = menu.querySelector<HTMLElement>('#hachiware-holiday-status')!;
+  const tabList = menu.querySelector<HTMLElement>('.outfit-tabs')!;
+  const localTab = menu.querySelector<HTMLButtonElement>('#local-outfits-tab')!;
+  const marketTab = menu.querySelector<HTMLButtonElement>('#official-outfits-tab')!;
+  const localPanel = menu.querySelector<HTMLElement>('#local-outfits-panel')!;
+  const marketPanel = menu.querySelector<HTMLElement>('#official-outfits-panel')!;
+  const downloadAllButton = menu.querySelector<HTMLButtonElement>('#local-outfits-download-all')!;
   const refreshButton = menu.querySelector<HTMLButtonElement>('#official-outfits-refresh')!;
   const updateAllButton = menu.querySelector<HTMLButtonElement>('#official-outfits-update-all')!;
   const officialList = menu.querySelector<HTMLElement>('#official-outfits-list')!;
-  const officialStatus = menu.querySelector<HTMLElement>('#official-outfits-status')!;
+  const panelStatus = menu.querySelector<HTMLElement>('#outfit-panel-status')!;
+  const galleryButtons = menu.querySelectorAll<HTMLButtonElement>('#local-outfits-gallery, #market-outfits-gallery');
   let settings: HachiwareOutfitSettings = {};
   let catalog: OfficialOutfit[] = [];
+  let activeTab: 'local' | 'market' = 'local';
   let busy = false;
-  let updatingAll = false;
+  let batchPending: 'download' | 'update' | undefined;
   let entryThumbKey = '';
   let options: ReturnType<typeof createOption>[] = [];
+
+  function switchTab(next: 'local' | 'market', focusTab = false): void {
+    activeTab = next;
+    const isLocal = next === 'local';
+    for (const [tab, selected] of [[localTab, isLocal], [marketTab, !isLocal]] as const) {
+      tab.classList.toggle('active', selected);
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected && focusTab) tab.focus();
+    }
+    localPanel.hidden = !isLocal;
+    marketPanel.hidden = isLocal;
+  }
+
+  tabList.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    switchTab(activeTab === 'local' ? 'market' : 'local', true);
+  });
+  localTab.addEventListener('click', () => switchTab('local'));
+  marketTab.addEventListener('click', () => switchTab('market'));
 
   function mountThumbnail(container: HTMLElement, outfit: OutfitOption, local: boolean, lazy = true): void {
     const image = document.createElement('img');
@@ -190,13 +228,30 @@ export function bindHachiwareOutfitMenu(
     return { id, name, button, updateBadge, check };
   }
 
+  function refreshLocalAction(): void {
+    const missing = missingOfficialOutfits(catalog, installedOutfits);
+    const updatable = updatableOfficialOutfits(catalog, installedOutfits);
+    downloadAllButton.disabled = busy || catalog.length === 0 || (missing.length === 0 && updatable.length === 0);
+    downloadAllButton.textContent = batchPending === 'download'
+      ? '正在下载全部…'
+      : batchPending === 'update'
+        ? '正在全部更新…'
+        : missing.length > 0
+          ? `一键下载全部 (${missing.length})`
+          : updatable.length > 0
+            ? `一键全部更新 (${updatable.length})`
+            : catalog.length > 0 ? '已全部下载' : '一键下载全部';
+  }
+
   function refreshOfficialList(): void {
-    const focusedId = officialList.contains(document.activeElement)
-      ? (document.activeElement as HTMLElement).dataset.officialOutfit
+    const focused = officialList.contains(document.activeElement)
+      ? document.activeElement as HTMLElement
       : undefined;
+    const focusedId = focused?.closest<HTMLElement>('[data-official-outfit]')?.dataset.officialOutfit;
+    const focusedAction = focused?.dataset.marketAction;
     const updatable = updatableOfficialOutfits(catalog, installedOutfits);
     updateAllButton.disabled = busy || updatable.length === 0;
-    updateAllButton.textContent = updatingAll ? '更新中…' : updatable.length ? `全部更新 (${updatable.length})` : '全部更新';
+    updateAllButton.textContent = batchPending === 'update' ? '更新中…' : updatable.length ? `全部更新 (${updatable.length})` : '全部更新';
     updateAllButton.title = updatable.length
       ? `一键更新全部 ${updatable.length} 个可更新的官方装扮`
       : '已下载的官方装扮均为最新版本';
@@ -205,58 +260,82 @@ export function bindHachiwareOutfitMenu(
     for (const outfit of catalog) {
       const local = installedOutfit(outfit.id);
       const action = officialOutfitAction(outfit, local);
+      const card = document.createElement('div');
+      card.className = 'outfit-market-card';
+      card.dataset.officialOutfit = outfit.id;
+      const thumb = document.createElement('span');
+      thumb.className = 'outfit-thumb outfit-market-thumb';
+      mountThumbnail(thumb, outfit, false);
+      const info = document.createElement('div');
+      info.className = 'outfit-market-info';
+      const titleRow = document.createElement('div');
+      titleRow.className = 'outfit-market-title-row';
+      const title = document.createElement('span');
+      title.className = 'outfit-market-name';
+      title.textContent = outfit.name;
+      const state = document.createElement('span');
+      state.className = action === 'update' ? 'menu-hint update-ready' : 'outfit-market-state';
+      state.textContent = action === 'ahead'
+        ? `本地 v${local!.version}`
+        : action === 'current' ? '已是最新' : action === 'update' ? '可更新' : '未下载';
+      titleRow.append(title, state);
+      const actions = document.createElement('div');
+      actions.className = 'outfit-market-card-actions';
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'menu-item outfit-option';
-      button.dataset.officialOutfit = outfit.id;
+      button.className = action === 'download' || action === 'update' ? 'outfit-action-btn primary' : 'outfit-action-btn';
+      button.dataset.marketAction = 'install';
       button.disabled = busy || action === 'ahead';
-      const label = document.createElement('span');
-      label.className = 'outfit-option-label';
-      const thumb = document.createElement('span');
-      thumb.className = 'outfit-thumb';
-      mountThumbnail(thumb, outfit, false);
-      const text = document.createElement('span');
-      text.className = 'outfit-option-name';
-      text.textContent = outfit.name;
-      label.append(thumb, text);
-      const status = document.createElement('span');
-      status.className = action === 'update' ? 'menu-hint update-ready' : 'menu-hint';
-      status.textContent = action === 'ahead'
+      const label = action === 'ahead'
         ? `已下载 v${local!.version}`
-        : action === 'current' ? '已是最新' : action === 'update' ? '更新' : '下载';
+        : action === 'current' ? '重新下载' : action === 'update' ? '更新' : '下载';
+      button.textContent = label;
       if (action === 'current') button.title = '已是最新版本，点击可重新下载';
-      button.append(label, status);
-      button.setAttribute('aria-label', `${status.textContent} ${outfit.name}`);
+      button.setAttribute('aria-label', `${label} ${outfit.name}`);
       button.addEventListener('click', () => {
         void runOfficialAction(`正在${local ? '更新' : '下载'}「${outfit.name}」…`, async () => {
           await official.install(outfit.id);
           return `「${outfit.name}」已${local ? '更新' : '下载'}，可在本地装扮中穿戴`;
         }, true);
       });
-      officialList.append(button);
+      const demoButton = document.createElement('button');
+      demoButton.type = 'button';
+      demoButton.className = 'outfit-action-btn';
+      demoButton.dataset.marketAction = 'demo';
+      demoButton.textContent = '实机演示';
+      demoButton.setAttribute('aria-label', `实机演示 ${outfit.name}`);
+      demoButton.addEventListener('click', () => {
+        void official.openGallery(outfit.id).catch((error) => { panelStatus.textContent = String(error); });
+      });
+      actions.append(button, demoButton);
+      info.append(titleRow, actions);
+      card.append(thumb, info);
+      officialList.append(card);
     }
     if (focusedId) {
-      const target = officialList.querySelector<HTMLButtonElement>(`[data-official-outfit="${focusedId}"]`);
-      (target && !target.disabled ? target : updateAllButton.disabled ? refreshButton : updateAllButton).focus();
+      const card = officialList.querySelector<HTMLElement>(`[data-official-outfit="${focusedId}"]`);
+      const target = card?.querySelector<HTMLButtonElement>(`[data-market-action="${focusedAction}"]:not(:disabled)`);
+      (target ?? refreshButton).focus();
     }
   }
 
   async function runOfficialAction(message: string, action: () => Promise<string>, returnFocus: boolean): Promise<void> {
     busy = true;
     refreshButton.disabled = true;
-    officialStatus.textContent = message;
+    panelStatus.textContent = message;
+    refreshLocalAction();
     refreshOfficialList();
     try {
-      officialStatus.textContent = await action();
+      panelStatus.textContent = await action();
     } catch (error) {
-      officialStatus.textContent = String(error);
+      panelStatus.textContent = String(error);
     } finally {
       busy = false;
       refreshButton.disabled = false;
       refresh();
       refreshOfficialList();
       if (returnFocus && (panel.contains(document.activeElement) || document.activeElement === document.body)) {
-        if (!panel.hidden) refreshButton.focus();
+        if (!panel.hidden) (activeTab === 'local' ? downloadAllButton : refreshButton).focus();
       }
     }
   }
@@ -272,7 +351,7 @@ export function bindHachiwareOutfitMenu(
   updateAllButton.addEventListener('click', () => {
     const targets = updatableOfficialOutfits(catalog, installedOutfits);
     if (busy || !targets.length) return;
-    updatingAll = true;
+    batchPending = 'update';
     void (async () => {
       try {
         await runOfficialAction(`正在更新 ${targets.length} 个官方装扮…`, async () => {
@@ -280,11 +359,50 @@ export function bindHachiwareOutfitMenu(
           return `已更新 ${targets.length} 个官方装扮`;
         }, true);
       } finally {
-        updatingAll = false;
+        batchPending = undefined;
+        refreshLocalAction();
         refreshOfficialList();
       }
     })();
   });
+  downloadAllButton.addEventListener('click', () => {
+    if (busy) return;
+    const missing = missingOfficialOutfits(catalog, installedOutfits);
+    if (missing.length > 0) {
+      batchPending = 'download';
+      void (async () => {
+        try {
+          await runOfficialAction(`正在下载全部 ${missing.length} 个官方装扮…`, async () => {
+            await official.downloadAll();
+            return `已下载全部官方装扮，点击上方即可穿戴`;
+          }, true);
+        } finally {
+          batchPending = undefined;
+          refreshLocalAction();
+        }
+      })();
+      return;
+    }
+    const targets = updatableOfficialOutfits(catalog, installedOutfits);
+    if (!targets.length) return;
+    batchPending = 'update';
+    void (async () => {
+      try {
+        await runOfficialAction(`正在更新 ${targets.length} 个官方装扮…`, async () => {
+          await official.updateAll(targets.map((item) => item.id));
+          return `已更新 ${targets.length} 个官方装扮`;
+        }, true);
+      } finally {
+        batchPending = undefined;
+        refreshLocalAction();
+      }
+    })();
+  });
+  for (const button of galleryButtons) {
+    button.addEventListener('click', () => {
+      void official.openGallery().catch((error) => { panelStatus.textContent = String(error); });
+    });
+  }
 
   function close(returnFocus = false): boolean {
     if (panel.hidden) return false;
@@ -303,9 +421,10 @@ export function bindHachiwareOutfitMenu(
       options = available.map(createOption);
     }
     const selected = effectiveHachiwareOutfit(settings);
-    refreshEntryThumb(outfitOptions().find((option) => option.id === selected.id) ?? CLASSIC_OUTFIT);
+    refreshEntryThumb(available.find((option) => option.id === selected.id) ?? CLASSIC_OUTFIT);
     const updatable = new Set(updatableOfficialOutfits(catalog, installedOutfits).map((item) => item.id));
-    localCount.textContent = `${installedOutfits.length} 套已下载`;
+    localCount.textContent = String(installedOutfits.length + 1);
+    refreshLocalAction();
     const enabled = settings.hachiwareHolidayOutfits !== false;
     automaticToggle.setAttribute('aria-checked', String(enabled));
     automaticCheck.textContent = enabled ? '✓' : '';
@@ -324,9 +443,10 @@ export function bindHachiwareOutfitMenu(
   open.addEventListener('click', () => {
     panel.hidden = false;
     menu.classList.add('outfit-menu-open');
+    switchTab('local');
     menu.scrollTop = panel.scrollTop = 0;
     const selected = list.querySelector<HTMLButtonElement>('[aria-pressed="true"]:enabled');
-    (selected ?? automaticToggle).focus();
+    (selected ?? downloadAllButton).focus();
     refreshCatalog(false);
   });
   back.addEventListener('click', () => close(true));
