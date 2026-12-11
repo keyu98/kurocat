@@ -12,6 +12,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 WIDTH, HEIGHT = 1242, 1656
 INK = "#17344b"
 SECONDARY = "#3d5d70"
+LINK_MUTED = "#8aa6b8"
 
 
 def card_frames(count):
@@ -152,7 +153,7 @@ def compose(manifest, source_dir, regular, bold):
         if left:
             text(70, 1570, left, 29, 525 if right else 1102, strong=True)
         if right:
-            text(1172, 1575, right, 27, 525 if left else 1102, color=SECONDARY, anchor="rt")
+            text(1172, 1575, right, 27, 525 if left else 1102, color=LINK_MUTED, anchor="rt")
 
     return poster
 
