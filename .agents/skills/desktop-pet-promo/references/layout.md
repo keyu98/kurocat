@@ -33,4 +33,5 @@ python3 .agents/skills/desktop-pet-promo/scripts/compose_poster.py poster.json \
 
 - `cards` 收 1–4 张卡片，每张配 1–2 行说明。一张图直接居中，两张图默认并排，可设 `label` 标记动作。给卡片加 `"layout": "stacked"` 可将两张图上下排列，适合角色画面配设置条截图。
 - `crop` 用 `[左, 上, 右, 下]` 像素坐标，右、下边界不计入。省略时保留不透明截图的整张画面，透明图取可见边界。脚本等比缩放。
-- `subtitle`、`footer` 和 `callout` 可省略。用 `callout.text` 和可选的 `callout.image` 在页脚上方补充一条操作入口。图片字段与卡片图片一致。
+- `subtitle`、`footer` 和 `callout` 可省略。`footer.right`（如 `kyle-z.com/chiikawa-hachiware`）默认用浅灰蓝 `#8aa6b8` 渲染，避免像黑色广告链接。小红书渠道**省略指向「发布页」「官网」「下载」的 `callout`**，防止站外引导触发风控；`callout` 仅用于应用内设置等中性操作说明，格式为 `callout.text` 加可选的 `callout.image`，图片字段与卡片图片一致。
+- 若在其他渠道需要放深色系统的菜单或按钮截图，可加 `"tone": "light"`，脚本会把暗色界面按亮度映射成白底蓝字的浅色圆角按钮（`#286e9b` 文字、浅蓝描边），保留原始截图的文字和图标；示例：`{"file": "context-menu.png", "crop": [10, 20, 360, 85], "tone": "light"}`。导出后仍需打开成图确认按钮文字清晰、与背景对比适中。
