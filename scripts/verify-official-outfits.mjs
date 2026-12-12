@@ -342,7 +342,7 @@ try {
     await page.waitForFunction((digest) => {
       const model = window.testModel?.();
       return model?.outfitKey.endsWith(digest) && model.activeOutfit?.head?.parent === model.head &&
-        !model.activeOutfit?.body && model.arms.every(({ mesh }) => mesh.material === model.armMaterial);
+        !model.activeOutfit?.body && model.arms.every(({ mesh }) => mesh.material === model.limbMaterial);
     }, christmas.sha256);
   };
   async function exposeDesktop(page, selector) {

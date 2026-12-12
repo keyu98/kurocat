@@ -5,6 +5,7 @@ export type LoadedHachiwareOutfit = {
   head?: THREE.Group;
   body?: THREE.Group;
   sleeveMaterial?: THREE.Material;
+  bootMaterial?: THREE.Material;
   headBounds?: THREE.Box3;
   seatMorphs?: { mesh: THREE.Mesh; index: number }[];
   dispose?: () => void;
@@ -53,15 +54,20 @@ export async function loadOfficialOutfit(
     dispose();
     throw new Error('装扮缺少可穿戴的头部或身体节点');
   }
-  const sleeve = body?.getObjectByName('sleeves');
-  const sleeveMaterial = sleeve instanceof THREE.Mesh && sleeve.material instanceof THREE.MeshBasicMaterial
-    ? sleeve.material : undefined;
-  sleeve?.removeFromParent();
+  // Material swatches ride on the animated limbs, never on the static body.
+  function takeSwatch(name: string) {
+    const swatch = body?.getObjectByName(name);
+    if (!(swatch instanceof THREE.Mesh && swatch.material instanceof THREE.MeshBasicMaterial)) return;
+    swatch.removeFromParent();
+    return swatch.material;
+  }
+  const sleeveMaterial = takeSwatch('sleeves');
+  const bootMaterial = takeSwatch('boots');
   const seatMorphs: NonNullable<LoadedHachiwareOutfit['seatMorphs']> = [];
   body?.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const index = object.morphTargetDictionary?.seated;
     if (index !== undefined && object.morphTargetInfluences) seatMorphs.push({ mesh: object, index });
   });
-  return { head, body, headBounds: head && new THREE.Box3().setFromObject(head), seatMorphs, sleeveMaterial, dispose };
+  return { head, body, headBounds: head && new THREE.Box3().setFromObject(head), seatMorphs, sleeveMaterial, bootMaterial, dispose };
 }

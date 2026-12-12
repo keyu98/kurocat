@@ -270,7 +270,7 @@ export class HachiwareModel3D {
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
   private readonly arms: TaperTube3D[];
-  private readonly armMaterial: THREE.Material;
+  private readonly limbMaterial: THREE.Material;
   private readonly tail: TaperTube3D;
   private readonly fromWorld = new THREE.Matrix4();
   private readonly point = new THREE.Vector3();
@@ -337,7 +337,7 @@ export class HachiwareModel3D {
     this.root.add(this.shadow);
 
     const parts = material('LIMB', this.palette);
-    this.armMaterial = parts;
+    this.limbMaterial = parts;
     const footGeometry = new THREE.SphereGeometry(1, 24, 16).scale(.064, .090, .112);
     const addOutline = (mesh: THREE.Mesh) => {
       const edge = new THREE.Mesh(mesh.geometry, outline);
@@ -381,7 +381,8 @@ export class HachiwareModel3D {
     this.activeOutfit = parts;
     if (parts?.head) this.head.add(parts.head);
     if (parts?.body) this.root.add(parts.body);
-    for (const arm of this.arms) arm.mesh.material = parts?.sleeveMaterial ?? this.armMaterial;
+    for (const arm of this.arms) arm.mesh.material = parts?.sleeveMaterial ?? this.limbMaterial;
+    for (const foot of this.feet) foot.material = parts?.bootMaterial ?? this.limbMaterial;
     this.applyOutfitSeat(this.palette.uSeated.value);
   }
 
