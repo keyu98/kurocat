@@ -66,9 +66,19 @@ interface OutfitOption {
 }
 
 let installedOutfits: OfficialOutfit[] = [];
+const holidayIds = new Map<number, Set<string>>();
+const calendarKey = (month: number, day: number) => month * 100 + day;
 
 export function setInstalledOutfits(outfits: OfficialOutfit[]): void {
   installedOutfits = outfits;
+  holidayIds.clear();
+  for (const { id, holidayDates } of outfits) {
+    for (const [month, day] of holidayDates ?? []) {
+      const key = calendarKey(month, day);
+      if (!holidayIds.has(key)) holidayIds.set(key, new Set());
+      holidayIds.get(key)!.add(id);
+    }
+  }
 }
 
 export function installedOutfit(id?: string | null): OfficialOutfit | undefined {
@@ -86,11 +96,24 @@ function readRecentOutfits(): string[] {
 }
 
 function holidayOutfitAt(date: Date): string | undefined {
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-  return installedOutfits.find((outfit) =>
-    outfit.holidayDates?.some(([m, d]) => month === m && day === d),
-  )?.id;
+  const ids = holidayIds.get(calendarKey(date.getMonth() + 1, date.getDate()));
+  if (!ids) return;
+  const candidates = [...ids].sort();
+  if (candidates.length === 1) return candidates[0];
+
+  // Count consecutive local dates shared by today’s candidates. An outfit
+  // matching only yesterday must not change today’s selection.
+  // Dec 31 and Jan 1 share the starting year, even across a restart.
+  let start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12);
+  let offset = 0;
+  while (offset < holidayIds.size) {
+    const previous = new Date(start.getFullYear(), start.getMonth(), start.getDate() - 1, 12);
+    const prior = holidayIds.get(calendarKey(previous.getMonth() + 1, previous.getDate()));
+    if (!prior || !candidates.every((id) => prior.has(id))) break;
+    start = previous;
+    offset++;
+  }
+  return candidates[(start.getFullYear() + offset) % candidates.length];
 }
 
 export interface HachiwareOutfitSettings {
@@ -107,14 +130,16 @@ export function effectiveHachiwareOutfit(settings: HachiwareOutfitSettings, date
 }
 
 export function watchHachiwareHoliday(onChange: () => void): void {
-  let current = holidayOutfitAt(new Date());
+  // Install events refresh the outfit separately. Comparing dates avoids a stale
+  // selection when the last install or removal happened just before midnight.
+  let current = new Date().toDateString();
   let timer = 0;
   const check = () => {
     window.clearTimeout(timer);
     const now = new Date();
-    const holiday = holidayOutfitAt(now);
-    if (holiday !== current) {
-      current = holiday;
+    const today = now.toDateString();
+    if (today !== current) {
+      current = today;
       onChange();
     }
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
