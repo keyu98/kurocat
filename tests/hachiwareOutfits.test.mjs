@@ -13,8 +13,10 @@ function transpile(path) {
 const moduleUrl = (code) => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 const market = moduleUrl(transpile('../src/hachiwareMarket.ts'));
 const outfits = transpile('../src/hachiwareOutfits.ts').replace("'./hachiwareMarket'", JSON.stringify(market));
-const { effectiveHachiwareOutfit, missingOfficialOutfits, officialOutfitAction, setInstalledOutfits, updatableOfficialOutfits }
-  = await import(moduleUrl(outfits));
+const {
+  effectiveHachiwareOutfit, missingOfficialOutfits, officialOutfitAction, setInstalledOutfits,
+  updatableOfficialOutfits, watchHachiwareHoliday,
+} = await import(moduleUrl(outfits));
 
 const winter = { id: 'winter-outfit', name: 'Winter outfit', holidayDates: [[12, 24], [12, 25]] };
 
@@ -59,4 +61,93 @@ test('market actions and update-all only target outdated installed outfits', () 
   assert.deepEqual(updatableOfficialOutfits(catalog, []), []);
   assert.deepEqual(missingOfficialOutfits(catalog, owned), []);
   assert.deepEqual(missingOfficialOutfits(catalog, [owned[1]]).map(({ id }) => id), ['raincoat']);
+});
+
+test('multiple installed holidays rotate by local date and year, independent of order and duplicates', () => {
+  const ids = ['christmas', 'christmas-snowman', 'christmas-white-santa'];
+  const outfits = ids.map((id) => ({ ...winter, id }));
+  const manual = { id: 'raincoat' };
+  const settings = Object.freeze({ hachiwareOutfit: manual.id });
+  for (const installed of [outfits, [...outfits].reverse(), [outfits[1], ...outfits, outfits[0]]]) {
+    setInstalledOutfits([...installed, manual, { id: 'one-day', holidayDates: [[1, 1]] }]);
+    for (const year of [2026, 2027, 2028]) {
+      for (const day of [24, 25]) {
+        for (const hour of [0, 12, 23]) {
+          assert.deepEqual(effectiveHachiwareOutfit(settings, new Date(year, 11, day, hour)), {
+            id: ids[(year + day - 24) % 3], automatic: true,
+          });
+        }
+      }
+    }
+  }
+  const holiday = new Date(2026, 11, 24);
+  const disabled = { ...settings, hachiwareHolidayOutfits: false };
+  assert.deepEqual(effectiveHachiwareOutfit(disabled, holiday), { id: manual.id, automatic: false });
+  assert.deepEqual(effectiveHachiwareOutfit(settings, new Date(2026, 11, 26)), { id: manual.id, automatic: false });
+  setInstalledOutfits([outfits[2]]);
+  assert.deepEqual(effectiveHachiwareOutfit(settings, holiday), { id: ids[2], automatic: true });
+  assert.deepEqual(effectiveHachiwareOutfit(disabled, holiday), { id: 'classic', automatic: false });
+  setInstalledOutfits([]);
+  assert.deepEqual(effectiveHachiwareOutfit(settings, holiday), { id: 'classic', automatic: false });
+});
+
+test('a holiday spanning New Year keeps its start year and steps once per day', () => {
+  const dates = [[12, 31], [1, 1], [1, 2], [1, 2]];
+  setInstalledOutfits(['z', 'a'].map((id) => ({ id, holidayDates: dates })));
+  const pick = (year, month, day) => effectiveHachiwareOutfit({}, new Date(year, month - 1, day)).id;
+  assert.equal(pick(2026, 12, 31), 'a');
+  assert.equal(pick(2027, 1, 1), 'z');
+  assert.equal(pick(2027, 1, 2), 'a');
+  assert.equal(pick(2027, 12, 31), 'z');
+  assert.equal(pick(2028, 1, 1), 'a');
+  assert.equal(pick(2028, 1, 3), 'classic');
+});
+
+test('only matching IDs participate, including leap day and a changed candidate set', () => {
+  const dates = [[2, 28], [2, 29], [3, 1]];
+  setInstalledOutfits([
+    { id: 'z', holidayDates: dates }, { id: 'a', holidayDates: dates },
+    { id: 'special', holidayDates: [[3, 1]] },
+    { id: 'yesterday-only', holidayDates: [[2, 28]] },
+  ]);
+  const pick = (month, day) => effectiveHachiwareOutfit({}, new Date(2028, month - 1, day)).id;
+  assert.equal(pick(2, 28), 'a');
+  assert.equal(pick(2, 29), 'z');
+  assert.equal(pick(3, 1), 'a');
+});
+
+test('midnight after a late installation and resuming a hidden window refresh the selected outfit', (t) => {
+  const RealDate = Date;
+  let now = new RealDate(2026, 11, 25, 23, 59, 59);
+  let pending;
+  globalThis.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [now.getTime()])); }
+  };
+  globalThis.document = new EventTarget();
+  globalThis.window = Object.assign(new EventTarget(), {
+    setTimeout(fn, delay) { pending = { fn, delay }; return 1; },
+    clearTimeout() { pending = undefined; },
+  });
+  t.after(() => {
+    globalThis.Date = RealDate;
+    delete globalThis.window;
+    delete globalThis.document;
+    setInstalledOutfits([]);
+  });
+
+  const changes = [];
+  setInstalledOutfits([]);
+  watchHachiwareHoliday(() => changes.push(effectiveHachiwareOutfit({}).id));
+  assert.equal(pending.delay, 1000);
+  setInstalledOutfits([winter]);
+  assert.equal(effectiveHachiwareOutfit({}).id, winter.id);
+  now = new RealDate(2026, 11, 26);
+  pending.fn();
+  assert.deepEqual(changes, ['classic']);
+  now = new RealDate(2027, 11, 24);
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('focus'));
+  assert.deepEqual(changes, ['classic', winter.id]);
+  window.dispatchEvent(new Event('pagehide'));
+  assert.equal(pending, undefined);
 });

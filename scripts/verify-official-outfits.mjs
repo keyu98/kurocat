@@ -9,7 +9,8 @@ const [assets, captures] = process.argv.slice(2);
 assert.ok(assets, 'Pass the built Pages outfits directory as the first argument');
 const catalog = JSON.parse(await readFile(join(assets, 'index.json'), 'utf8'));
 assert.equal(catalog.schemaVersion, 2);
-const packs = await Promise.all(['official-snail-raincoat', 'christmas'].map(async (id) => {
+const ids = ['official-snail-raincoat', 'christmas', 'christmas-snowman', 'christmas-white-santa'];
+const packs = await Promise.all(ids.map(async (id) => {
   const outfit = catalog.outfits.find((item) => item.id === id);
   assert.ok(outfit, `${id} is available in Pages`);
   const stem = `${outfit.id}-${outfit.version}`;
@@ -23,8 +24,10 @@ const packs = await Promise.all(['official-snail-raincoat', 'christmas'].map(asy
   assert.equal(createHash('sha256').update(bytes).digest('hex'), outfit.sha256);
   return { outfit, stem, bytes, png };
 }));
-const [{ outfit }, { outfit: christmas }] = packs;
-assert.deepEqual(christmas.holidayDates, [[12, 24], [12, 25]]);
+const [{ outfit }, { outfit: christmas }, { outfit: snowman }, { outfit: whiteSanta }] = packs;
+for (const item of [christmas, snowman, whiteSanta]) assert.deepEqual(item.holidayDates, [[12, 24], [12, 25]]);
+const secondDay = new Date('2026-12-25T00:00:00+08:00');
+const nextYear = new Date('2027-12-25T00:00:00+08:00');
 const ordinaryDate = new Date('2026-12-23T23:59:00+08:00');
 const holidayDate = new Date('2026-12-24T00:00:00+08:00');
 const afterHoliday = new Date('2026-12-26T00:00:00+08:00');
@@ -72,7 +75,7 @@ try {
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   });
   // Simulate only the native bridge. Render the exact Pages download in each actual application entry.
-  await context.addInitScript(({ outfits, models, thumbnails }) => {
+  await context.addInitScript(({ outfits, thumbnails }) => {
     const calls = new Map();
     const events = new Map();
     let next = 0;
@@ -86,9 +89,11 @@ try {
       source: 'community', author: '社区作者', tags: [index === 297 ? '焦点' : '样本'], publishedAt: '2026-12-01',
     }));
     const remoteCatalog = () => {
+      // Start with the original two releases for the 300-entry market tests.
+      const visible = localStorage.getItem('winter-release') ? outfits : outfits.slice(0, 2);
       const released = localStorage.getItem('catalog-update')
-        ? outfits.map((item) => ({ ...item, version: item.version + 1, sha256: 'f'.repeat(64) }))
-        : outfits;
+        ? visible.map((item) => ({ ...item, version: item.version + 1, sha256: 'f'.repeat(64) }))
+        : visible;
       return [...released, ...samples];
     };
     const installed = () => outfits
@@ -150,7 +155,8 @@ try {
           return Uint8Array.from(atob(thumbnails[args.id]), (c) => c.charCodeAt(0)).buffer;
         }
         if (command === 'get_outfit_model' && installed().some(({ id, sha256 }) => id === args.id && sha256 === args.digest)) {
-          return Uint8Array.from(atob(models[args.id]), (c) => c.charCodeAt(0)).buffer;
+          const response = await fetch(`/obs/outfits/${args.id}/${args.digest}.glb`);
+          return response.arrayBuffer();
         }
         if (command === 'update_settings') {
           if ('hachiwareOutfit' in args.patch) localStorage.setItem('test-outfit', args.patch.hachiwareOutfit);
@@ -172,7 +178,6 @@ try {
     };
   }, {
     outfits: packs.map(({ outfit, png }) => ({ ...outfit, thumbnail: Boolean(png) })),
-    models: Object.fromEntries(packs.map(({ outfit, bytes }) => [outfit.id, bytes.toString('base64')])),
     thumbnails: Object.fromEntries(packs.map(({ outfit, png }) => [outfit.id, png?.toString('base64')])),
   });
   async function setDate(page, date) {
@@ -261,7 +266,7 @@ try {
   await marketTab.click();
   await menu.getByRole('checkbox', { name: '勾选 圣诞装扮' }).check();
   await batch.click();
-  await menu.getByRole('button', { name: /确认下载 1 套.*KiB/ }).click();
+  await menu.getByRole('button', { name: /确认下载 1 套.*(KiB|MiB)/ }).click();
   await menu.getByText('fixture download failure', { exact: false }).waitFor();
   await menu.evaluate(() => localStorage.removeItem('fail-christmas'));
   await menu.getByRole('button', { name: /重试失败项/ }).click();
@@ -299,6 +304,27 @@ try {
   await menu.getByRole('button', { name: '蜗牛雨衣', exact: true, pressed: true }).waitFor();
   await holidayToggle.click();
   await menu.getByRole('button', { name: '圣诞装扮', exact: true, pressed: true }).waitFor();
+  await menu.evaluate(() => localStorage.setItem('winter-release', '1'));
+  await marketTab.click();
+  await menu.getByRole('button', { name: '刷新目录' }).click();
+  for (const item of [snowman, whiteSanta]) {
+    await menu.getByRole('button', { name: `下载 ${item.name}` }).click();
+  }
+  await localTab.click();
+  const selected = (item) => menu.getByRole('button', { name: item.name, exact: true, pressed: true }).waitFor();
+  await selected(snowman);
+  await setDate(menu, secondDay);
+  await selected(whiteSanta);
+  await menu.evaluate((id) => {
+    localStorage.removeItem(`outfit-installed:${id}`);
+    window.sendNative('kuro-outfits');
+  }, whiteSanta.id);
+  await selected(snowman);
+  await menu.evaluate((id) => {
+    localStorage.setItem(`outfit-installed:${id}`, '1');
+    window.sendNative('kuro-outfits');
+  }, whiteSanta.id);
+  await selected(whiteSanta);
   await setDate(menu, afterHoliday);
   await menu.getByRole('button', { name: '蜗牛雨衣', exact: true, pressed: true }).waitFor();
   await menu.waitForFunction((id) => localStorage.getItem('test-outfit') === id, outfit.id);
@@ -338,12 +364,19 @@ try {
     }
   };
   const assertChristmas = async (page) => {
-    await setDate(page, holidayDate);
-    await page.waitForFunction((digest) => {
-      const model = window.testModel?.();
-      return model?.outfitKey.endsWith(digest) && model.activeOutfit?.head?.parent === model.head &&
-        !model.activeOutfit?.body && model.arms.every(({ mesh }) => mesh.material === model.armMaterial);
-    }, christmas.sha256);
+    for (const [date, item] of [[holidayDate, snowman], [secondDay, whiteSanta], [nextYear, christmas]]) {
+      await setDate(page, date);
+      await page.waitForFunction(({ key, boots }) => {
+        const model = window.testModel?.();
+        const active = model?.activeOutfit;
+        return model?.mountedOutfitKey === key && active?.head?.parent === model.head &&
+          active.body?.parent === model.root && active.seatMorphs.length > 0 &&
+          Boolean(active.bootMaterial) === boots && Boolean(active.sleeveMaterial) === boots &&
+          model.arms.every(({ mesh }) => mesh.material === (active.sleeveMaterial ?? model.limbMaterial)) &&
+          model.feet.every((foot) => foot.material === (active.bootMaterial ?? model.limbMaterial));
+      }, { key: `${item.id}:${item.sha256}`, boots: item === snowman });
+    }
+    console.log(`Verified three Christmas outfits in ${new URL(page.url()).pathname}`);
   };
   async function exposeDesktop(page, selector) {
     await page.locator(selector).waitFor();
@@ -478,7 +511,7 @@ try {
   await assertWorn(obs);
   await obs.close();
   assert.deepEqual(errors, []);
-  console.log('300 market entries, keyboard and filters, batch partial failure and retry, Pages outfits, offline reload, calendar switching, sleeves, seated morph, camera, peek, wand, fishing and OBS passed');
+  console.log('Three Christmas outfits, install/removal, 300 market entries, keyboard and filters, batch partial failure and retry, Pages outfits, offline reload, calendar switching, sleeves, seated morph, camera, peek, wand, fishing and OBS passed');
 } finally {
   await browser?.close();
   server.kill();
