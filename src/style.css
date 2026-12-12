@@ -1523,6 +1523,7 @@ html.win7-ulw-mode .floating-side-menu {
 }
 
 .outfit-market-filters input { grid-column: 1 / -1; }
+.outfit-market-filters select { padding-inline: 2px; font-size: 11px; }
 .outfit-batch { margin: 5px 0; }
 .outfit-batch [hidden], .outfit-market-pagination[hidden] { display: none; }
 .outfit-market-pagination {
