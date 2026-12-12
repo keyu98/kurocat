@@ -2,12 +2,14 @@ export type ScreenEdge = 'left' | 'right' | 'top' | 'bottom';
 export type HeadBounds = [left: number, top: number, right: number, bottom: number];
 
 export function placeCatAtEdge(
-  edge: ScreenEdge, head: HeadBounds, width: number, height: number, alongEdge: number, headwear = head,
+  edge: ScreenEdge, head: HeadBounds, width: number, height: number, alongEdge: number,
+  { headwear = head, hachiware = false }: { headwear?: HeadBounds; hachiware?: boolean } = {},
 ) {
   const margin = width * (head[2] - head[0]) * 0.08;
   const left = Math.max(0, Math.floor(head[0] * width - margin));
   const right = Math.min(width, Math.ceil(head[2] * width + margin));
-  const chin = head[3] - (head[3] - head[1]) * 0.09;
+  // Keep Hachiware's full chin and tilt the ears farther inward so both cheeks clear the bezel.
+  const chin = hachiware ? head[3] : head[3] - (head[3] - head[1]) * 0.09;
   const jaw = Math.min(height, Math.ceil(chin * height));
   const top = Math.max(0, Math.floor(Math.min(head[1], headwear[1]) * height - margin));
   if (right <= left || jaw <= top) return null;
@@ -15,7 +17,8 @@ export function placeCatAtEdge(
   const side = edge === 'left' || edge === 'right';
   const headWidth = right - left;
   const center = (left + right) / 2;
-  const angle = { left: 56, right: -56, top: 180, bottom: 0 }[edge];
+  const tilt = hachiware ? 72 : 56;
+  const angle = { left: tilt, right: -tilt, top: 180, bottom: 0 }[edge];
   const radians = angle * Math.PI / 180;
   const a = Math.cos(radians);
   const b = Math.sin(radians);
@@ -41,7 +44,7 @@ export function placeCatAtEdge(
   const hitBounds: HeadBounds = [unit(Math.min(...xs)), unit(Math.min(...ys)), unit(Math.max(...xs)), unit(Math.max(...ys))];
   const gripAngle = { left: 90, right: -90, top: 180, bottom: 0 }[edge];
   const paws = side
-    ? [[edgeX, edgeY + headWidth * 0.09], [edgeX, edgeY + headWidth * 0.33]]
+    ? [[edgeX, edgeY + headWidth * (hachiware ? -0.33 : 0.09)], [edgeX, edgeY + headWidth * 0.33]]
     : [[edgeX - headWidth * 0.39, edgeY], [edgeX + headWidth * 0.39, edgeY]];
   const sourcePoint = (px: number, py: number): [number, number] =>
     [a * (px - tx) + b * (py - ty), -b * (px - tx) + a * (py - ty)];

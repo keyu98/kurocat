@@ -630,7 +630,7 @@ function mangaHeadsetPalette(skin: CatSkinConfig): HeadsetPalette {
  */
 export class KuroCatEngine3D {
   private edgePeek: {
-    render(heads: HeadBounds[], mirrored: boolean, headwear?: HeadBounds): void;
+    render(heads: HeadBounds[], mirrored: boolean, headwear?: HeadBounds, pawColor?: string): void;
     cursorAt(index: number, relX: number, relY: number): [number, number] | undefined;
   } | null = null;
   private edgePeekAt = -Infinity;
@@ -1916,9 +1916,8 @@ export class KuroCatEngine3D {
     this.renderer.render(this.scene, this.camera);
     // Copy the current WebGL frame before the browser clears its drawing buffer.
     if (this.edgePeek) {
-      const headwear = !this.cooperation && this.hachiware?.root.visible
-        ? this.hachiware.projectHeadwear(this.camera) : undefined;
-      this.edgePeek.render(this.desktopHeads(), this.mirrored, headwear);
+      const hachiware = !this.cooperation && this.hachiware?.root.visible ? this.hachiware : undefined;
+      this.edgePeek.render(this.desktopHeads(), this.mirrored, hachiware?.projectHeadwear(this.camera), hachiware?.peekPawColor);
     }
 
     if (this.rafId !== frameId) return;

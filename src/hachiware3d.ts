@@ -510,6 +510,11 @@ export class HachiwareModel3D {
     }
   }
 
+  get peekPawColor(): string | undefined {
+    const sleeve = this.activeOutfit?.sleeveMaterial;
+    return sleeve && `#${sleeve.color.getHexString()}`;
+  }
+
   setFrontPawsVisible(visible: boolean): void {
     for (const arm of this.arms) arm.mesh.visible = visible;
   }
