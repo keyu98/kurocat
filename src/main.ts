@@ -23,7 +23,8 @@ import {
 } from './keyboardLayout';
 import { isCollarColor, resolveCollarColor, syncCollarMenu, type CollarColorId } from './catCollar';
 import type { KuroCatEngine3D } from './catEngine3d';
-import { placeCatAtEdge, type HeadBounds, type ScreenEdge } from './screenEdgePeek';
+import type { ScreenEdge } from './screenEdgePeek';
+import { createEdgePeekView } from './edgePeekView';
 import { toggleFeatherWand } from './wandMenu';
 import { bindFacingAngleSlider } from './facingAngleSlider';
 
@@ -176,101 +177,23 @@ let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
 
 const canvas = document.getElementById('pet-canvas') as HTMLCanvasElement;
 const canvas3d = document.getElementById('pet-canvas-3d') as HTMLCanvasElement;
-const peekCanvas = document.getElementById('edge-peek-canvas') as HTMLCanvasElement;
-const peekPaws = document.getElementById('edge-peek-paws') as HTMLDivElement;
-const peekPawGroups = [...peekPaws.querySelectorAll('div')].map((group) => ({
-  group, paws: [...group.querySelectorAll('span')],
-}));
+const peekView = createEdgePeekView(
+  canvas3d,
+  document.getElementById('edge-peek-canvas') as HTMLCanvasElement,
+  document.getElementById('edge-peek-paws')!,
+  (index, count) => {
+    const skins = count === 2 ? duoCooperationSkins(catList)
+      : [catList.find((cat) => cat.id === settings.catBreed)];
+    const skin = skins?.[index];
+    return { hachiware: skin?.id === HACHIWARE.id, pawColor: skin?.pawColor, pawOutlineColor: skin?.pawOutlineColor };
+  },
+  (bounds) => { void invoke('set_edge_peek_bounds', { bounds }).catch(() => {}); },
+);
 let peekEdge: ScreenEdge | null = null;
-let peekFrames: ReturnType<typeof placeCatAtEdge>[] = [];
-
-function peekGrabPoint(x: number, y: number): [number, number] | undefined {
-  const rx = x / peekCanvas.clientWidth;
-  const ry = y / peekCanvas.clientHeight;
-  const frame = peekFrames.find((frame) => {
-    if (!frame) return false;
-    const [left, top, right, bottom] = frame.hitBounds;
-    return left <= rx && rx <= right && top <= ry && ry <= bottom;
-  });
-  return frame?.sourcePoint(x, y);
-}
 
 function applyEdgePeek(edge: ScreenEdge | null): void {
   peekEdge = edge;
-  if (!edge) {
-    peekCanvas.hidden = true;
-    peekPaws.hidden = true;
-    peekFrames = [];
-    engine3d?.setEdgePeek(null);
-    delete canvas3d.dataset.edgePeek;
-    return;
-  }
-
-  const ctx = peekCanvas.getContext('2d');
-  if (!ctx) return;
-  let lastBounds = '';
-  let lastSent = -Infinity;
-  const render = (heads: HeadBounds[], mirrored: boolean, headwear?: HeadBounds) => {
-    const { clientWidth: width, clientHeight: height } = canvas3d;
-    if (!width || !height) return;
-    if (peekCanvas.width !== canvas3d.width) peekCanvas.width = canvas3d.width;
-    if (peekCanvas.height !== canvas3d.height) peekCanvas.height = canvas3d.height;
-    ctx.setTransform(peekCanvas.width / width, 0, 0, peekCanvas.height / height, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    const orient = ([left, top, right, bottom]: HeadBounds): HeadBounds =>
-      mirrored ? [1 - right, top, 1 - left, bottom] : [left, top, right, bottom];
-    const outfitCrop = headwear && orient(headwear);
-    const frames = heads.map((head, index) =>
-      placeCatAtEdge(edge, orient(head), width, height, heads.length === 1 ? 0.5 : index === 0 ? 0.30 : 0.70, outfitCrop));
-    peekFrames = frames;
-    const skins = heads.length === 2 ? duoCooperationSkins(catList)
-      : [catList.find((cat) => cat.id === settings.catBreed)];
-    for (const [index, { group, paws }] of peekPawGroups.entries()) {
-      const frame = frames[index];
-      group.hidden = !frame;
-      if (!frame) continue;
-      ctx.save();
-      ctx.transform(...frame.transform);
-      ctx.beginPath();
-      ctx.moveTo(...frame.crop[0]);
-      for (const point of frame.crop.slice(1)) ctx.lineTo(...point);
-      ctx.closePath();
-      ctx.clip();
-      // drawImage reads the canvas buffer before the CSS transform.
-      if (mirrored) {
-        ctx.translate(width, 0);
-        ctx.scale(-1, 1);
-      }
-      ctx.drawImage(canvas3d, 0, 0, width, height);
-      ctx.restore();
-
-      const skin = skins?.[index];
-      const hachiware = skin?.id === HACHIWARE.id;
-      group.classList.toggle('hachiware-peek', hachiware);
-      group.style.setProperty('--peek-paw-width', `${frame.pawWidth * (hachiware ? .82 : 1)}px`);
-      group.style.setProperty('--peek-paw-fill', skin?.pawColor ?? '#f3f0e9');
-      group.style.setProperty('--peek-paw-shadow', skin?.pawOutlineColor ?? '#b6a3a3');
-      for (const [side, paw] of frame.paws.entries()) {
-        const el = paws[side];
-        el.style.left = `${paw.x}px`;
-        el.style.top = `${paw.y}px`;
-        el.style.transform = `translate(-50%, -100%) rotate(${paw.angle}deg)`;
-      }
-    }
-    canvas3d.dataset.edgePeek = edge;
-    peekCanvas.hidden = false;
-    peekPaws.hidden = false;
-    const bounds = frames.flatMap((frame) => frame ? [frame.hitBounds] : []);
-    const now = performance.now();
-    const key = bounds.flat().map((value) => value.toFixed(2)).join(',');
-    if (key !== lastBounds && now - lastSent >= 60) {
-      lastBounds = key;
-      lastSent = now;
-      void invoke('set_edge_peek_bounds', { bounds }).catch(() => {});
-    }
-  };
-  peekFrames = [];
-  engine3d?.setEdgePeek({ render, cursorAt: (index, x, y) => peekFrames[index]?.sourceNdc(x, y) });
+  engine3d?.setEdgePeek(peekView.setEdge(edge));
 }
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
 if (HACHIWARE_EDITION) document.getElementById('cat-picker-row')?.remove();
@@ -1367,7 +1290,7 @@ async function bootstrap(): Promise<void> {
       const supportsPeek = catId === DUO_CAT_ID || catId === HACHIWARE.id || usesLonghairRig(catId);
       const dragEngine = active3d && supportsPeek && !tailPickerOpen && !privacyActive ? engine3d : null;
       const canPeek = INTERACTION_MODES && dragEngine !== null && !isWin7Ulw;
-      const normalGrab = peekEdge ? peekGrabPoint(e.clientX, e.clientY) : undefined;
+      const normalGrab = peekEdge ? peekView.grabPoint(e.clientX, e.clientY) : undefined;
       let onDrag: Channel<PetDragFeedback> | undefined;
       if (dragEngine) {
         dragEngine.beginPetDrag();

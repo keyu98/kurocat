@@ -363,6 +363,44 @@ try {
       throw error;
     }
   };
+  async function assertPeek(id) {
+    for (const [edge, rx, ry] of [['left', .1, .5], ['right', .9, .5], ['top', .5, .1], ['bottom', .5, .9]]) {
+      await desktop.evaluate((edge) => window.sendNative('kuro-edge-peek', edge), edge);
+      await desktop.locator(`#pet-canvas-3d[data-edge-peek="${edge}"]`).waitFor();
+      const frame = await desktop.evaluate(async ({ edge, rx, ry }) => {
+        const { placeCatAtEdge } = await import('/src/screenEdgePeek.ts');
+        const { HACHIWARE } = await import('/src/catSkins.ts');
+        const engine = window.testEngine;
+        const model = engine.hachiware;
+        const { clientWidth: width, clientHeight: height } = document.querySelector('#pet-canvas-3d');
+        const normal = placeCatAtEdge(edge, engine.desktopHeads()[0], width, height, .5, { hachiware: true });
+        const expected = normal.sourceNdc(rx, ry);
+        const actual = engine.edgePeek.cursorAt(0, rx, ry);
+        const paws = [...document.querySelectorAll('#edge-peek-paws .hachiware-peek:not([hidden]) > span')];
+        const sleeve = model.activeOutfit?.sleeveMaterial;
+        const color = sleeve ? `#${sleeve.color.getHexString()}` : HACHIWARE.pawColor;
+        const offsets = paws.map(({ style }) => edge === 'left' || edge === 'right'
+          ? parseFloat(style.top) - height / 2 : parseFloat(style.left) - width / 2);
+        return {
+          id: model.mountedOutfitKey.split(':')[0],
+          anchorDelta: Math.hypot(expected[0] - actual[0], expected[1] - actual[1]),
+          grips: paws.length === 2 && offsets[0] < 0 && offsets[1] > 0 && paws.every((paw, i) =>
+            getComputedStyle(paw).getPropertyValue('--peek-paw-fill').trim() === color &&
+            Math.hypot(parseFloat(paw.style.left) - normal.paws[i].x, parseFloat(paw.style.top) - normal.paws[i].y) < 1),
+          hidden: model.arms.every(({ mesh }) => !mesh.visible),
+        };
+      }, { edge, rx, ry });
+      assert.equal(frame.id, id);
+      assert.ok(frame.anchorDelta < .025, `${id} keeps the bare-head cursor anchor on the ${edge} edge`);
+      assert.ok(frame.grips && frame.hidden, `${id} has two matching grips straddling the face on the ${edge} edge`);
+      if (captures) await desktop.screenshot({ path: join(captures, `${id}-${edge}.png`), omitBackground: true });
+    }
+    await desktop.evaluate(() => window.sendNative('kuro-edge-peek', null));
+    await desktop.locator('#edge-peek-paws').waitFor({ state: 'hidden' });
+    await desktop.waitForFunction(() => window.testModel().arms.every(({ mesh }) => mesh.visible));
+    console.log(`Verified ${id} on all four edges`);
+  }
+
   const assertChristmas = async (page) => {
     for (const [date, item] of [[holidayDate, snowman], [secondDay, whiteSanta], [nextYear, christmas]]) {
       await setDate(page, date);
@@ -375,6 +413,7 @@ try {
           model.arms.every(({ mesh }) => mesh.material === (active.sleeveMaterial ?? model.limbMaterial)) &&
           model.feet.every((foot) => foot.material === (active.bootMaterial ?? model.limbMaterial));
       }, { key: `${item.id}:${item.sha256}`, boots: item === snowman });
+      if (page === desktop) await assertPeek(item.id);
     }
     console.log(`Verified three Christmas outfits in ${new URL(page.url()).pathname}`);
   };
@@ -450,32 +489,18 @@ try {
   await desktop.evaluate(() => window.testEngine.setScreenshotPose('selecting'));
   await desktop.waitForFunction(() => window.testModel().screenshotCamera?.root.visible);
   await assertWorn(desktop);
-  await desktop.evaluate(() => {
-    window.testEngine.setScreenshotPose('cancelled');
-    window.sendNative('kuro-edge-peek', 'right');
-  });
-  await desktop.locator('#edge-peek-canvas').waitFor({ state: 'visible' });
-  await assertWorn(desktop);
-  for (const [edge, rx, ry] of [['left', .1, .5], ['right', .9, .5], ['top', .5, .1], ['bottom', .5, .9]]) {
-    await desktop.evaluate((edge) => window.sendNative('kuro-edge-peek', edge), edge);
-    await desktop.locator(`#pet-canvas-3d[data-edge-peek="${edge}"]`).waitFor();
-    const peekFrame = await desktop.evaluate(async ({ edge, rx, ry }) => {
-      const { placeCatAtEdge } = await import('/src/screenEdgePeek.ts');
-      const engine = window.testEngine;
-      const { clientWidth: width, clientHeight: height } = document.querySelector('#pet-canvas-3d');
-      const [bounds] = engine.desktopHeads();
-      const normal = placeCatAtEdge(edge, bounds, width, height, .5);
-      const dressed = placeCatAtEdge(edge, bounds, width, height, .5, engine.hachiware.projectHeadwear(engine.camera));
-      const expected = normal.sourceNdc(rx, ry);
-      const actual = engine.edgePeek.cursorAt(0, rx, ry);
-      return {
-        anchorDelta: Math.hypot(expected[0] - actual[0], expected[1] - actual[1]),
-        pawDelta: Math.max(...normal.paws.flatMap((paw, i) => [Math.abs(paw.x - dressed.paws[i].x), Math.abs(paw.y - dressed.paws[i].y)])),
-      };
-    }, { edge, rx, ry });
-    assert.ok(peekFrame.anchorDelta < .025, `The raincoat uses the bare-head bezel anchor on the ${edge} edge`);
-    assert.ok(peekFrame.pawDelta < .001, `The raincoat keeps the bare-head paw placement on the ${edge} edge`);
-  }
+  await desktop.evaluate(() => window.testEngine.setScreenshotPose('cancelled'));
+  await assertPeek(outfit.id);
+  await desktop.evaluate((ids) => {
+    for (const id of ids) localStorage.removeItem(`outfit-installed:${id}`);
+    window.sendNative('kuro-outfits');
+  }, ids);
+  await setDate(desktop, holidayDate);
+  await desktop.waitForFunction(() => window.testModel().mountedOutfitKey === 'classic');
+  await assertPeek('classic');
+  await desktop.evaluate((ids) => {
+    for (const id of ids) localStorage.setItem(`outfit-installed:${id}`, '1');
+  }, ids);
   await desktop.close();
 
   for (const mode of ['wand', 'fishing']) {

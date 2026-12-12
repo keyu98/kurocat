@@ -4,7 +4,7 @@ import type { OfficialOutfit } from './hachiwareOutfits';
 export type LoadedHachiwareOutfit = {
   head?: THREE.Group;
   body?: THREE.Group;
-  sleeveMaterial?: THREE.Material;
+  sleeveMaterial?: THREE.MeshBasicMaterial;
   bootMaterial?: THREE.Material;
   headBounds?: THREE.Box3;
   seatMorphs?: { mesh: THREE.Mesh; index: number }[];
