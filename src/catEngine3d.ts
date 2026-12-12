@@ -22,7 +22,7 @@ import { HeadPatSwat, normalizeSwatChance } from './headPatSwat';
 import { ScreenClawScratches3D } from './screenClawScratches3d';
 import { normalizeFacingAngle } from './facingAngle';
 import { DEFAULT_MOUSE_REST_SECONDS, MOUSE_IDLE_REST_SECONDS, MOUSE_REST_NEVER_SECONDS, normalizeMouseRestSeconds } from './mouseRest';
-import type { HeadBounds } from './screenEdgePeek';
+import { fitBoundsToViewport, type HeadBounds } from './screenEdgePeek';
 import {
   FurShaderSystem,
   resolveFurPalette3D,
@@ -710,6 +710,7 @@ export class KuroCatEngine3D {
     this.edgePeek = peek;
     this.edgePeekAt = this.elapsed;
     this.cursorActiveAt = -Infinity;
+    this.lastCamKey = '';
     if (peek) {
       this.finishPawHandoff();
       this.settleDuoTransition();
@@ -3917,5 +3918,31 @@ export class KuroCatEngine3D {
         fx.sprite.material.opacity = (1 - u) * 0.85;
       }
     }
+
+    if (this.edgePeek && hachiware && !this.privacyMode) {
+      this.fitEdgePeekCamera(hachiware);
+    }
+  }
+
+  private fitEdgePeekCamera(hachiware: HachiwareModel3D): void {
+    const headwear = hachiware.projectHeadwear(this.camera);
+    if (!headwear) return;
+    const width = Math.max(1, this.canvas.clientWidth);
+    const height = Math.max(1, this.canvas.clientHeight);
+    const padX = 2 * Math.min(10, width * 0.04) / width;
+    const padY = 2 * Math.min(10, height * 0.04) / height;
+    this.camera.updateMatrixWorld();
+    const head = hachiware.projectHead(this.camera);
+    const fit = fitBoundsToViewport([
+      Math.min(head[0], headwear[0]), Math.min(head[1], headwear[1]),
+      Math.max(head[2], headwear[2]), Math.max(head[3], headwear[3]),
+    ], padX, padY);
+    if (!fit || (fit.zoom === 1 && fit.x === 0 && fit.y === 0)) return;
+    const matrix = this.camera.projectionMatrix;
+    matrix.elements[0] *= fit.zoom;
+    matrix.elements[5] *= fit.zoom;
+    matrix.elements[8] -= fit.x;
+    matrix.elements[9] -= fit.y;
+    this.camera.projectionMatrixInverse.copy(matrix).invert();
   }
 }
