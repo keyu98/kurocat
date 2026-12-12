@@ -271,17 +271,36 @@
               aria-controls="official-outfits-panel" tabindex="-1">装扮市场</button>
           </div>
           <div id="local-outfits-panel" role="tabpanel" aria-labelledby="local-outfits-tab">
-            <button type="button" class="outfit-primary-btn" id="local-outfits-download-all" disabled>一键下载全部</button>
+            <button type="button" class="outfit-primary-btn" id="local-outfits-market">去市场下载装扮</button>
             <div id="hachiware-outfit-list" role="group" aria-label="已下载装扮"></div>
             <button type="button" class="outfit-gallery-link" id="local-outfits-gallery">在发布页查看实机渲染 <span aria-hidden="true">›</span></button>
           </div>
           <div id="official-outfits-panel" role="tabpanel" aria-labelledby="official-outfits-tab" hidden>
-            <div class="outfit-market-toolbar">
-              <button type="button" class="outfit-action-btn" id="official-outfits-update-all" title="已下载的官方装扮均为最新版本" disabled>全部更新</button>
-              <button type="button" class="outfit-action-btn" id="official-outfits-refresh" aria-label="刷新装扮市场">刷新目录</button>
+            <div class="outfit-market-filters">
+              <input type="search" aria-label="按名称或作者搜索装扮" placeholder="搜索名称或作者">
+              <select aria-label="装扮来源" data-filter="source"><option value="">全部来源</option><option value="official">官方</option><option value="community">社区</option></select>
+              <select aria-label="装扮主题" data-filter="tag"><option value="">全部主题</option></select>
+              <select aria-label="排列顺序" data-filter="sort"><option value="date">最新上架</option><option value="name">名称</option></select>
             </div>
-            <div id="official-outfits-list" role="group" aria-label="官方装扮"></div>
-            <button type="button" class="outfit-gallery-link" id="market-outfits-gallery">在发布页查看全部实机渲染 <span aria-hidden="true">›</span></button>
+            <div class="outfit-market-toolbar">
+              <button type="button" class="outfit-action-btn" id="official-outfits-refresh">刷新目录</button>
+              <button type="button" class="outfit-action-btn" id="market-outfits-gallery">投稿装扮</button>
+            </div>
+            <p class="outfit-section-status" id="market-catalog-status" role="status"></p>
+            <div class="outfit-market-toolbar">
+              <button type="button" class="outfit-action-btn" id="market-select-all">勾选筛选结果</button>
+              <button type="button" class="outfit-action-btn" id="market-clear">清除勾选</button>
+            </div>
+            <div class="outfit-batch">
+              <button type="button" class="outfit-primary-btn" id="market-batch" disabled>批量下载或更新</button>
+              <div id="market-confirmation" hidden>
+                <button type="button" class="outfit-action-btn primary" id="market-confirm">确认下载</button>
+                <button type="button" class="outfit-action-btn" id="market-cancel">取消</button>
+              </div>
+              <button type="button" class="outfit-action-btn" id="market-retry" hidden>重试失败项</button>
+            </div>
+            <div id="official-outfits-list" role="group" aria-label="装扮市场结果"></div>
+            <button type="button" class="outfit-primary-btn" id="market-more" hidden>显示更多</button>
           </div>
           <div class="outfit-section-status" id="outfit-panel-status" role="status"></div>
         </div>

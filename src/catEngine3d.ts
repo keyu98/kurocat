@@ -1,3 +1,4 @@
+import type { OutfitModelReader } from './hachiwareOutfits3d';
 import * as THREE from 'three';
 import { HACHIWARE, ORANGE_WHITE_LONGHAIR, TUDOU, pawHandoffPartner, supportsHeadPatSwat, usesLonghairRig, type CatSkinConfig } from './catSkins';
 import { LonghairModel3D } from './longhair3d';
@@ -2321,10 +2322,10 @@ export class KuroCatEngine3D {
     if (this.hachiware?.setOutfit(outfit) && this.hachiware.root.visible) this.wakeRendering();
   }
 
-  public async loadHachiwareOutfit(outfit?: string | null): Promise<void> {
+  public async loadHachiwareOutfit(outfit?: string | null, read?: OutfitModelReader): Promise<void> {
     this.hachiwareOutfit = outfit;
     if (!this.hachiware) return;
-    const changed = await this.hachiware.loadOutfit(outfit);
+    const changed = await this.hachiware.loadOutfit(outfit, read);
     if (changed && this.hachiware.root.visible) this.wakeRendering();
   }
 

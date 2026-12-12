@@ -11,12 +11,14 @@ use std::{
 use tauri::{ipc::Response, AppHandle, Emitter};
 
 const BASE_URL: &str = "https://kyle-z.com/chiikawa-hachiware/outfits";
-const MAX_CATALOG_BYTES: usize = 64 * 1024;
+const LEGACY_CATALOG_BYTES: usize = 64 * 1024;
+const MAX_CATALOG_BYTES: usize = 512 * 1024;
 const MAX_MODEL_BYTES: usize = 4 * 1024 * 1024;
 const MAX_THUMBNAIL_BYTES: usize = 2 * 1024 * 1024;
-const CATALOG_SCHEMA: u32 = 1;
 const HACHIWARE_RIG_VERSION: u32 = 1;
-const MAX_OUTFITS: usize = 128;
+const MAX_OUTFITS: usize = 500;
+static CATALOG_IO: Mutex<()> = Mutex::new(());
+static TRANSFERS: Mutex<()> = Mutex::new(());
 static STORE: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -32,6 +34,25 @@ pub(crate) struct Outfit {
     pub bytes: usize,
     #[serde(default)]
     pub holiday_dates: Vec<[u8; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<OutfitSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum OutfitSource {
+    Official,
+    Community,
 }
 
 #[derive(Deserialize)]
@@ -68,23 +89,84 @@ fn valid_entry(outfit: &Outfit) -> bool {
         })
 }
 
-fn parse_catalog(raw: &[u8]) -> Result<Vec<Outfit>, String> {
+fn valid_text(text: &str, limit: usize) -> bool {
+    !text.trim().is_empty() && text.chars().count() <= limit && !text.chars().any(char::is_control)
+}
+
+fn valid_date(date: &str) -> bool {
+    let bytes = date.as_bytes();
+    bytes.len() == 10 && bytes.iter().enumerate().all(|(i, byte)| {
+        if i == 4 || i == 7 { *byte == b'-' } else { byte.is_ascii_digit() }
+    })
+}
+
+fn parse_catalog(raw: &[u8], schema: u32) -> Result<Vec<Outfit>, String> {
     let catalog: Catalog = serde_json::from_slice(raw)
         .map_err(|_| "官方装扮目录格式无效".to_string())?;
-    if catalog.schema_version != CATALOG_SCHEMA || catalog.outfits.len() > MAX_OUTFITS {
+    let (max_outfits, max_bytes) = if schema == 1 { (128, LEGACY_CATALOG_BYTES) } else { (MAX_OUTFITS, MAX_CATALOG_BYTES) };
+    if catalog.schema_version != schema || catalog.outfits.len() > max_outfits || raw.len() > max_bytes {
         return Err("客户端暂不支持这个官方装扮目录".into());
     }
     let mut ids = HashSet::new();
-    if catalog.outfits.iter().any(|outfit| !valid_entry(outfit) || !ids.insert(outfit.id.clone())) {
+    if catalog.outfits.iter().any(|outfit| {
+        !valid_entry(outfit) || !ids.insert(&outfit.id)
+            || outfit.author.as_ref().is_some_and(|text| !valid_text(text, 64))
+            || outfit.tags.len() > 8 || outfit.tags.iter().any(|tag| !valid_text(tag, 24))
+            || outfit.published_at.as_ref().is_some_and(|date| !valid_date(date))
+            || outfit.asset_source.as_ref().is_some_and(|text| !valid_text(text, 320))
+            || outfit.license.as_ref().is_some_and(|text| !valid_text(text, 320))
+            || (schema == 2 && (outfit.source.is_none() || outfit.author.is_none() || outfit.published_at.is_none()))
+    }) {
         return Err("官方装扮目录包含无效或重复的装扮".into());
     }
     Ok(catalog.outfits.into_iter().filter(|item| item.rig_version == HACHIWARE_RIG_VERSION).collect())
 }
 
-fn fetch_catalog() -> Result<Vec<Outfit>, String> {
-    parse_catalog(&updater::fetch_bounded_https(
-        &format!("{BASE_URL}/index.json"), MAX_CATALOG_BYTES,
-    )?)
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MarketCatalog {
+    outfits: Vec<Outfit>,
+    cached: bool,
+    legacy: bool,
+    fetched_at: u64,
+}
+
+fn read_catalog(refresh: bool, allow_cache: bool) -> Result<MarketCatalog, String> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let _guard = CATALOG_IO.lock().unwrap();
+    let dir = app_data_dir();
+    let v2 = dir.join("outfit-market-v2.json");
+    let v1 = dir.join("outfit-market-v1.json");
+    let cached = |path: &Path, schema, limit| {
+        let outfits = parse_catalog(&read_bounded(path, limit).ok()?, schema).ok()?;
+        let modified = fs::metadata(path).ok()?.modified().ok()?;
+        let fetched_at = modified.duration_since(UNIX_EPOCH).ok()?.as_secs();
+        Some(MarketCatalog { outfits, cached: true, legacy: schema == 1, fetched_at })
+    };
+    let latest = cached(&v2, 2, MAX_CATALOG_BYTES);
+    let previous = latest.or_else(|| cached(&v1, 1, LEGACY_CATALOG_BYTES));
+    let previous = match (refresh, previous) {
+        (false, Some(catalog)) => return Ok(catalog),
+        (_, previous) => previous,
+    };
+    let download = |name: &str, path: &Path, schema, limit| -> Result<MarketCatalog, String> {
+        let bytes = updater::fetch_bounded_https(&format!("{BASE_URL}/{name}"), limit)?;
+        let outfits = parse_catalog(&bytes, schema)?;
+        if fs::create_dir_all(&dir).is_ok() {
+            let _ = replace_file(path, &bytes);
+        }
+        let fetched_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        Ok(MarketCatalog { outfits, cached: false, legacy: schema == 1, fetched_at })
+    };
+    download("index-v2.json", &v2, 2, MAX_CATALOG_BYTES)
+        .or_else(|error| {
+            if v2.exists() { Err(error) } else { download("index.json", &v1, 1, LEGACY_CATALOG_BYTES) }
+        }).or_else(|error| {
+            if allow_cache {
+                if let Some(catalog) = previous { return Ok(catalog); }
+            }
+            Err(error)
+        })
 }
 
 fn outfits_dir() -> PathBuf {
@@ -221,7 +303,7 @@ fn install_into(root: &Path, outfit: &Outfit, bytes: &[u8]) -> Result<Vec<Outfit
     fs::create_dir_all(root).map_err(|e| e.to_string())?;
     let previous = read_entry(root, &outfit.id);
     if previous.as_ref().is_some_and(|old| old.version > outfit.version) {
-        return Ok(installed_in(root));
+        return Err("本地装扮版本比市场版本新".into());
     }
     replace_file(&model_path(root, &outfit.id, &outfit.sha256), bytes).map_err(|e| e.to_string())?;
     replace_file(
@@ -248,8 +330,8 @@ pub(crate) fn read_model(id: &str, digest: &str) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
-pub(crate) async fn get_official_outfits() -> Result<Vec<Outfit>, String> {
-    tauri::async_runtime::spawn_blocking(fetch_catalog).await.map_err(|e| e.to_string())?
+pub(crate) async fn get_outfit_market(refresh: bool) -> Result<MarketCatalog, String> {
+    tauri::async_runtime::spawn_blocking(move || read_catalog(refresh, true)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -298,28 +380,15 @@ fn read_thumbnail(root: &Path, id: &str) -> Option<Vec<u8>> {
 }
 
 fn install_entry(root: &Path, entry: &Outfit, bytes: &[u8], png: Option<&[u8]>) -> Result<Vec<Outfit>, String> {
+    let previous = read_entry(root, &entry.id);
     let outfits = install_into(root, entry, bytes)?;
     let target = thumbnail_path(root, &entry.id);
     if let Some(png) = png {
         let _ = replace_file(&target, png);
-    } else if !entry.thumbnail {
+    } else if !entry.thumbnail || previous.is_some_and(|old| old.sha256 != entry.sha256) {
         let _ = fs::remove_file(target);
     }
     Ok(outfits)
-}
-
-#[tauri::command]
-pub(crate) async fn install_official_outfit(app: AppHandle, id: String) -> Result<Vec<Outfit>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let entry = fetch_catalog()?.into_iter().find(|item| item.id == id)
-            .ok_or_else(|| "官方目录中找不到这个装扮".to_string())?;
-        let bytes = fetch_model(&entry)?;
-        let png = if entry.thumbnail { fetch_thumbnail(&entry).ok() } else { None };
-        let _guard = STORE.lock().unwrap();
-        let outfits = install_entry(&outfits_dir(), &entry, &bytes, png.as_deref())?;
-        publish(&app, &outfits);
-        Ok(outfits)
-    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -343,84 +412,64 @@ pub(crate) async fn get_outfit_thumbnail(id: String) -> Result<Response, String>
     }).await.map_err(|e| e.to_string())?
 }
 
-fn outdated_entries(catalog: Vec<Outfit>, installed: &[Outfit], ids: Option<&[String]>) -> Vec<Outfit> {
-    catalog.into_iter().filter(|entry| {
-        let Some(local) = installed.iter().find(|item| item.id == entry.id) else {
-            return false;
-        };
-        if local.version > entry.version || local.sha256 == entry.sha256 {
-            return false;
-        }
-        match ids {
-            Some(requested) => requested.contains(&entry.id),
-            None => true,
-        }
-    }).collect()
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TransferRequest {
+    id: String,
+    version: u32,
+    sha256: String,
 }
 
-fn install_batch(app: &AppHandle, root: &Path, targets: &[Outfit], failure_label: &str) -> Result<Vec<Outfit>, String> {
-    if targets.is_empty() {
-        return Ok(installed());
-    }
-    let mut failures = Vec::new();
-    for entry in targets {
-        let result = fetch_model(entry).and_then(|bytes| {
-            let png = if entry.thumbnail { fetch_thumbnail(entry).ok() } else { None };
-            let _guard = STORE.lock().unwrap();
-            install_entry(root, entry, &bytes, png.as_deref())
-        });
-        if let Err(error) = result {
-            failures.push(format!("「{}」{error}", entry.name));
-        }
-    }
-    let outfits = installed();
-    if targets.len() > failures.len() {
-        publish(app, &outfits);
-    }
-    if !failures.is_empty() {
-        return Err(format!("{failure_label}：{}", failures.join("；")));
-    }
-    Ok(outfits)
+#[derive(Serialize)]
+struct TransferFailure {
+    id: String,
+    error: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct TransferResult {
+    failed: Vec<TransferFailure>,
 }
 
 #[tauri::command]
-pub(crate) async fn update_official_outfits(
-    app: AppHandle,
-    ids: Option<Vec<String>>,
-) -> Result<Vec<Outfit>, String> {
+pub(crate) async fn transfer_market_outfits(app: AppHandle, targets: Vec<TransferRequest>) -> Result<TransferResult, String> {
+    let mut seen = HashSet::new();
+    if targets.is_empty() || targets.len() > MAX_OUTFITS || targets.iter().any(|target|
+        !valid_id(&target.id) || !valid_digest(&target.sha256) || !seen.insert(&target.id)
+    ) {
+        return Err("下载请求无效".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
-        let catalog = fetch_catalog()?;
+        let _transfer = TRANSFERS.lock().unwrap();
+        let catalog = read_catalog(true, false)?.outfits;
         let root = outfits_dir();
-        let targets = {
-            let _guard = STORE.lock().unwrap();
-            outdated_entries(catalog, &installed_in(&root), ids.as_deref())
-        };
-        install_batch(&app, &root, &targets, "部分装扮更新失败")
+        let mut failed = Vec::new();
+        for target in targets {
+            let result = (|| {
+                let entry = catalog.iter().find(|item|
+                    item.id == target.id && item.version == target.version && item.sha256 == target.sha256
+                ).ok_or_else(|| "已下架或版本已变更，请刷新目录".to_string())?;
+                let bytes = fetch_model(entry)?;
+                let png = if entry.thumbnail { fetch_thumbnail(entry).ok() } else { None };
+                let _guard = STORE.lock().unwrap();
+                let outfits = install_entry(&root, entry, &bytes, png.as_deref())?;
+                publish(&app, &outfits);
+                Ok::<_, String>(())
+            })();
+            if let Err(error) = result {
+                failed.push(TransferFailure { id: target.id, error });
+            }
+        }
+        Ok(TransferResult { failed })
     }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub(crate) async fn download_all_official_outfits(app: AppHandle) -> Result<Vec<Outfit>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let catalog = fetch_catalog()?;
-        let root = outfits_dir();
-        let targets = {
-            let _guard = STORE.lock().unwrap();
-            let current = installed_in(&root);
-            catalog.into_iter().filter(|entry| {
-                current.iter().find(|item| item.id == entry.id)
-                    .is_none_or(|local| local.version <= entry.version && local.sha256 != entry.sha256)
-            }).collect::<Vec<_>>()
-        };
-        install_batch(&app, &root, &targets, "部分装扮下载失败")
-    }).await.map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub(crate) fn open_official_outfit_gallery(outfit_id: Option<String>) -> Result<(), String> {
+pub(crate) fn open_official_outfit_gallery(outfit_id: Option<String>, submit: bool) -> Result<(), String> {
     let url = match outfit_id {
         Some(id) if valid_id(&id) => format!("https://kyle-z.com/chiikawa-hachiware/outfits.html?outfit={id}"),
         Some(_) => return Err("装扮 ID 无效".into()),
+        None if submit => "https://kyle-z.com/chiikawa-hachiware/outfits.html#submit-outfit".to_string(),
         None => "https://kyle-z.com/chiikawa-hachiware/outfits.html".to_string(),
     };
     updater::open_url_in_browser(&url);
@@ -466,6 +515,12 @@ mod tests {
             sha256: updater::sha256_hex(bytes),
             bytes: bytes.len(),
             holiday_dates: vec![[12, 24]],
+            source: None,
+            author: None,
+            tags: vec![],
+            published_at: None,
+            asset_source: None,
+            license: None,
         }
     }
 
@@ -475,17 +530,17 @@ mod tests {
         let catalog = |packs: &[Outfit]| serde_json::to_vec(&json!({
             "schemaVersion": 1, "outfits": packs,
         })).unwrap();
-        assert_eq!(parse_catalog(&catalog(&[pack.clone()])).unwrap().len(), 1);
-        assert!(parse_catalog(&catalog(&[pack.clone(), pack.clone()])).is_err());
+        assert_eq!(parse_catalog(&catalog(&[pack.clone()]), 1).unwrap().len(), 1);
+        assert!(parse_catalog(&catalog(&[pack.clone(), pack.clone()]), 1).is_err());
         let mut future = pack.clone();
         future.id = "official-future".into();
         future.rig_version += 1;
-        assert_eq!(parse_catalog(&catalog(&[pack.clone(), future])).unwrap().len(), 1);
+        assert_eq!(parse_catalog(&catalog(&[pack.clone(), future]), 1).unwrap().len(), 1);
         let mut reserved = pack.clone();
         reserved.id = "classic".into();
-        assert!(parse_catalog(&catalog(&[reserved])).is_err());
+        assert!(parse_catalog(&catalog(&[reserved]), 1).is_err());
         pack.id = "official-../../other".into();
-        assert!(parse_catalog(&catalog(&[pack])).is_err());
+        assert!(parse_catalog(&catalog(&[pack]), 1).is_err());
     }
 
     #[test]
@@ -534,28 +589,19 @@ mod tests {
     }
 
     #[test]
-    fn batch_update_targets_only_outdated_installed_outfits() {
-        let bytes = fixture(None);
-        let current = entry(&bytes);
-        let mut outdated = entry(&bytes);
-        outdated.id = "official-outdated".into();
-        outdated.version = 1;
-        let mut remote_newer = outdated.clone();
-        remote_newer.version = 2;
-        remote_newer.name = "Updated outfit".into();
-        remote_newer.sha256 = updater::sha256_hex(b"updated-v2");
-        let mut uninstalled = entry(&bytes);
-        uninstalled.id = "official-new".into();
-        let mut newer_local = current.clone();
-        newer_local.id = "official-ahead".into();
-        let mut remote_older = newer_local.clone();
-        remote_older.version = 1;
-
-        let catalog = vec![current.clone(), remote_newer.clone(), uninstalled, remote_older];
-        let installed = vec![current.clone(), outdated, newer_local];
-        assert_eq!(outdated_entries(catalog.clone(), &installed, None).len(), 1);
-        assert_eq!(outdated_entries(catalog.clone(), &installed, Some(&["official-outdated".into()])).len(), 1);
-        assert!(outdated_entries(catalog.clone(), &installed, Some(&["official-new".into()])).is_empty());
-        assert!(outdated_entries(catalog, &installed, Some(&[])).is_empty());
+    fn market_catalog_supports_three_hundred_outfits() {
+        let mut pack = entry(&fixture(None));
+        pack.source = Some(OutfitSource::Community);
+        pack.author = Some("Contributor".into());
+        pack.published_at = Some("2026-12-12".into());
+        pack.tags = vec!["配件".into()];
+        let entries = (0..300).map(|index| {
+            let mut item = pack.clone();
+            item.id = format!("community-{index}");
+            item
+        }).collect::<Vec<_>>();
+        let raw = serde_json::to_vec(&json!({ "schemaVersion": 2, "outfits": entries })).unwrap();
+        assert_eq!(parse_catalog(&raw, 2).unwrap().len(), 300);
+        assert!(parse_catalog(&raw, 1).is_err());
     }
 }
