@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../src/screenEdgePeek.ts', import.meta.url)
 const js = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText;
-const { placeCatAtEdge } = await import(
+const { placeCatAtEdge, fitBoundsToViewport } = await import(
   `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`
 );
 
@@ -61,4 +61,21 @@ test('keeps the 56-degree crop for non-Hachiware rigs and rejects degenerate bou
   assert.ok(hachi.paws[0].y < other.paws[0].y);
   assert.equal(placeCatAtEdge('top', [0.4, 0.5, 0.4, 0.6], width, height, 0.5), null);
   assert.equal(placeCatAtEdge('bottom', [0.3, 0.8, 0.7, 0.4], width, height, 0.5), null);
+});
+
+test('fits overflowing headwear into the camera viewport without shrinking when it already fits', () => {
+  const padX = 0.04, padY = 0.05;
+  assert.deepEqual(fitBoundsToViewport([0.25, 0.06, 0.75, 0.6], padX, padY), { zoom: 1, x: 0, y: 0 });
+  for (const bounds of [[0.15, -0.16, 0.85, 0.70], [0.05, 0.30, 0.96, 1.18]]) {
+    const fit = fitBoundsToViewport(bounds, padX, padY);
+    assert.ok(fit);
+    assert.equal(fit.zoom, 1, 'tall headwear pans instead of shrinking the face');
+    const xs = [bounds[0], bounds[2]].map((x) => fit.zoom * (2 * x - 1) + fit.x);
+    const ys = [bounds[1], bounds[3]].map((y) => fit.zoom * (1 - 2 * y) + fit.y);
+    assert.ok(Math.min(...xs) >= -1 + padX - 1e-9 && Math.max(...xs) <= 1 - padX + 1e-9);
+    assert.ok(Math.min(...ys) >= -1 + padY - 1e-9 && Math.max(...ys) <= 1 - padY + 1e-9);
+  }
+  const giant = fitBoundsToViewport([0.05, -0.8, 0.95, 0.85], padX, padY);
+  assert.ok(giant && giant.zoom < 1);
+  assert.equal(fitBoundsToViewport([0.5, 0.6, 0.5, 0.4], padX, padY), null);
 });

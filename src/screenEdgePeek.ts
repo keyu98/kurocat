@@ -1,6 +1,20 @@
 export type ScreenEdge = 'left' | 'right' | 'top' | 'bottom';
 export type HeadBounds = [left: number, top: number, right: number, bottom: number];
 
+// Pan (and only zoom out when needed) the projection so tall headwear is rendered
+// into the source canvas before the 2D peek crop reads it.
+export function fitBoundsToViewport(bounds: HeadBounds, padX: number, padY: number) {
+  const minX = 2 * bounds[0] - 1;
+  const maxX = 2 * bounds[2] - 1;
+  const minY = 1 - 2 * bounds[3];
+  const maxY = 1 - 2 * bounds[1];
+  if (!(maxX > minX && maxY > minY)) return null;
+  const zoom = Math.min(1, (2 - 2 * padX) / (maxX - minX), (2 - 2 * padY) / (maxY - minY));
+  const x = Math.max(-1 + padX - zoom * minX, Math.min(0, 1 - padX - zoom * maxX));
+  const y = Math.max(-1 + padY - zoom * minY, Math.min(0, 1 - padY - zoom * maxY));
+  return { zoom, x, y };
+}
+
 export function placeCatAtEdge(
   edge: ScreenEdge, head: HeadBounds, width: number, height: number, alongEdge: number,
   { headwear = head, hachiware = false }: { headwear?: HeadBounds; hachiware?: boolean } = {},
