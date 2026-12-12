@@ -4,7 +4,7 @@ import { HachiwareCamera3D } from './hachiwareCamera3d';
 import { getHachiwareFocusFaceTexture, HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
 import { installedOutfit } from './hachiwareOutfits';
-import { loadOfficialOutfit, type LoadedHachiwareOutfit } from './hachiwareOutfits3d';
+import { loadOfficialOutfit, type LoadedHachiwareOutfit, type OutfitModelReader } from './hachiwareOutfits3d';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
@@ -264,6 +264,7 @@ export class HachiwareModel3D {
     new THREE.MeshBasicMaterial({ color: '#514337', opacity: .45, transparent: true, depthWrite: false }),
   );
   private outfitKey = 'classic';
+  private mountedOutfitKey = 'classic';
   private activeOutfit?: LoadedHachiwareOutfit;
   private readonly outfitLoads = new Map<string, Promise<boolean>>();
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
@@ -394,35 +395,38 @@ export class HachiwareModel3D {
     const official = installedOutfit(selection);
     const key = official ? `${official.id}:${official.sha256}` : 'classic';
     if (key === this.outfitKey) return false;
-    this.outfitKey = key;
     if (official) {
-      void this.loadOutfit(selection).catch((error) => console.warn('无法穿戴官方装扮', error));
+      void this.loadOutfit(selection).catch((error) => console.warn('无法穿戴装扮', error));
       return false;
     }
+    this.outfitKey = this.mountedOutfitKey = key;
     this.mountOutfit();
     return true;
   }
 
-  async loadOutfit(selection?: string | null): Promise<boolean> {
+  async loadOutfit(selection?: string | null, read?: OutfitModelReader): Promise<boolean> {
     const official = installedOutfit(selection);
     const key = official ? `${official.id}:${official.sha256}` : 'classic';
-    if (key === this.outfitKey && (!official || this.activeOutfit)) return false;
-    if (this.outfitLoads.get(key)) return this.outfitLoads.get(key)!;
     this.outfitKey = key;
+    if (key === this.mountedOutfitKey) return false;
     if (!official) {
+      this.mountedOutfitKey = key;
       this.mountOutfit();
       return true;
     }
-    const pending = loadOfficialOutfit(official).then((parts) => {
+    const existing = this.outfitLoads.get(key);
+    if (existing) return existing;
+    const pending = loadOfficialOutfit(official, read).then((parts) => {
       if (this.outfitKey !== key) {
         parts.dispose?.();
         return false;
       }
       this.mountOutfit(parts);
+      this.mountedOutfitKey = key;
       this.onOutfitReady?.();
       return true;
     }).catch((error) => {
-      if (this.outfitKey === key) this.outfitKey = '';
+      if (this.outfitKey === key) this.outfitKey = this.mountedOutfitKey;
       throw error;
     }).finally(() => {
       this.outfitLoads.delete(key);

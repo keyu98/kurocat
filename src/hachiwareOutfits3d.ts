@@ -10,12 +10,16 @@ export type LoadedHachiwareOutfit = {
   dispose?: () => void;
 };
 
-export async function loadOfficialOutfit(outfit: OfficialOutfit): Promise<LoadedHachiwareOutfit> {
-  const [{ GLTFLoader }, { readOutfitModel }] = await Promise.all([
+export type OutfitModelReader = (outfit: OfficialOutfit) => Promise<ArrayBuffer>;
+
+export async function loadOfficialOutfit(
+  outfit: OfficialOutfit,
+  read?: OutfitModelReader,
+): Promise<LoadedHachiwareOutfit> {
+  const [{ GLTFLoader }, data] = await Promise.all([
     import('three/addons/loaders/GLTFLoader.js'),
-    import('./officialHachiwareOutfits'),
+    read ? read(outfit) : import('./officialHachiwareOutfits').then(({ readOutfitModel }) => readOutfitModel(outfit)),
   ]);
-  const data = await readOutfitModel(outfit);
   const { scene } = await new GLTFLoader().parseAsync(data, '');
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();

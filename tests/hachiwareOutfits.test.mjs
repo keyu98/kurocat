@@ -3,13 +3,18 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 
-const source = readFileSync(new URL('../src/hachiwareOutfits.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-});
-const { effectiveHachiwareOutfit, missingOfficialOutfits, officialOutfitAction, setInstalledOutfits, updatableOfficialOutfits } = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
-);
+function transpile(path) {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+  return ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+  }).outputText;
+}
+
+const moduleUrl = (code) => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
+const market = moduleUrl(transpile('../src/hachiwareMarket.ts'));
+const outfits = transpile('../src/hachiwareOutfits.ts').replace("'./hachiwareMarket'", JSON.stringify(market));
+const { effectiveHachiwareOutfit, missingOfficialOutfits, officialOutfitAction, setInstalledOutfits, updatableOfficialOutfits }
+  = await import(moduleUrl(outfits));
 
 const winter = { id: 'winter-outfit', name: 'Winter outfit', holidayDates: [[12, 24], [12, 25]] };
 
@@ -45,6 +50,7 @@ test('market actions and update-all only target outdated installed outfits', () 
   assert.equal(officialOutfitAction(remote, undefined), 'download');
   assert.equal(officialOutfitAction(remote, installed), 'update');
   assert.equal(officialOutfitAction(remote, { ...remote }), 'current');
+  assert.equal(officialOutfitAction(remote, { ...remote, version: 1 }), 'update');
   assert.equal(officialOutfitAction(remote, { ...installed, version: 3 }), 'ahead');
 
   const catalog = [remote, { id: 'christmas', name: 'Christmas', version: 1, sha256: 'xmas' }];

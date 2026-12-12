@@ -1503,3 +1503,45 @@ html.win7-ulw-mode .floating-side-menu {
   text-align: center;
   pointer-events: none;
 }
+
+.outfit-market-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin: 6px 0;
+}
+
+.outfit-market-filters input,
+.outfit-market-filters select {
+  min-width: 0;
+  border: 1px solid #6b7280;
+  border-radius: 6px;
+  padding: 4px;
+  color: inherit;
+  background: #1f2937;
+  font: inherit;
+}
+
+.outfit-market-filters input { grid-column: 1 / -1; }
+.outfit-market-filters select { padding-inline: 2px; font-size: 11px; }
+.outfit-batch { margin: 5px 0; }
+.outfit-batch [hidden], .outfit-market-pagination[hidden] { display: none; }
+.outfit-market-pagination {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 5px 0;
+  padding: 5px 0;
+  border-radius: 6px;
+  background: #1e222b;
+  font-size: 11px;
+}
+.outfit-market-pagination button { flex-shrink: 0; }
+#market-confirmation { margin: 5px 0; }
+.outfit-market-card-actions { align-items: center; }
+.outfit-market-card-actions input[type="checkbox"] { margin: 2px 5px; }
+.outfit-market-state { display: block; overflow-wrap: anywhere; }
