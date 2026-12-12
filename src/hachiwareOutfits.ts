@@ -1,4 +1,4 @@
-import { MARKET_BATCH_SIZE, marketOutfits, refreshMarketTags } from './hachiwareMarket';
+import { marketAttribution, marketOutfits, marketPage, refreshMarketTags } from './hachiwareMarket';
 
 const CLASSIC_OUTFIT = { id: 'classic', name: '原版' };
 const FALLBACK_THUMBNAIL = `data:image/svg+xml,${encodeURIComponent(
@@ -160,7 +160,10 @@ export function bindHachiwareOutfitMenu(
   const tag = marketPanel.querySelector<HTMLSelectElement>('[data-filter=tag]')!;
   const sort = marketPanel.querySelector<HTMLSelectElement>('[data-filter=sort]')!;
   const catalogStatus = marketPanel.querySelector<HTMLElement>('#market-catalog-status')!;
-  const more = marketPanel.querySelector<HTMLButtonElement>('#market-more')!;
+  const pagination = marketPanel.querySelector<HTMLElement>('.outfit-market-pagination')!;
+  const pageStatus = marketPanel.querySelector<HTMLElement>('#market-page')!;
+  const prevPage = marketPanel.querySelector<HTMLButtonElement>('#market-prev')!;
+  const nextPage = marketPanel.querySelector<HTMLButtonElement>('#market-next')!;
   const selectAll = marketPanel.querySelector<HTMLButtonElement>('#market-select-all')!;
   const clear = marketPanel.querySelector<HTMLButtonElement>('#market-clear')!;
   const batch = marketPanel.querySelector<HTMLButtonElement>('#market-batch')!;
@@ -177,7 +180,7 @@ export function bindHachiwareOutfitMenu(
   let busy = false;
   let loading = false;
   let firstCatalogLoad = true;
-  let pageSize = MARKET_BATCH_SIZE;
+  let currentPage = 1;
   let marketInfo = '';
   let entryThumbKey = '';
   let options: ReturnType<typeof createOption>[] = [];
@@ -226,7 +229,6 @@ export function bindHachiwareOutfitMenu(
   function mountThumbnail(container: HTMLElement, outfit: OutfitOption, local: boolean, lazy = true): void {
     const image = document.createElement('img');
     image.alt = '';
-    if (lazy) image.loading = 'lazy';
     image.addEventListener('error', () => { image.src = FALLBACK_THUMBNAIL; }, { once: true });
     container.append(image);
     if (outfit.id === CLASSIC_OUTFIT.id) {
@@ -238,11 +240,10 @@ export function bindHachiwareOutfitMenu(
           if (image.isConnected) image.src = url;
         }).catch(() => { image.src = FALLBACK_THUMBNAIL; });
       };
-      if (lazy && local) {
+      if (lazy) {
         thumbnailLoaders.set(image, load);
         thumbnailObserver.observe(image);
       } else {
-        // The non-local URL resolves without an HTTP request. The image handles lazy loading.
         queueMicrotask(load);
       }
     } else {
@@ -332,7 +333,7 @@ export function bindHachiwareOutfitMenu(
     title.textContent = outfit.name;
     const details = document.createElement('span');
     details.className = 'outfit-market-state';
-    details.textContent = [outfit.source === 'community' ? '社区' : '官方', outfit.author,
+    details.textContent = [...marketAttribution(outfit),
       ...(outfit.tags ?? []), outfit.publishedAt].filter(Boolean).join(' · ');
     const actions = document.createElement('div');
     actions.className = 'outfit-market-card-actions';
@@ -379,9 +380,7 @@ export function bindHachiwareOutfitMenu(
   }
 
   function marketStatus(): void {
-    const match = catalog.length ? `显示 ${Math.min(officialList.childElementCount, marketRows.length)} / ${marketRows.length} 套` : '';
-    catalogStatus.textContent = [marketInfo, match].filter(Boolean).join(' · ');
-    more.hidden = officialList.childElementCount >= marketRows.length;
+    catalogStatus.textContent = marketInfo;
   }
 
   function refreshOfficialList(): void {
@@ -389,7 +388,14 @@ export function bindHachiwareOutfitMenu(
     const id = focused?.closest<HTMLElement>('[data-official-outfit]')?.dataset.officialOutfit;
     const action = focused?.dataset.marketAction;
     marketRows = marketOutfits(catalog, search.value, source.value, tag.value, sort.value);
-    officialList.replaceChildren(...marketRows.slice(0, pageSize).map(renderMarketCard));
+    const page = marketPage(marketRows, currentPage);
+    currentPage = page.page;
+    for (const image of officialList.querySelectorAll('img')) thumbnailObserver.unobserve(image);
+    officialList.replaceChildren(...page.outfits.map(renderMarketCard));
+    pagination.hidden = !catalog.length;
+    pageStatus.textContent = page.label;
+    prevPage.disabled = page.page <= 1;
+    nextPage.disabled = page.page >= page.pages;
     marketStatus();
     syncBatch();
     if (id && action) focusMarketCard(id, action);
@@ -401,17 +407,16 @@ export function bindHachiwareOutfitMenu(
       ?? card?.querySelector<HTMLElement>('[data-market-action="demo"]') ?? search).focus();
   }
 
-  more.addEventListener('click', () => {
-    const previous = pageSize;
-    pageSize += MARKET_BATCH_SIZE;
-    const cards = marketRows.slice(previous, pageSize).map(renderMarketCard);
-    officialList.append(...cards);
-    marketStatus();
-    cards[0]?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
-  });
+  for (const [button, change, fallback] of [[prevPage, -1, nextPage], [nextPage, 1, prevPage]] as const) {
+    button.addEventListener('click', () => {
+      currentPage += change;
+      refreshOfficialList();
+      if (button.disabled) (fallback.disabled ? search : fallback).focus();
+    });
+  }
   for (const control of [search, source, tag, sort]) {
     control.addEventListener(control === search ? 'input' : 'change', () => {
-      pageSize = MARKET_BATCH_SIZE;
+      currentPage = 1;
       refreshOfficialList();
     });
   }

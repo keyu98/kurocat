@@ -541,7 +541,7 @@ pub(crate) fn fetch_bounded_https(url: &str, limit: usize) -> Result<Vec<u8>, St
         return Err("下载的装扮文件过大".into());
     }
     if !status.success() || read.is_err() || bytes.is_empty() {
-        return Err("无法下载官方装扮文件，请检查网络后重试".into());
+        return Err("无法下载装扮文件，请检查网络后重试".into());
     }
     Ok(bytes)
 }

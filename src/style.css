@@ -1506,7 +1506,7 @@ html.win7-ulw-mode .floating-side-menu {
 
 .outfit-market-filters {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr));
   gap: 5px;
   margin: 6px 0;
 }
@@ -1524,7 +1524,22 @@ html.win7-ulw-mode .floating-side-menu {
 
 .outfit-market-filters input { grid-column: 1 / -1; }
 .outfit-batch { margin: 5px 0; }
-.outfit-batch [hidden], #market-more[hidden] { display: none; }
+.outfit-batch [hidden], .outfit-market-pagination[hidden] { display: none; }
+.outfit-market-pagination {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 5px 0;
+  padding: 5px 0;
+  border-radius: 6px;
+  background: #1e222b;
+  font-size: 11px;
+}
+.outfit-market-pagination button { flex-shrink: 0; }
 #market-confirmation { margin: 5px 0; }
 .outfit-market-card-actions { align-items: center; }
 .outfit-market-card-actions input[type="checkbox"] { margin: 2px 5px; }

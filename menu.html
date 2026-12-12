@@ -319,7 +319,7 @@
           <div id="official-outfits-panel" role="tabpanel" aria-labelledby="official-outfits-tab" hidden>
             <div class="outfit-market-filters">
               <input type="search" aria-label="按名称或作者搜索装扮" placeholder="搜索名称或作者">
-              <select aria-label="装扮来源" data-filter="source"><option value="">全部来源</option><option value="official">官方</option><option value="community">社区</option></select>
+              <select aria-label="装扮来源" data-filter="source"><option value="">全部来源</option><option value="official">桌宠原作者</option><option value="community">社区</option></select>
               <select aria-label="装扮主题" data-filter="tag"><option value="">全部主题</option></select>
               <select aria-label="排列顺序" data-filter="sort"><option value="date">最新上架</option><option value="name">名称</option></select>
             </div>
@@ -340,8 +340,12 @@
               </div>
               <button type="button" class="outfit-action-btn" id="market-retry" hidden>重试失败项</button>
             </div>
+            <nav class="outfit-market-pagination" aria-label="装扮市场分页" hidden>
+              <button type="button" class="outfit-action-btn" id="market-prev" aria-controls="official-outfits-list" disabled>上一页</button>
+              <span id="market-page" role="status"></span>
+              <button type="button" class="outfit-action-btn" id="market-next" aria-controls="official-outfits-list" disabled>下一页</button>
+            </nav>
             <div id="official-outfits-list" role="group" aria-label="装扮市场结果"></div>
-            <button type="button" class="outfit-primary-btn" id="market-more" hidden>显示更多</button>
           </div>
           <div class="outfit-section-status" id="outfit-panel-status" role="status"></div>
         </div>

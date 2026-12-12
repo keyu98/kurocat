@@ -53,7 +53,7 @@ export async function connectDesktopOutfits(onChange: () => void): Promise<void>
     window.addEventListener('pagehide', () => { unlisten(); }, { once: true });
     await sync();
   } catch (error) {
-    console.warn('无法读取已安装的官方装扮', error);
+    console.warn('无法读取已安装的装扮', error);
   }
 }
 
@@ -72,7 +72,7 @@ export async function readOutfitModel(outfit: OfficialOutfit): Promise<ArrayBuff
       if (!response?.ok) {
         response = await fetch(new URL(`outfits/${encodeURIComponent(outfit.id)}-${outfit.version}.glb`, document.baseURI));
       }
-      if (!response.ok) throw new Error('官方装扮资源当前不可用');
+      if (!response.ok) throw new Error('装扮资源当前不可用');
       return response.arrayBuffer();
     })();
     pending.catch(() => webModelCache.delete(key));

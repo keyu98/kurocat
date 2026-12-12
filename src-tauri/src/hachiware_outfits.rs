@@ -102,10 +102,10 @@ fn valid_date(date: &str) -> bool {
 
 fn parse_catalog(raw: &[u8], schema: u32) -> Result<Vec<Outfit>, String> {
     let catalog: Catalog = serde_json::from_slice(raw)
-        .map_err(|_| "官方装扮目录格式无效".to_string())?;
+        .map_err(|_| "装扮目录格式无效".to_string())?;
     let (max_outfits, max_bytes) = if schema == 1 { (128, LEGACY_CATALOG_BYTES) } else { (MAX_OUTFITS, MAX_CATALOG_BYTES) };
     if catalog.schema_version != schema || catalog.outfits.len() > max_outfits || raw.len() > max_bytes {
-        return Err("客户端暂不支持这个官方装扮目录".into());
+        return Err("客户端暂不支持这个装扮目录".into());
     }
     let mut ids = HashSet::new();
     if catalog.outfits.iter().any(|outfit| {
@@ -117,7 +117,7 @@ fn parse_catalog(raw: &[u8], schema: u32) -> Result<Vec<Outfit>, String> {
             || outfit.license.as_ref().is_some_and(|text| !valid_text(text, 320))
             || (schema == 2 && (outfit.source.is_none() || outfit.author.is_none() || outfit.published_at.is_none()))
     }) {
-        return Err("官方装扮目录包含无效或重复的装扮".into());
+        return Err("装扮目录包含无效或重复的装扮".into());
     }
     Ok(catalog.outfits.into_iter().filter(|item| item.rig_version == HACHIWARE_RIG_VERSION).collect())
 }
@@ -295,7 +295,7 @@ fn replace_file(target: &Path, contents: &[u8]) -> std::io::Result<()> {
 
 fn install_into(root: &Path, outfit: &Outfit, bytes: &[u8]) -> Result<Vec<Outfit>, String> {
     if !valid_entry(outfit) || bytes.len() != outfit.bytes || updater::sha256_hex(bytes) != outfit.sha256 {
-        return Err("官方装扮的 SHA-256 或文件大小校验失败".into());
+        return Err("装扮的 SHA-256 或文件大小校验失败".into());
     }
     if !valid_model(bytes) {
         return Err("装扮模型格式无效".into());

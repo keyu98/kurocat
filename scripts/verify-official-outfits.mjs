@@ -63,6 +63,9 @@ try {
     await context.route(`**/obs/outfits/${outfit.id}/${outfit.sha256}.glb`, (route) =>
       route.fulfill({ body: bytes, contentType: 'model/gltf-binary' }));
   }
+  const fixtureThumbnail = await readFile(join(assets, 'classic.png'));
+  await context.route('https://kyle-z.com/chiikawa-hachiware/outfits/community-test-*.png', (route) =>
+    route.fulfill({ body: fixtureThumbnail, contentType: 'image/png' }));
   const errors = [];
   context.on('page', (page) => {
     page.setDefaultTimeout(25000);
@@ -81,8 +84,8 @@ try {
       hachiwareOutfit: localStorage.getItem('test-outfit'),
     });
     const samples = Array.from({ length: 298 }, (_, index) => ({
-      ...outfits[0], id: `community-test-${index}`, name: `样本 ${index}`, thumbnail: false,
-      source: 'community', author: '社区作者', tags: [index === 299 - 2 ? '焦点' : '样本'], publishedAt: '2026-12-01',
+      ...outfits[0], id: `community-test-${index}`, name: `样本 ${index}`, thumbnail: true,
+      source: 'community', author: '社区作者', tags: [index === 297 ? '焦点' : '样本'], publishedAt: '2026-12-01',
     }));
     const remoteCatalog = () => {
       const released = localStorage.getItem('catalog-update')
@@ -194,16 +197,47 @@ try {
   assert.equal(await menu.evaluate(() => localStorage.getItem('open-gallery-outfit')), 'null');
 
   const ordinaryModelRequests = [];
-  menu.on('request', (request) => { if (request.url().endsWith('.glb')) ordinaryModelRequests.push(request.url()); });
+  const thumbnailRequests = [];
+  menu.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('.glb')) ordinaryModelRequests.push(url.href);
+    if (url.pathname.endsWith('.png') && url.pathname.includes('/outfits/')) thumbnailRequests.push(url.pathname.split('/').at(-1));
+  });
   await localTab.focus();
   await menu.keyboard.press('ArrowRight');
   assert.equal(await marketTab.getAttribute('aria-selected'), 'true');
   assert.equal(await marketTab.evaluate((tab) => tab === document.activeElement), true);
-  await menu.getByText('显示 24 / 300 套', { exact: false }).waitFor();
+  await menu.getByText('1 / 13 页 · 300 套', { exact: true }).waitFor();
   assert.equal(await cards.count(), 24);
-  await menu.getByRole('button', { name: '显示更多' }).click();
-  assert.equal(await cards.count(), 48);
-  assert.equal(await menu.evaluate(() => Boolean(document.activeElement?.closest('[data-official-outfit]'))), true);
+  assert.equal(await menu.getByRole('button', { name: '上一页' }).isDisabled(), true);
+
+  const mountedIds = () => cards.evaluateAll((items) => items.map((item) => item.dataset.officialOutfit));
+  const firstIds = await mountedIds();
+  await cards.first().scrollIntoViewIfNeeded();
+  await menu.waitForFunction(() => document.querySelector('#official-outfits-list img')?.naturalWidth > 0);
+  const firstThumbnails = new Set(thumbnailRequests);
+  assert.ok(firstThumbnails.size > 0 && firstThumbnails.size < 24);
+  assert.ok([...firstThumbnails].every((name) => firstIds.includes(name.replace(/-\d+\.png$/, ''))));
+  if (captures) await menu.screenshot({ path: join(captures, 'desktop-market-page1.png') });
+
+  const next = menu.getByRole('button', { name: '下一页' });
+  await next.focus();
+  await menu.keyboard.press('Enter');
+  await menu.getByText('2 / 13 页 · 300 套', { exact: true }).waitFor();
+  assert.equal(await cards.count(), 24);
+  assert.equal(await next.evaluate((control) => control === document.activeElement), true);
+  const secondIds = await mountedIds();
+  assert.ok(secondIds.every((id) => !firstIds.includes(id)));
+  await cards.first().scrollIntoViewIfNeeded();
+  await menu.waitForFunction(() => document.querySelector('#official-outfits-list img')?.naturalWidth > 0);
+  const secondThumbnails = [...new Set(thumbnailRequests)].filter((name) => !firstThumbnails.has(name));
+  assert.ok(secondThumbnails.length > 0 && secondThumbnails.length < 24);
+  assert.ok(secondThumbnails.every((name) => secondIds.includes(name.replace(/-\d+\.png$/, ''))));
+  if (captures) await menu.screenshot({ path: join(captures, 'desktop-market-page2.png') });
+
+  await menu.getByRole('button', { name: '上一页' }).click();
+  assert.deepEqual(await mountedIds(), firstIds);
+  console.log(`Desktop 300 outfits: page 1 requested ${firstThumbnails.size} thumbnails, page 2 requested ${secondThumbnails.length} new thumbnails`);
   await search.fill('社区作者');
   await menu.locator('[data-filter=source]').selectOption('community');
   await menu.locator('[data-filter=tag]').selectOption('焦点');
@@ -211,9 +245,11 @@ try {
   assert.match(await cards.first().textContent(), /样本 297/);
   assert.deepEqual(ordinaryModelRequests, []);
   await search.fill('');
-  await menu.locator('[data-filter=source]').selectOption('official');
+  await menu.locator('[data-filter=source]').selectOption({ label: '桌宠原作者' });
   await menu.locator('[data-filter=tag]').selectOption('');
+  await search.fill('桌宠原作者');
   assert.equal(await cards.count(), 2);
+  assert.match(await cards.first().textContent(), /桌宠原作者/);
 
   await menu.getByRole('button', { name: '试穿 蜗牛雨衣' }).click();
   assert.equal(await menu.evaluate(() => JSON.parse(localStorage.getItem('open-gallery-outfit'))), outfit.id);
