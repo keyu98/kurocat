@@ -8,9 +8,7 @@ import { chromium } from 'playwright';
 const [assets, captures] = process.argv.slice(2);
 assert.ok(assets, 'Pass the built Pages outfits directory as the first argument');
 const catalog = JSON.parse(await readFile(join(assets, 'index.json'), 'utf8'));
-const market = JSON.parse(await readFile(join(assets, 'index-v2.json'), 'utf8'));
-assert.equal(catalog.schemaVersion, 1);
-assert.equal(market.schemaVersion, 2);
+assert.equal(catalog.schemaVersion, 2);
 const packs = await Promise.all(['official-snail-raincoat', 'christmas'].map(async (id) => {
   const outfit = catalog.outfits.find((item) => item.id === id);
   assert.ok(outfit, `${id} is available in Pages`);
@@ -125,7 +123,7 @@ try {
         if (command === 'get_cats') return [];
         if (command === 'get_app_version') return '5.3.0';
         if (command === 'get_outfit_market') {
-          return { outfits: remoteCatalog(), cached: Boolean(localStorage.getItem('catalog-offline')), fetchedAt: 1, legacy: false };
+          return { outfits: remoteCatalog(), cached: Boolean(localStorage.getItem('catalog-offline')), fetchedAt: 1 };
         }
         if (command === 'get_installed_outfits') return installed();
         if (command === 'transfer_market_outfits') {
@@ -173,7 +171,7 @@ try {
       },
     };
   }, {
-    outfits: packs.map(({ outfit, png }) => ({ ...market.outfits.find(({ id }) => id === outfit.id), thumbnail: Boolean(png) })),
+    outfits: packs.map(({ outfit, png }) => ({ ...outfit, thumbnail: Boolean(png) })),
     models: Object.fromEntries(packs.map(({ outfit, bytes }) => [outfit.id, bytes.toString('base64')])),
     thumbnails: Object.fromEntries(packs.map(({ outfit, png }) => [outfit.id, png?.toString('base64')])),
   });

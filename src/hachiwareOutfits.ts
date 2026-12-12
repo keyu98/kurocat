@@ -47,7 +47,6 @@ export function missingOfficialOutfits(
 export interface MarketCatalog {
   outfits: OfficialOutfit[];
   cached: boolean;
-  legacy: boolean;
   fetchedAt: number;
 }
 
@@ -442,7 +441,7 @@ export function bindHachiwareOutfitMenu(
       catalog = result.outfits;
       const date = result.fetchedAt ? new Date(result.fetchedAt * 1000).toLocaleString() : '';
       marketInfo = result.cached ? `${force ? '刷新失败，显示缓存' : '已缓存'} ${date}`
-        : result.legacy ? '当前使用兼容目录' : date ? `更新于 ${date}` : '';
+        : date ? `更新于 ${date}` : '';
       refreshMarketTags(tag, catalog);
       refresh();
       return result.cached;

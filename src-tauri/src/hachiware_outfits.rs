@@ -11,7 +11,7 @@ use std::{
 use tauri::{ipc::Response, AppHandle, Emitter};
 
 const BASE_URL: &str = "https://kyle-z.com/chiikawa-hachiware/outfits";
-const LEGACY_CATALOG_BYTES: usize = 64 * 1024;
+const CATALOG_SCHEMA_VERSION: u32 = 2;
 const MAX_CATALOG_BYTES: usize = 512 * 1024;
 const MAX_MODEL_BYTES: usize = 4 * 1024 * 1024;
 const MAX_THUMBNAIL_BYTES: usize = 2 * 1024 * 1024;
@@ -100,22 +100,24 @@ fn valid_date(date: &str) -> bool {
     })
 }
 
-fn parse_catalog(raw: &[u8], schema: u32) -> Result<Vec<Outfit>, String> {
+fn parse_catalog(raw: &[u8]) -> Result<Vec<Outfit>, String> {
+    if raw.len() > MAX_CATALOG_BYTES {
+        return Err("装扮目录文件过大".into());
+    }
     let catalog: Catalog = serde_json::from_slice(raw)
         .map_err(|_| "装扮目录格式无效".to_string())?;
-    let (max_outfits, max_bytes) = if schema == 1 { (128, LEGACY_CATALOG_BYTES) } else { (MAX_OUTFITS, MAX_CATALOG_BYTES) };
-    if catalog.schema_version != schema || catalog.outfits.len() > max_outfits || raw.len() > max_bytes {
+    if catalog.schema_version != CATALOG_SCHEMA_VERSION || catalog.outfits.len() > MAX_OUTFITS {
         return Err("客户端暂不支持这个装扮目录".into());
     }
     let mut ids = HashSet::new();
     if catalog.outfits.iter().any(|outfit| {
         !valid_entry(outfit) || !ids.insert(&outfit.id)
-            || outfit.author.as_ref().is_some_and(|text| !valid_text(text, 64))
+            || !outfit.author.as_deref().is_some_and(|text| valid_text(text, 64))
             || outfit.tags.len() > 8 || outfit.tags.iter().any(|tag| !valid_text(tag, 24))
-            || outfit.published_at.as_ref().is_some_and(|date| !valid_date(date))
+            || !outfit.published_at.as_deref().is_some_and(valid_date)
             || outfit.asset_source.as_ref().is_some_and(|text| !valid_text(text, 320))
             || outfit.license.as_ref().is_some_and(|text| !valid_text(text, 320))
-            || (schema == 2 && (outfit.source.is_none() || outfit.author.is_none() || outfit.published_at.is_none()))
+            || outfit.source.is_none()
     }) {
         return Err("装扮目录包含无效或重复的装扮".into());
     }
@@ -127,7 +129,6 @@ fn parse_catalog(raw: &[u8], schema: u32) -> Result<Vec<Outfit>, String> {
 pub(crate) struct MarketCatalog {
     outfits: Vec<Outfit>,
     cached: bool,
-    legacy: bool,
     fetched_at: u64,
 }
 
@@ -135,38 +136,31 @@ fn read_catalog(refresh: bool, allow_cache: bool) -> Result<MarketCatalog, Strin
     use std::time::{SystemTime, UNIX_EPOCH};
     let _guard = CATALOG_IO.lock().unwrap();
     let dir = app_data_dir();
-    let v2 = dir.join("outfit-market-v2.json");
-    let v1 = dir.join("outfit-market-v1.json");
-    let cached = |path: &Path, schema, limit| {
-        let outfits = parse_catalog(&read_bounded(path, limit).ok()?, schema).ok()?;
-        let modified = fs::metadata(path).ok()?.modified().ok()?;
+    let path = dir.join("outfit-market.json");
+    let cached = || {
+        let outfits = parse_catalog(&read_bounded(&path, MAX_CATALOG_BYTES).ok()?).ok()?;
+        let modified = fs::metadata(&path).ok()?.modified().ok()?;
         let fetched_at = modified.duration_since(UNIX_EPOCH).ok()?.as_secs();
-        Some(MarketCatalog { outfits, cached: true, legacy: schema == 1, fetched_at })
+        Some(MarketCatalog { outfits, cached: true, fetched_at })
     };
-    let latest = cached(&v2, 2, MAX_CATALOG_BYTES);
-    let previous = latest.or_else(|| cached(&v1, 1, LEGACY_CATALOG_BYTES));
-    let previous = match (refresh, previous) {
-        (false, Some(catalog)) => return Ok(catalog),
-        (_, previous) => previous,
-    };
-    let download = |name: &str, path: &Path, schema, limit| -> Result<MarketCatalog, String> {
-        let bytes = updater::fetch_bounded_https(&format!("{BASE_URL}/{name}"), limit)?;
-        let outfits = parse_catalog(&bytes, schema)?;
+    if !refresh {
+        if let Some(catalog) = cached() {
+            return Ok(catalog);
+        }
+    }
+
+    let download = || -> Result<MarketCatalog, String> {
+        let bytes = updater::fetch_bounded_https(&format!("{BASE_URL}/index.json"), MAX_CATALOG_BYTES)?;
+        let outfits = parse_catalog(&bytes)?;
         if fs::create_dir_all(&dir).is_ok() {
-            let _ = replace_file(path, &bytes);
+            let _ = replace_file(&path, &bytes);
         }
         let fetched_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-        Ok(MarketCatalog { outfits, cached: false, legacy: schema == 1, fetched_at })
+        Ok(MarketCatalog { outfits, cached: false, fetched_at })
     };
-    download("index-v2.json", &v2, 2, MAX_CATALOG_BYTES)
-        .or_else(|error| {
-            if v2.exists() { Err(error) } else { download("index.json", &v1, 1, LEGACY_CATALOG_BYTES) }
-        }).or_else(|error| {
-            if allow_cache {
-                if let Some(catalog) = previous { return Ok(catalog); }
-            }
-            Err(error)
-        })
+    download().or_else(|error| {
+        if allow_cache { cached().ok_or(error) } else { Err(error) }
+    })
 }
 
 fn outfits_dir() -> PathBuf {
@@ -527,20 +521,23 @@ mod tests {
     #[test]
     fn catalog_rejects_untrusted_paths_and_duplicates() {
         let mut pack = entry(&fixture(None));
+        pack.source = Some(OutfitSource::Official);
+        pack.author = Some("桌宠原作者".into());
+        pack.published_at = Some("2026-12-11".into());
         let catalog = |packs: &[Outfit]| serde_json::to_vec(&json!({
-            "schemaVersion": 1, "outfits": packs,
+            "schemaVersion": CATALOG_SCHEMA_VERSION, "outfits": packs,
         })).unwrap();
-        assert_eq!(parse_catalog(&catalog(&[pack.clone()]), 1).unwrap().len(), 1);
-        assert!(parse_catalog(&catalog(&[pack.clone(), pack.clone()]), 1).is_err());
+        assert_eq!(parse_catalog(&catalog(&[pack.clone()])).unwrap().len(), 1);
+        assert!(parse_catalog(&catalog(&[pack.clone(), pack.clone()])).is_err());
         let mut future = pack.clone();
         future.id = "official-future".into();
         future.rig_version += 1;
-        assert_eq!(parse_catalog(&catalog(&[pack.clone(), future]), 1).unwrap().len(), 1);
+        assert_eq!(parse_catalog(&catalog(&[pack.clone(), future])).unwrap().len(), 1);
         let mut reserved = pack.clone();
         reserved.id = "classic".into();
-        assert!(parse_catalog(&catalog(&[reserved]), 1).is_err());
+        assert!(parse_catalog(&catalog(&[reserved])).is_err());
         pack.id = "official-../../other".into();
-        assert!(parse_catalog(&catalog(&[pack]), 1).is_err());
+        assert!(parse_catalog(&catalog(&[pack])).is_err());
     }
 
     #[test]
@@ -600,8 +597,9 @@ mod tests {
             item.id = format!("community-{index}");
             item
         }).collect::<Vec<_>>();
-        let raw = serde_json::to_vec(&json!({ "schemaVersion": 2, "outfits": entries })).unwrap();
-        assert_eq!(parse_catalog(&raw, 2).unwrap().len(), 300);
-        assert!(parse_catalog(&raw, 1).is_err());
+        let raw = serde_json::to_vec(&json!({ "schemaVersion": CATALOG_SCHEMA_VERSION, "outfits": entries })).unwrap();
+        assert_eq!(parse_catalog(&raw).unwrap().len(), 300);
+        let unsupported = serde_json::to_vec(&json!({ "schemaVersion": 1, "outfits": entries })).unwrap();
+        assert!(parse_catalog(&unsupported).is_err());
     }
 }

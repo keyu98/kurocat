@@ -22,7 +22,7 @@
 
 打开装扮时会读取市场目录，目录缓存和「刷新目录」按钮均可用。下载装扮时会将预览 PNG 一并缓存到应用数据目录的 `hachiware-outfits/{id}.png`，本地列表读取缓存显示缩略图；旧版已安装但未缓存图片的装扮会在首次读取时自动补齐，离线时也能显示。目录也可以给已下载的装扮配置自动换装日期。
 
-发布目录由 `keyu98/chiikawa-hachiware` 从桌宠原作者的装扮与社区投稿共同生成。新版使用 `index-v2.json`，旧版使用 `index.json`。条目使用稳定 ID、展示名、整数版本号、`rigVersion`、字节数和 SHA-256。当前客户端读取 `rigVersion: 1`。对应文件为 `{id}-{version}.glb`，可选的 `thumbnail: true` 会显示同名 PNG。场景的直接子节点可包含 `head`（跟随头骨）和 `body`（跟随模型根节点）。衣服网格可带名为 `seated` 的坐姿形变，也可以在 `body` 内提供名为 `sleeves` 的纯色无光照材质网格，客户端将它的材质用在实时跟随前爪的封闭袖子上。
+发布目录由 `keyu98/chiikawa-hachiware` 从桌宠原作者的装扮与社区投稿共同生成。桌宠和网站共用 `outfits/index.json`，目录最多 500 条。条目使用稳定 ID、展示名、整数版本号、`rigVersion`、字节数和 SHA-256。当前客户端读取 `rigVersion: 1`。对应文件为 `{id}-{version}.glb`，可选的 `thumbnail: true` 会显示同名 PNG。场景的直接子节点可包含 `head`（跟随头骨）和 `body`（跟随模型根节点）。衣服网格可带名为 `seated` 的坐姿形变，也可以在 `body` 内提供名为 `sleeves` 的纯色无光照材质网格，客户端将它的材质用在实时跟随前爪的封闭袖子上。
 
 旧设置里保存的装扮 ID 在下载对应资源后会继续生效。缺少对应资源时显示原版。
 
