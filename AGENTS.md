@@ -21,6 +21,8 @@
 
 ## 构建与发布
 
+- 制作或修订桌宠宣传图、更新海报和演示视频时，先看 [desktop-pet-promo](.agents/skills/desktop-pet-promo/SKILL.md) 内的参考图和无网址参考视频，沿用对应模板。
+
 - 前端构建使用 `npm run build:duo`。双猫交互回归使用 `npm run test:duo:browser`，Rust 回归使用 `cargo test --locked --manifest-path src-tauri/Cargo.toml --features duo --lib`。按改动范围选择验证项，并报告实际验证的平台。
 - Windows 便携包使用 `npm run tauri:build:duo`，macOS 通用 App 使用 `npm run tauri:build:duo:macos`。
 - 对外发布按用户授权执行，使用 [`$release-tudou-facai`](.agents/skills/release-tudou-facai/SKILL.md) 处理版本、`v<版本>-duo` 标签、GitHub Releases 和升级验收。

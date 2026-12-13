@@ -1,0 +1,104 @@
+{
+  "title": "小八桌宠 v5.4.0 更新",
+  "subtitle": "装扮与互动演示  ·  Windows x64 / macOS",
+  "audio": "theme.wav",
+  "segments": [
+    {
+      "title": "蜗牛雨衣",
+      "caption": "右键小八，打开「装扮」，试试背着小壳的雨衣。",
+      "focus": [
+        312,
+        275,
+        1.75
+      ],
+      "frames": "wide/spin-*.png"
+    },
+    {
+      "title": "穿着雨衣打字",
+      "caption": "敲几下键盘，小八就会坐上纸箱陪你打字。",
+      "focus": [
+        315,
+        330,
+        1.28
+      ],
+      "frames": "frames/type-*.png"
+    },
+    {
+      "title": "雪人小八",
+      "caption": "打开「节日自动换装」，装好喜欢的圣诞装扮。",
+      "focus": [
+        308,
+        250,
+        1.6
+      ],
+      "frames": "frames/snow-*.png"
+    },
+    {
+      "title": "白绒圣诞",
+      "caption": "12 月 24 日和 25 日，多套圣诞装扮会按天轮换。",
+      "focus": [
+        295,
+        250,
+        1.6
+      ],
+      "frames": "frames/white-*.png"
+    },
+    {
+      "title": "圣诞装扮",
+      "caption": "摸摸小八的头，看看它的表情。",
+      "focus": [
+        307,
+        269,
+        1.73
+      ],
+      "frames": "frames/santa-*.png"
+    },
+    {
+      "title": "从左侧探头",
+      "caption": "把小八拖到屏幕左边，看看它的小爪子。",
+      "focus": [
+        0,
+        303,
+        1.9
+      ],
+      "frames": "frames/left-*.png",
+      "edge": "left"
+    },
+    {
+      "title": "从右侧探头",
+      "caption": "换到右边，小八也会歪着头看你。",
+      "focus": [
+        630,
+        310,
+        1.9
+      ],
+      "frames": "frames/right-*.png",
+      "edge": "right"
+    },
+    {
+      "title": "从上方探头",
+      "caption": "拖到屏幕上沿，小八就倒挂起来了。",
+      "focus": [
+        315,
+        0,
+        2.25
+      ],
+      "frames": "frames/top-*.png",
+      "edge": "top"
+    },
+    {
+      "title": "从下方探头",
+      "caption": "让小八趴在屏幕下沿，露出两根小触角。",
+      "focus": [
+        315,
+        660,
+        2.04
+      ],
+      "frames": "frames/bottom-*.png",
+      "edge": "bottom"
+    }
+  ],
+  "footer": {
+    "left": "桌面领养一只小八"
+  }
+}

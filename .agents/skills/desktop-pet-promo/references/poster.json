@@ -1,0 +1,70 @@
+{
+  "title": "小八桌宠 v5.4.0 更新",
+  "subtitle": "v5.3.0 之后的新功能  ·  Windows x64 / macOS",
+  "cards": [
+    {
+      "title": "装扮市场",
+      "lines": [
+        "右键小八，打开「装扮」",
+        "按名称或作者找新衣服"
+      ],
+      "images": [
+        {
+          "file": "raw/red.png"
+        }
+      ]
+    },
+    {
+      "title": "穿着雨衣打字",
+      "lines": [
+        "换上蜗牛雨衣再敲键盘",
+        "小八的袖子会跟着爪子动"
+      ],
+      "images": [
+        {
+          "file": "raw/raincoat-typing.png"
+        }
+      ]
+    },
+    {
+      "title": "节日自动换装",
+      "lines": [
+        "开启后，已安装的圣诞装扮",
+        "会在这两天轮换"
+      ],
+      "images": [
+        {
+          "file": "raw/christmas-snowman.png",
+          "label": "12 月 24 日"
+        },
+        {
+          "file": "raw/christmas-white-santa.png",
+          "label": "12 月 25 日"
+        }
+      ]
+    },
+    {
+      "title": "四边探头",
+      "lines": [
+        "拖到屏幕的任意一边",
+        "小八会扒着边缘看你"
+      ],
+      "images": [
+        {
+          "file": "raw/christmas-snowman-left.png",
+          "label": "左侧",
+          "edge": "left"
+        },
+        {
+          "file": "raw/christmas-white-santa-right.png",
+          "label": "右侧",
+          "edge": "right"
+        }
+      ]
+    }
+  ],
+  "footer": {
+    "left": "桌面领养一只小八",
+    "right": "kyle-z.com/chiikawa-hachiware"
+  }
+}

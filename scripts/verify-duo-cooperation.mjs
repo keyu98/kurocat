@@ -88,7 +88,8 @@ try {
       async invoke(cmd, args) {
         if (cmd === 'get_settings') return settings;
         if (cmd === 'get_cats') return [];
-        if (cmd === 'get_official_outfits' || cmd === 'get_installed_outfits') return [];
+        if (cmd === 'get_installed_outfits') return [];
+        if (cmd === 'get_outfit_market') return { outfits: [], cached: false, fetchedAt: Math.floor(Date.now() / 1000) };
         if (cmd === 'get_screenshot_shortcut') {
           return settings.catBreed === 'hachiware'
             ? { shortcut: sessionStorage.getItem('testScreenshotShortcut') ?? 'CommandOrControl+Shift+9', warning: null }
@@ -582,7 +583,7 @@ try {
   await localOutfitsTab.waitFor();
   assert.equal(await localOutfitsTab.getAttribute('aria-selected'), 'true', 'Local outfits tab is selected by default');
   await marketOutfitsTab.click();
-  assert.equal(await page.getByRole('button', { name: '全部更新', exact: true }).isDisabled(), true);
+  assert.equal(await page.getByRole('button', { name: '批量下载或更新', exact: true }).isDisabled(), true);
   await localOutfitsTab.click();
   assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'true', 'Older settings default to automatic holiday outfits');
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true', 'Uninstalled outfits are not selectable');
