@@ -79,3 +79,23 @@ test('fits overflowing headwear into the camera viewport without shrinking when 
   assert.ok(giant && giant.zoom < 1);
   assert.equal(fitBoundsToViewport([0.5, 0.6, 0.5, 0.4], padX, padY), null);
 });
+
+test('keeps wide body props like wands and wings inside the peek crop and camera frame', () => {
+  const props = [0.08, 0.04, 0.92, 0.78];
+  const bare = placeCatAtEdge('left', head, width, height, 0.5, { hachiware: true });
+  const dressed = placeCatAtEdge('left', head, width, height, 0.5, { hachiware: true, headwear: props });
+  assert.ok(dressed);
+  assert.ok(dressed.crop[0][0] <= props[0] * width && dressed.crop[1][0] >= props[2] * width);
+  assert.ok(dressed.crop[0][1] <= props[1] * height);
+  assert.ok(Math.hypot(...dressed.sourceNdc(0.5, 0.5).map((v, i) => v - bare.sourceNdc(0.5, 0.5)[i])) < 1e-9);
+  const fit = fitBoundsToViewport([
+    Math.min(head[0], props[0]), Math.min(head[1], props[1]),
+    Math.max(head[2], props[2]), Math.max(head[3], props[3]),
+  ], 0.04, 0.04);
+  assert.ok(fit);
+  assert.equal(fit.zoom, 1, 'body props that fit the window pan instead of shrinking the head');
+  const xs = [props[0], props[2]].map((x) => fit.zoom * (2 * x - 1) + fit.x);
+  const ys = [props[1], props[3]].map((y) => fit.zoom * (1 - 2 * y) + fit.y);
+  assert.ok(Math.min(...xs) >= -1 + 0.04 - 1e-9 && Math.max(...xs) <= 1 - 0.04 + 1e-9);
+  assert.ok(Math.min(...ys) >= -1 + 0.04 - 1e-9 && Math.max(...ys) <= 1 - 0.04 + 1e-9);
+});

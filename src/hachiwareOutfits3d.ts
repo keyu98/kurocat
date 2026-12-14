@@ -7,6 +7,7 @@ export type LoadedHachiwareOutfit = {
   sleeveMaterial?: THREE.MeshBasicMaterial;
   bootMaterial?: THREE.Material;
   headBounds?: THREE.Box3;
+  bodyBounds?: THREE.Box3;
   seatMorphs?: { mesh: THREE.Mesh; index: number }[];
   dispose?: () => void;
 };
@@ -132,5 +133,10 @@ export async function loadOfficialOutfit(
     geometries.add(mesh.geometry);
     if (index !== undefined && mesh.morphTargetInfluences) seatMorphs.push({ mesh, index });
   }
-  return { head, body, headBounds: head && new THREE.Box3().setFromObject(head), seatMorphs, sleeveMaterial, bootMaterial, dispose };
+  return {
+    head, body,
+    headBounds: head && new THREE.Box3().setFromObject(head),
+    bodyBounds: body && !extent.isEmpty() ? extent : undefined,
+    seatMorphs, sleeveMaterial, bootMaterial, dispose,
+  };
 }
