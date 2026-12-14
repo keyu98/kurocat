@@ -1,6 +1,7 @@
 import type { OfficialOutfit } from './hachiwareOutfits';
 
 export const OUTFIT_PAGE_SIZE = 24;
+export const LOCAL_OUTFIT_PAGE_SIZE = 8;
 const ORIGINAL_AUTHOR = '桌宠原作者';
 
 export function marketAttribution(outfit: OfficialOutfit): string[] {
@@ -9,14 +10,14 @@ export function marketAttribution(outfit: OfficialOutfit): string[] {
     : [ORIGINAL_AUTHOR];
 }
 
-export function outfitPage<T>(outfits: readonly T[], requested: number) {
-  const pages = Math.max(1, Math.ceil(outfits.length / OUTFIT_PAGE_SIZE));
+export function outfitPage<T>(outfits: readonly T[], requested: number, pageSize = OUTFIT_PAGE_SIZE) {
+  const pages = Math.max(1, Math.ceil(outfits.length / pageSize));
   const page = Math.min(pages, Math.max(1, requested));
-  const offset = (page - 1) * OUTFIT_PAGE_SIZE;
+  const offset = (page - 1) * pageSize;
   return {
     page,
     pages,
-    outfits: outfits.slice(offset, offset + OUTFIT_PAGE_SIZE),
+    outfits: outfits.slice(offset, offset + pageSize),
     label: outfits.length ? `${page} / ${pages} 页 · ${outfits.length} 套` : '没有匹配的装扮',
   };
 }

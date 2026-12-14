@@ -308,30 +308,35 @@ try {
   const localPrev = localPagination.getByRole('button', { name: '上一页' });
   const localNext = localPagination.getByRole('button', { name: '下一页' });
   assert.equal(await localPagination.isVisible(), true);
-  await menu.getByText('1 / 2 页 · 29 套', { exact: true }).waitFor();
-  assert.equal(await localOptions.count(), 24);
+  await menu.getByText('1 / 4 页 · 29 套', { exact: true }).waitFor();
+  assert.equal(await localOptions.count(), 8);
   assert.equal(await localPrev.isDisabled(), true);
   assert.equal(await localNext.isDisabled(), false);
   if (captures) await menu.screenshot({ path: join(captures, 'desktop-local-page1.png') });
   await localNext.click();
-  await menu.getByText('2 / 2 页 · 29 套', { exact: true }).waitFor();
+  await menu.getByText('2 / 4 页 · 29 套', { exact: true }).waitFor();
+  assert.equal(await localOptions.count(), 8);
+  assert.equal(await localNext.isDisabled(), false);
+  await localNext.click();
+  await localNext.click();
+  await menu.getByText('4 / 4 页 · 29 套', { exact: true }).waitFor();
   assert.equal(await localOptions.count(), 5);
   assert.equal(await localNext.isDisabled(), true);
   assert.equal(await localPrev.evaluate((control) => control === document.activeElement), true);
-  if (captures) await menu.screenshot({ path: join(captures, 'desktop-local-page2.png') });
+  if (captures) await menu.screenshot({ path: join(captures, 'desktop-local-page4.png') });
   await localSearch.fill('样本 25');
   await menu.getByText('1 / 1 页 · 1 套', { exact: true }).waitFor();
   assert.equal(await localOptions.count(), 1);
   await menu.getByRole('button', { name: '样本 25', exact: true }).click();
   await menu.getByRole('button', { name: '样本 25', exact: true, pressed: true }).waitFor();
   await localSearch.fill('社区作者');
-  await menu.getByText('1 / 2 页 · 26 套', { exact: true }).waitFor();
-  assert.equal(await localOptions.count(), 24);
+  await menu.getByText('1 / 4 页 · 26 套', { exact: true }).waitFor();
+  assert.equal(await localOptions.count(), 8);
   await localSearch.fill('没有这套');
   await menu.getByText('没有匹配的装扮', { exact: true }).waitFor();
   assert.equal(await localOptions.count(), 0);
   await localSearch.fill('');
-  await menu.getByText('1 / 2 页 · 29 套', { exact: true }).waitFor();
+  await menu.getByText('1 / 4 页 · 29 套', { exact: true }).waitFor();
   assert.equal(await menu.locator('#hachiware-outfit-current').textContent(), '样本 25');
   await menu.evaluate((raincoatId) => {
     for (const key of Object.keys(localStorage)) {
@@ -345,6 +350,27 @@ try {
   }, outfit.id);
   await menu.waitForFunction(() => document.querySelector('#local-outfits-count')?.textContent === '3');
   assert.equal(await localPagination.isHidden(), true);
+  const installSamples = (count) => menu.evaluate(async (total) => {
+    const { outfits } = await window.__TAURI_INTERNALS__.invoke('get_outfit_market', { refresh: false });
+    const targets = outfits.filter(({ id }) => id.startsWith('community-test-')).slice(0, total)
+      .map(({ id, version, sha256 }) => ({ id, version, sha256 }));
+    await window.__TAURI_INTERNALS__.invoke('transfer_market_outfits', { targets });
+  }, count);
+  await installSamples(5);
+  await menu.waitForFunction(() => document.querySelector('#local-outfits-count')?.textContent === '8');
+  assert.equal(await localPagination.isHidden(), true);
+  await installSamples(6);
+  await menu.waitForFunction(() => document.querySelector('#local-outfits-count')?.textContent === '9');
+  await menu.getByText('1 / 2 页 · 9 套', { exact: true }).waitFor();
+  await menu.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('outfit-installed:community-test-') || key.startsWith('outfit-entry:community-test-')) {
+        localStorage.removeItem(key);
+      }
+    }
+    window.sendNative('kuro-outfits');
+  });
+  await menu.waitForFunction(() => document.querySelector('#local-outfits-count')?.textContent === '3');
   await menu.reload();
   await menu.getByRole('button', { name: '装扮', exact: true }).click();
 

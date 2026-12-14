@@ -13,7 +13,7 @@ function transpile(path) {
 const moduleUrl = (code) => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 const market = moduleUrl(transpile('../src/hachiwareMarket.ts'));
 const outfits = transpile('../src/hachiwareOutfits.ts').replace("'./hachiwareMarket'", JSON.stringify(market));
-const { OUTFIT_PAGE_SIZE, localOutfits, outfitPage } = await import(market);
+const { LOCAL_OUTFIT_PAGE_SIZE, OUTFIT_PAGE_SIZE, localOutfits, outfitPage } = await import(market);
 const {
   effectiveHachiwareOutfit, missingOfficialOutfits, officialOutfitAction, setInstalledOutfits,
   updatableOfficialOutfits, watchHachiwareHoliday,
@@ -178,5 +178,8 @@ test('outfit pages clamp to valid bounds and split by page size', () => {
   const last = outfitPage(items, 3);
   assert.equal(last.outfits.length, 3);
   assert.equal(last.outfits[0].id, `outfit-${OUTFIT_PAGE_SIZE * 2}`);
+  const local = outfitPage(items, 7, LOCAL_OUTFIT_PAGE_SIZE);
+  assert.deepEqual([local.page, local.pages, local.outfits.length], [7, 7, 3]);
+  assert.equal(outfitPage(items, 6, LOCAL_OUTFIT_PAGE_SIZE).outfits.length, LOCAL_OUTFIT_PAGE_SIZE);
   assert.deepEqual(outfitPage([], 1), { page: 1, pages: 1, outfits: [], label: '没有匹配的装扮' });
 });

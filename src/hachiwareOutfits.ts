@@ -1,4 +1,4 @@
-import { OUTFIT_PAGE_SIZE, localOutfits, marketAttribution, marketOutfits, outfitPage, refreshMarketTags } from './hachiwareMarket';
+import { LOCAL_OUTFIT_PAGE_SIZE, localOutfits, marketAttribution, marketOutfits, outfitPage, refreshMarketTags } from './hachiwareMarket';
 
 const CLASSIC_OUTFIT = { id: 'classic', name: '原版' };
 const FALLBACK_THUMBNAIL = `data:image/svg+xml,${encodeURIComponent(
@@ -570,7 +570,7 @@ export function bindHachiwareOutfitMenu(
       : updatable.has(id) ? 20 : 30;
     const available: OutfitOption[] = [CLASSIC_OUTFIT, ...installedOutfits]
       .sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name, 'zh-CN'));
-    const page = outfitPage(localOutfits(available, localSearch.value), localPage);
+    const page = outfitPage(localOutfits(available, localSearch.value), localPage, LOCAL_OUTFIT_PAGE_SIZE);
     localPage = page.page;
     if (options.length !== page.outfits.length || options.some(({ id, name, sha256 }, index) =>
       id !== page.outfits[index].id || name !== page.outfits[index].name || sha256 !== page.outfits[index].sha256,
@@ -583,7 +583,7 @@ export function bindHachiwareOutfitMenu(
       options = page.outfits.map(createOption);
       if (focused) (options.find(({ id }) => id === focused)?.button ?? localSearch).focus();
     }
-    localPagination.hidden = available.length <= OUTFIT_PAGE_SIZE && !localSearch.value.trim();
+    localPagination.hidden = available.length <= LOCAL_OUTFIT_PAGE_SIZE && !localSearch.value.trim();
     localPageStatus.textContent = page.label;
     localPrev.disabled = page.page <= 1;
     localNext.disabled = page.page >= page.pages;
