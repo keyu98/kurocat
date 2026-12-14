@@ -485,18 +485,30 @@ export class HachiwareModel3D {
     return bounds;
   }
 
-  projectHeadwear(camera: THREE.Camera): HeadBounds | undefined {
-    const headwear = this.activeOutfit?.headBounds;
-    if (!headwear || headwear.isEmpty()) return;
+  // Edge peek crops and camera-fits the whole outfit silhouette (headwear plus
+  // body-mounted props such as wands and wings), not just the head group.
+  projectOutfitBounds(camera: THREE.Camera): HeadBounds | undefined {
+    const outfit = this.activeOutfit;
+    if (!outfit?.headBounds && !outfit?.bodyBounds) return;
     const bounds: HeadBounds = [Infinity, Infinity, -Infinity, -Infinity];
-    this.head.updateWorldMatrix(true, false);
-    for (const x of [headwear.min.x, headwear.max.x]) {
-      for (const y of [headwear.min.y, headwear.max.y]) {
-        for (const z of [headwear.min.z, headwear.max.z]) {
-          this.point.set(x, y, z).applyMatrix4(this.head.matrixWorld);
-          projectIntoBounds(this.point, camera, bounds);
+    const projectBox = (box: THREE.Box3, space: THREE.Object3D) => {
+      if (box.isEmpty()) return;
+      for (const x of [box.min.x, box.max.x]) {
+        for (const y of [box.min.y, box.max.y]) {
+          for (const z of [box.min.z, box.max.z]) {
+            this.point.set(x, y, z).applyMatrix4(space.matrixWorld);
+            projectIntoBounds(this.point, camera, bounds);
+          }
         }
       }
+    };
+    if (outfit.headBounds) {
+      this.head.updateWorldMatrix(true, false);
+      projectBox(outfit.headBounds, this.head);
+    }
+    if (outfit.bodyBounds) {
+      this.root.updateWorldMatrix(true, false);
+      projectBox(outfit.bodyBounds, this.root);
     }
     return bounds;
   }

@@ -1918,7 +1918,7 @@ export class KuroCatEngine3D {
     // Copy the current WebGL frame before the browser clears its drawing buffer.
     if (this.edgePeek) {
       const hachiware = !this.cooperation && this.hachiware?.root.visible ? this.hachiware : undefined;
-      this.edgePeek.render(this.desktopHeads(), this.mirrored, hachiware?.projectHeadwear(this.camera), hachiware?.peekPawColor);
+      this.edgePeek.render(this.desktopHeads(), this.mirrored, hachiware?.projectOutfitBounds(this.camera), hachiware?.peekPawColor);
     }
 
     if (this.rafId !== frameId) return;
@@ -3022,7 +3022,7 @@ export class KuroCatEngine3D {
     const showDesk = this.desk.deskGroup.visible;
     const carryFraming = pickup.amount * (1 - duoAmount);
     const cameraRise = pickup.height * (1 - duoAmount) * 0.72;
-    const fitHachiwareDesk = Boolean(hachiware) && !this.edgePeek;
+    const fitHachiwareDesk = Boolean(hachiware);
     // Ease the desk-fit projection in and out with the pickup spring: a hard
     // on/off here makes the whole scene snap in size the moment a drag ends.
     const deskFit = fitHachiwareDesk ? 1 - smoothstep(0, .18, pickup.amount) : 0;
@@ -3925,7 +3925,7 @@ export class KuroCatEngine3D {
   }
 
   private fitEdgePeekCamera(hachiware: HachiwareModel3D): void {
-    const headwear = hachiware.projectHeadwear(this.camera);
+    const headwear = hachiware.projectOutfitBounds(this.camera);
     if (!headwear) return;
     const width = Math.max(1, this.canvas.clientWidth);
     const height = Math.max(1, this.canvas.clientHeight);
