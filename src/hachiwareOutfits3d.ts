@@ -13,26 +13,33 @@ export type LoadedHachiwareOutfit = {
 
 export type OutfitModelReader = (outfit: OfficialOutfit) => Promise<ArrayBuffer>;
 
-// The coat and everything worn across the neck share the same rest-height blend.
+// Continuous clothing uses the same rest-height blend as the coat.
 export function hachiwareHeadWeight(y: number): number {
   return THREE.MathUtils.smoothstep(y, .62, .94);
 }
 
-function bindGarment(source: THREE.Mesh, skeleton: THREE.Skeleton, neck: number): THREE.Mesh {
+// Measure the unmorphed mesh in model space, including nested GLB transforms.
+function garmentBounds(mesh: THREE.Mesh): THREE.Box3 {
+  const positions = mesh.geometry.getAttribute('position');
+  const point = new THREE.Vector3();
+  const bounds = new THREE.Box3();
+  for (let i = 0; i < positions.count; i++) {
+    bounds.expandByPoint(point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld));
+  }
+  return bounds;
+}
+
+function bindGarment(source: THREE.Mesh, skeleton: THREE.Skeleton, neck: number, rigid: boolean): THREE.Mesh {
   const positions = source.geometry.getAttribute('position');
   const point = new THREE.Vector3();
   const indices = new THREE.BufferAttribute(new Uint8Array(positions.count * 4), 4);
   const weights = new THREE.BufferAttribute(new Float32Array(positions.count * 4), 4);
-  let followsHead = false;
   for (let i = 0; i < positions.count; i++) {
-    // Before mounting, matrixWorld maps even nested GLB parts into the coat's bind space.
-    point.fromBufferAttribute(positions, i).applyMatrix4(source.matrixWorld);
-    const head = hachiwareHeadWeight(point.y);
-    if (head > 0) followsHead = true;
+    if (!rigid) point.fromBufferAttribute(positions, i).applyMatrix4(source.matrixWorld);
+    const head = rigid ? 1 : hachiwareHeadWeight(point.y);
     indices.setY(i, neck);
     weights.setXY(i, 1 - head, head);
   }
-  if (!followsHead) return source;
   // Instances can share a geometry at different heights.
   const geometry = source.geometry.hasAttribute('skinWeight') ? source.geometry.clone() : source.geometry;
   geometry.setAttribute('skinIndex', indices);
@@ -104,14 +111,24 @@ export async function loadOfficialOutfit(
   const bootMaterial = takeSwatch('boots');
   const seatMorphs: NonNullable<LoadedHachiwareOutfit['seatMorphs']> = [];
   body?.updateMatrixWorld(true);
-  const garments: THREE.Mesh[] = [];
+  const garments = new Map<THREE.Mesh, THREE.Box3>();
+  const extent = new THREE.Box3();
   body?.traverse((object) => {
-    if (object instanceof THREE.Mesh) garments.push(object);
+    if (!(object instanceof THREE.Mesh)) return;
+    const bounds = garmentBounds(object);
+    garments.set(object, bounds);
+    extent.union(bounds);
   });
+  // Scarves without a torso panel move as one piece, including the knot and short ends.
+  // In a full suit, only separate collar pieces above the cheek transition move rigidly.
+  const scarfOnly = extent.min.y >= .40 && extent.max.y >= .94;
   const seatedNeck = skeleton.bones.indexOf(outfitNeck);
-  for (const garment of garments) {
+  for (const [garment, bounds] of garments) {
     const index = garment.morphTargetDictionary?.seated;
-    const mesh = bindGarment(garment, skeleton, index === undefined ? 1 : seatedNeck);
+    const rigid = scarfOnly || (bounds.min.y >= .54 && bounds.max.y >= .78);
+    const mesh = rigid || hachiwareHeadWeight(bounds.max.y) > 0
+      ? bindGarment(garment, skeleton, index === undefined ? 1 : seatedNeck, rigid)
+      : garment;
     geometries.add(mesh.geometry);
     if (index !== undefined && mesh.morphTargetInfluences) seatMorphs.push({ mesh, index });
   }
