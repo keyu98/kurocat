@@ -401,6 +401,43 @@ try {
     console.log(`Verified ${id} on all four edges`);
   }
 
+  async function assertNeckFit(id) {
+    const result = await desktop.evaluate(() => {
+      const engine = window.testEngine;
+      const model = window.testModel();
+      // Track the top of the collar in head space and the hem in torso space.
+      const point = model.head.position.clone();
+      let top, bottom;
+      for (const { mesh } of model.activeOutfit.seatMorphs) {
+        const position = mesh.geometry.getAttribute('position');
+        for (let i = 0; i < position.count; i++) {
+          const { y } = point.fromBufferAttribute(position, i);
+          if (!top || y > top.y) top = { mesh, i, y };
+          if (!bottom || y < bottom.y) bottom = { mesh, i, y };
+        }
+      }
+      function sample({ mesh, i }, anchor) {
+        return anchor.worldToLocal(mesh.localToWorld(mesh.getVertexPosition(i, point))).clone();
+      }
+      function move(nx, ny) {
+        window.sendNative('kuro-cursor', { relX: nx, relY: ny, insideWindow: false, overCat: false });
+        window.sendNative('kuro-input', { kind: 'mouseMove', x: 0, y: 0, nx, ny });
+        for (let i = 0; i < 60; i++) engine.update(1 / 60);
+        model.root.updateMatrixWorld(true);
+        return { yaw: model.head.rotation.y, collar: sample(top, model.head), hem: sample(bottom, model.root) };
+      }
+      const left = move(.04, .05);
+      const right = move(.96, .95);
+      return {
+        turn: Math.abs(left.yaw - right.yaw), seated: model.palette.uSeated.value,
+        collar: left.collar.distanceTo(right.collar), hem: left.hem.distanceTo(right.hem),
+      };
+    });
+    assert.ok(result.turn > .1 && result.seated > .99, `${id} turns while seated at the mouse`);
+    assert.ok(result.collar < .001, `${id} neckline drifted by ${result.collar}`);
+    assert.ok(result.hem < .001, `${id} hem drifted by ${result.hem}`);
+  }
+
   const assertChristmas = async (page) => {
     for (const [date, item] of [[holidayDate, snowman], [secondDay, whiteSanta], [nextYear, christmas]]) {
       await setDate(page, date);
@@ -413,7 +450,10 @@ try {
           model.arms.every(({ mesh }) => mesh.material === (active.sleeveMaterial ?? model.limbMaterial)) &&
           model.feet.every((foot) => foot.material === (active.bootMaterial ?? model.limbMaterial));
       }, { key: `${item.id}:${item.sha256}`, boots: item === snowman });
-      if (page === desktop) await assertPeek(item.id);
+      if (page === desktop) {
+        await assertNeckFit(item.id);
+        await assertPeek(item.id);
+      }
     }
     console.log(`Verified three Christmas outfits in ${new URL(page.url()).pathname}`);
   };
