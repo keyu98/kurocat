@@ -4,11 +4,12 @@ import { HachiwareCamera3D } from './hachiwareCamera3d';
 import { getHachiwareFocusFaceTexture, HACHIWARE_FOCUS_EXPRESSIONS, type HachiwareFocusExpression } from './hachiwareFocusFace';
 import { HACHIWARE_EXPRESSIONS, hachiwareFaceShader, type HachiwareExpression } from './hachiwareFace';
 import { installedOutfit } from './hachiwareOutfits';
-import { loadOfficialOutfit, type LoadedHachiwareOutfit, type OutfitModelReader } from './hachiwareOutfits3d';
+import { hachiwareHeadWeight, loadOfficialOutfit, type LoadedHachiwareOutfit, type OutfitModelReader } from './hachiwareOutfits3d';
 import { mix, smoothstep, TaperTube3D } from './keyboard3d';
 import type { HeadBounds } from './screenEdgePeek';
 
 const HEAD_PIVOT = 1.26;
+const SEATED_HEAD_LIFT = .055;
 const COAT_SIDES = 88;
 const EAR_X = 0.50;
 const EAR_Z = 0.06;
@@ -259,6 +260,7 @@ export class HachiwareModel3D {
   readonly root = new THREE.Group();
   readonly head = new THREE.Bone();
   readonly coat: THREE.SkinnedMesh;
+  private readonly outfitNeck = new THREE.Bone();
   readonly shadow = new THREE.Mesh(
     new THREE.CircleGeometry(1, 48).scale(.34, .37, 1),
     new THREE.MeshBasicMaterial({ color: '#514337', opacity: .45, transparent: true, depthWrite: false }),
@@ -300,7 +302,7 @@ export class HachiwareModel3D {
     const seated = new THREE.BufferGeometry().setIndex(coat.index).setAttribute('position', seatedPositions);
     for (let i = 0; i < positions.count; i++) {
       const y = positions.getY(i);
-      const head = smoothstep(0.62, 0.94, y);
+      const head = hachiwareHeadWeight(y);
       const ear = .78 * smoothstep(.025, .71, earWeights[i]);
       bones.push(0, 1, positions.getX(i) < 0 ? 2 : 3, 0);
       weights.push(1 - head, head - ear, ear, 0);
@@ -323,7 +325,8 @@ export class HachiwareModel3D {
       ear.position.set((i === 0 ? -1 : 1) * EAR_X, 1.73 - HEAD_PIVOT, EAR_Z);
       this.head.add(ear);
     }
-    const skeleton = new THREE.Skeleton([base, this.head, ...this.ears]);
+    this.head.add(this.outfitNeck);
+    const skeleton = new THREE.Skeleton([base, this.head, ...this.ears, this.outfitNeck]);
     this.coat = new THREE.SkinnedMesh(coat, material('COAT', this.palette));
     this.coat.add(base);
     this.coat.frustumCulled = false;
@@ -417,7 +420,7 @@ export class HachiwareModel3D {
     }
     const existing = this.outfitLoads.get(key);
     if (existing) return existing;
-    const pending = loadOfficialOutfit(official, read).then((parts) => {
+    const pending = loadOfficialOutfit(official, this.coat.skeleton, this.outfitNeck, read).then((parts) => {
       if (this.outfitKey !== key) {
         parts.dispose?.();
         return false;
@@ -441,7 +444,7 @@ export class HachiwareModel3D {
     rotation: { pitch: number; yaw: number; roll: number },
     sleep: number,
   ): void {
-    this.head.position.set(bend.x * 0.63, HEAD_PIVOT + .055 * this.palette.uSeated.value -
+    this.head.position.set(bend.x * 0.63, HEAD_PIVOT + SEATED_HEAD_LIFT * this.palette.uSeated.value -
       sleep * 0.14 - bend.squash * 0.12, bend.z * 0.60);
     this.head.rotation.set(rotation.pitch, rotation.yaw, rotation.roll, 'YXZ');
   }
@@ -459,6 +462,8 @@ export class HachiwareModel3D {
 
   setSeatedPose(amount: number): void {
     this.palette.uSeated.value = amount;
+    // The seated garment morph already places the neckline at its raised height.
+    this.outfitNeck.position.y = -SEATED_HEAD_LIFT * amount;
     this.applyOutfitSeat(amount);
     this.shadow.material.opacity = .45 * (1 - amount);
   }

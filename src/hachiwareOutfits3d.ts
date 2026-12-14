@@ -13,8 +13,47 @@ export type LoadedHachiwareOutfit = {
 
 export type OutfitModelReader = (outfit: OfficialOutfit) => Promise<ArrayBuffer>;
 
+// The coat and everything worn across the neck share the same rest-height blend.
+export function hachiwareHeadWeight(y: number): number {
+  return THREE.MathUtils.smoothstep(y, .62, .94);
+}
+
+function bindGarment(source: THREE.Mesh, skeleton: THREE.Skeleton, neck: number): THREE.Mesh {
+  const positions = source.geometry.getAttribute('position');
+  const point = new THREE.Vector3();
+  const indices = new THREE.BufferAttribute(new Uint8Array(positions.count * 4), 4);
+  const weights = new THREE.BufferAttribute(new Float32Array(positions.count * 4), 4);
+  let followsHead = false;
+  for (let i = 0; i < positions.count; i++) {
+    // Before mounting, matrixWorld maps even nested GLB parts into the coat's bind space.
+    point.fromBufferAttribute(positions, i).applyMatrix4(source.matrixWorld);
+    const head = hachiwareHeadWeight(point.y);
+    if (head > 0) followsHead = true;
+    indices.setY(i, neck);
+    weights.setXY(i, 1 - head, head);
+  }
+  if (!followsHead) return source;
+  // Instances can share a geometry at different heights.
+  const geometry = source.geometry.hasAttribute('skinWeight') ? source.geometry.clone() : source.geometry;
+  geometry.setAttribute('skinIndex', indices);
+  geometry.setAttribute('skinWeight', weights);
+  const mesh = new THREE.SkinnedMesh(geometry, source.material);
+  mesh.name = source.name;
+  mesh.applyMatrix4(source.matrix);
+  mesh.morphTargetInfluences = source.morphTargetInfluences;
+  mesh.morphTargetDictionary = source.morphTargetDictionary;
+  mesh.frustumCulled = false;
+  mesh.bind(skeleton, source.matrixWorld);
+  for (const child of [...source.children]) mesh.add(child);
+  source.parent!.add(mesh);
+  source.removeFromParent();
+  return mesh;
+}
+
 export async function loadOfficialOutfit(
   outfit: OfficialOutfit,
+  skeleton: THREE.Skeleton,
+  outfitNeck: THREE.Bone,
   read?: OutfitModelReader,
 ): Promise<LoadedHachiwareOutfit> {
   const [{ GLTFLoader }, data] = await Promise.all([
@@ -54,7 +93,7 @@ export async function loadOfficialOutfit(
     dispose();
     throw new Error('装扮缺少可穿戴的头部或身体节点');
   }
-  // Material swatches ride on the animated limbs, never on the static body.
+  // Material swatches ride on the animated limbs, separately from the garment.
   function takeSwatch(name: string) {
     const swatch = body?.getObjectByName(name);
     if (!(swatch instanceof THREE.Mesh && swatch.material instanceof THREE.MeshBasicMaterial)) return;
@@ -64,10 +103,17 @@ export async function loadOfficialOutfit(
   const sleeveMaterial = takeSwatch('sleeves');
   const bootMaterial = takeSwatch('boots');
   const seatMorphs: NonNullable<LoadedHachiwareOutfit['seatMorphs']> = [];
+  body?.updateMatrixWorld(true);
+  const garments: THREE.Mesh[] = [];
   body?.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
-    const index = object.morphTargetDictionary?.seated;
-    if (index !== undefined && object.morphTargetInfluences) seatMorphs.push({ mesh: object, index });
+    if (object instanceof THREE.Mesh) garments.push(object);
   });
+  const seatedNeck = skeleton.bones.indexOf(outfitNeck);
+  for (const garment of garments) {
+    const index = garment.morphTargetDictionary?.seated;
+    const mesh = bindGarment(garment, skeleton, index === undefined ? 1 : seatedNeck);
+    geometries.add(mesh.geometry);
+    if (index !== undefined && mesh.morphTargetInfluences) seatMorphs.push({ mesh, index });
+  }
   return { head, body, headBounds: head && new THREE.Box3().setFromObject(head), seatMorphs, sleeveMaterial, bootMaterial, dispose };
 }
