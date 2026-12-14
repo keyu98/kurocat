@@ -96,9 +96,10 @@ try {
         : visible;
       return [...released, ...samples];
     };
-    const installed = () => outfits
-      .filter(({ id }) => localStorage.getItem(`outfit-installed:${id}`))
-      .map((item) => JSON.parse(localStorage.getItem(`outfit-entry:${item.id}`) ?? 'null') ?? item);
+    const installed = () => [
+      ...outfits.filter(({ id }) => localStorage.getItem(`outfit-installed:${id}`)),
+      ...samples.filter(({ id }) => localStorage.getItem(`outfit-installed:${id}`)),
+    ].map((item) => JSON.parse(localStorage.getItem(`outfit-entry:${item.id}`) ?? 'null') ?? item);
     window.sendNative = (event, payload) => {
       for (const id of events.get(event) ?? []) calls.get(id)?.({ payload });
     };
@@ -191,7 +192,7 @@ try {
   const localTab = menu.getByRole('tab', { name: /本地装扮/ });
   const marketTab = menu.getByRole('tab', { name: '装扮市场', exact: true });
   const cards = menu.locator('[data-official-outfit]');
-  const search = menu.getByRole('searchbox');
+  const search = menu.locator('#official-outfits-panel').getByRole('searchbox');
   const batch = menu.locator('#market-batch');
   await localTab.waitFor();
   assert.equal(await localTab.getAttribute('aria-selected'), 'true');
@@ -293,6 +294,57 @@ try {
     localStorage.removeItem('catalog-update');
     for (const key of Object.keys(localStorage)) if (key.startsWith('outfit-entry:')) localStorage.removeItem(key);
   });
+  await menu.evaluate(async () => {
+    const { outfits } = await window.__TAURI_INTERNALS__.invoke('get_outfit_market', { refresh: false });
+    const targets = outfits.filter(({ id }) => id.startsWith('community-test-')).slice(0, 26)
+      .map(({ id, version, sha256 }) => ({ id, version, sha256 }));
+    await window.__TAURI_INTERNALS__.invoke('transfer_market_outfits', { targets });
+  });
+  await menu.waitForFunction(() => document.querySelector('#local-outfits-count')?.textContent === '29');
+  await localTab.click();
+  const localOptions = menu.locator('#hachiware-outfit-list .outfit-option');
+  const localSearch = menu.getByRole('searchbox', { name: '搜索本地装扮' });
+  const localPagination = menu.locator('#local-outfits-pagination');
+  const localPrev = localPagination.getByRole('button', { name: '上一页' });
+  const localNext = localPagination.getByRole('button', { name: '下一页' });
+  assert.equal(await localPagination.isVisible(), true);
+  await menu.getByText('1 / 2 页 · 29 套', { exact: true }).waitFor();
+  assert.equal(await localOptions.count(), 24);
+  assert.equal(await localPrev.isDisabled(), true);
+  assert.equal(await localNext.isDisabled(), false);
+  if (captures) await menu.screenshot({ path: join(captures, 'desktop-local-page1.png') });
+  await localNext.click();
+  await menu.getByText('2 / 2 页 · 29 套', { exact: true }).waitFor();
+  assert.equal(await localOptions.count(), 5);
+  assert.equal(await localNext.isDisabled(), true);
+  assert.equal(await localPrev.evaluate((control) => control === document.activeElement), true);
+  if (captures) await menu.screenshot({ path: join(captures, 'desktop-local-page2.png') });
+  await localSearch.fill('样本 25');
+  await menu.getByText('1 / 1 页 · 1 套', { exact: true }).waitFor();
+  assert.equal(await localOptions.count(), 1);
+  await menu.getByRole('button', { name: '样本 25', exact: true }).click();
+  await menu.getByRole('button', { name: '样本 25', exact: true, pressed: true }).waitFor();
+  await localSearch.fill('社区作者');
+  await menu.getByText('1 / 2 页 · 26 套', { exact: true }).waitFor();
+  assert.equal(await localOptions.count(), 24);
+  await localSearch.fill('没有这套');
+  await menu.getByText('没有匹配的装扮', { exact: true }).waitFor();
+  assert.equal(await localOptions.count(), 0);
+  await localSearch.fill('');
+  await menu.getByText('1 / 2 页 · 29 套', { exact: true }).waitFor();
+  assert.equal(await menu.locator('#hachiware-outfit-current').textContent(), '样本 25');
+  await menu.evaluate((raincoatId) => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('outfit-installed:community-test-') || key.startsWith('outfit-entry:community-test-')) {
+        localStorage.removeItem(key);
+      }
+    }
+    localStorage.removeItem('hachiware-outfit-recents');
+    localStorage.setItem('test-outfit', raincoatId);
+    window.sendNative('kuro-outfits');
+  }, outfit.id);
+  await menu.waitForFunction(() => document.querySelector('#local-outfits-count')?.textContent === '3');
+  assert.equal(await localPagination.isHidden(), true);
   await menu.reload();
   await menu.getByRole('button', { name: '装扮', exact: true }).click();
 
