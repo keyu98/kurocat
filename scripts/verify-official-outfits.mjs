@@ -401,41 +401,54 @@ try {
     console.log(`Verified ${id} on all four edges`);
   }
 
-  async function assertNeckFit(id) {
-    const result = await desktop.evaluate(() => {
+  async function assertNeckFit(item) {
+    const poses = await desktop.evaluate((hasSuit) => {
       const engine = window.testEngine;
       const model = window.testModel();
-      // Track the top of the collar in head space and the hem in torso space.
       const point = model.head.position.clone();
-      let top, bottom;
+      const probes = [];
       for (const { mesh } of model.activeOutfit.seatMorphs) {
         const position = mesh.geometry.getAttribute('position');
+        // The snowman's striped loop spans both shoulders. Its suit and hanging
+        // fringe extend down the torso. The other two outfits are all neckwear.
+        let collar = !hasSuit;
+        for (let i = 0; i < position.count && !collar; i++) collar = position.getX(i) > .8;
         for (let i = 0; i < position.count; i++) {
-          const { y } = point.fromBufferAttribute(position, i);
-          if (!top || y > top.y) top = { mesh, i, y };
-          if (!bottom || y < bottom.y) bottom = { mesh, i, y };
+          if (collar || position.getY(i) < .25) probes.push({ mesh, i, collar });
         }
-      }
-      function sample({ mesh, i }, anchor) {
-        return anchor.worldToLocal(mesh.localToWorld(mesh.getVertexPosition(i, point))).clone();
       }
       function move(nx, ny) {
         window.sendNative('kuro-cursor', { relX: nx, relY: ny, insideWindow: false, overCat: false });
         window.sendNative('kuro-input', { kind: 'mouseMove', x: 0, y: 0, nx, ny });
         for (let i = 0; i < 60; i++) engine.update(1 / 60);
         model.root.updateMatrixWorld(true);
-        return { yaw: model.head.rotation.y, collar: sample(top, model.head), hem: sample(bottom, model.root) };
+        const head = model.head.matrixWorld.clone().invert();
+        const torso = model.root.matrixWorld.clone().invert();
+        const points = probes.map(({ mesh, i, collar }) => mesh.getVertexPosition(i, point)
+          .applyMatrix4(mesh.matrixWorld).applyMatrix4(collar ? head : torso).clone());
+        return { yaw: model.head.rotation.y, points };
       }
-      const left = move(.04, .05);
-      const right = move(.96, .95);
-      return {
-        turn: Math.abs(left.yaw - right.yaw), seated: model.palette.uSeated.value,
-        collar: left.collar.distanceTo(right.collar), hem: left.hem.distanceTo(right.hem),
-      };
-    });
-    assert.ok(result.turn > .1 && result.seated > .99, `${id} turns while seated at the mouse`);
-    assert.ok(result.collar < .001, `${id} neckline drifted by ${result.collar}`);
-    assert.ok(result.hem < .001, `${id} hem drifted by ${result.hem}`);
+      return [true, false].map((hidden) => {
+        engine.setKeyboardHidden(hidden);
+        const left = move(.04, .05);
+        const right = move(.96, .95);
+        // Check the whole pattern, including both bow loops, tails and trim.
+        let drift = 0;
+        for (const [i, vertex] of left.points.entries()) {
+          drift = Math.max(drift, vertex.distanceTo(right.points[i]));
+        }
+        return {
+          hidden, turn: Math.abs(left.yaw - right.yaw), seated: model.palette.uSeated.value,
+          drift, vertices: probes.length,
+        };
+      });
+    }, item === snowman);
+    for (const { hidden, turn, seated, drift, vertices } of poses) {
+      const pose = hidden ? 'standing' : 'seated';
+      assert.ok(turn > .1 && (hidden ? seated < .01 : seated > .99), `${item.id} turns while ${pose}`);
+      assert.ok(vertices > 0 && drift < .001, `${item.id} ${pose} pattern or hem drifted by ${drift}`);
+      console.log(`${item.id} ${pose} checked ${vertices} vertices, max drift ${drift}`);
+    }
   }
 
   const assertChristmas = async (page) => {
@@ -451,7 +464,7 @@ try {
           model.feet.every((foot) => foot.material === (active.bootMaterial ?? model.limbMaterial));
       }, { key: `${item.id}:${item.sha256}`, boots: item === snowman });
       if (page === desktop) {
-        await assertNeckFit(item.id);
+        await assertNeckFit(item);
         await assertPeek(item.id);
       }
     }
