@@ -1,4 +1,4 @@
-import { marketAttribution, marketOutfits, marketPage, refreshMarketTags } from './hachiwareMarket';
+import { OUTFIT_PAGE_SIZE, localOutfits, marketAttribution, marketOutfits, outfitPage, refreshMarketTags } from './hachiwareMarket';
 
 const CLASSIC_OUTFIT = { id: 'classic', name: '原版' };
 const FALLBACK_THUMBNAIL = `data:image/svg+xml,${encodeURIComponent(
@@ -178,6 +178,11 @@ export function bindHachiwareOutfitMenu(
   const localPanel = menu.querySelector<HTMLElement>('#local-outfits-panel')!;
   const marketPanel = menu.querySelector<HTMLElement>('#official-outfits-panel')!;
   const localMarket = menu.querySelector<HTMLButtonElement>('#local-outfits-market')!;
+  const localSearch = menu.querySelector<HTMLInputElement>('#local-outfits-search')!;
+  const localPagination = menu.querySelector<HTMLElement>('#local-outfits-pagination')!;
+  const localPageStatus = menu.querySelector<HTMLElement>('#local-outfits-page')!;
+  const localPrev = menu.querySelector<HTMLButtonElement>('#local-outfits-prev')!;
+  const localNext = menu.querySelector<HTMLButtonElement>('#local-outfits-next')!;
   const refreshButton = menu.querySelector<HTMLButtonElement>('#official-outfits-refresh')!;
   const search = marketPanel.querySelector<HTMLInputElement>('input[type=search]')!;
   const source = marketPanel.querySelector<HTMLSelectElement>('[data-filter=source]')!;
@@ -205,6 +210,7 @@ export function bindHachiwareOutfitMenu(
   let loading = false;
   let firstCatalogLoad = true;
   let currentPage = 1;
+  let localPage = 1;
   let marketInfo = '';
   let entryThumbKey = '';
   let options: ReturnType<typeof createOption>[] = [];
@@ -412,7 +418,7 @@ export function bindHachiwareOutfitMenu(
     const id = focused?.closest<HTMLElement>('[data-official-outfit]')?.dataset.officialOutfit;
     const action = focused?.dataset.marketAction;
     marketRows = marketOutfits(catalog, search.value, source.value, tag.value, sort.value);
-    const page = marketPage(marketRows, currentPage);
+    const page = outfitPage(marketRows, currentPage);
     currentPage = page.page;
     for (const image of officialList.querySelectorAll('img')) thumbnailObserver.unobserve(image);
     officialList.replaceChildren(...page.outfits.map(renderMarketCard));
@@ -438,6 +444,17 @@ export function bindHachiwareOutfitMenu(
       if (button.disabled) (fallback.disabled ? search : fallback).focus();
     });
   }
+  for (const [button, change, fallback] of [[localPrev, -1, localNext], [localNext, 1, localPrev]] as const) {
+    button.addEventListener('click', () => {
+      localPage += change;
+      refresh();
+      if (button.disabled) (fallback.disabled ? localSearch : fallback).focus();
+    });
+  }
+  localSearch.addEventListener('input', () => {
+    localPage = 1;
+    refresh();
+  });
   for (const control of [search, source, tag, sort]) {
     control.addEventListener(control === search ? 'input' : 'change', () => {
       currentPage = 1;
@@ -553,30 +570,39 @@ export function bindHachiwareOutfitMenu(
       : updatable.has(id) ? 20 : 30;
     const available: OutfitOption[] = [CLASSIC_OUTFIT, ...installedOutfits]
       .sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name, 'zh-CN'));
-    if (options.length !== available.length || options.some(({ id, name, sha256 }, index) =>
-      id !== available[index].id || name !== available[index].name || sha256 !== available[index].sha256,
+    const page = outfitPage(localOutfits(available, localSearch.value), localPage);
+    localPage = page.page;
+    if (options.length !== page.outfits.length || options.some(({ id, name, sha256 }, index) =>
+      id !== page.outfits[index].id || name !== page.outfits[index].name || sha256 !== page.outfits[index].sha256,
     )) {
-      const focused = list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.hachiwareOutfit : undefined;
+      const focused = list.contains(document.activeElement)
+        ? (document.activeElement as HTMLElement).closest<HTMLElement>('[data-hachiware-outfit]')?.dataset.hachiwareOutfit
+        : undefined;
       for (const image of list.querySelectorAll('img')) thumbnailObserver.unobserve(image);
       list.replaceChildren();
-      options = available.map(createOption);
-      options.find(({ id }) => id === focused)?.button.focus();
+      options = page.outfits.map(createOption);
+      if (focused) (options.find(({ id }) => id === focused)?.button ?? localSearch).focus();
     }
-    refreshEntryThumb(available.find((option) => option.id === selected.id) ?? CLASSIC_OUTFIT);
+    localPagination.hidden = available.length <= OUTFIT_PAGE_SIZE && !localSearch.value.trim();
+    localPageStatus.textContent = page.label;
+    localPrev.disabled = page.page <= 1;
+    localNext.disabled = page.page >= page.pages;
+    const activeOption = available.find((option) => option.id === selected.id) ?? CLASSIC_OUTFIT;
+    current.textContent = activeOption.name;
+    refreshEntryThumb(activeOption);
     localCount.textContent = String(installedOutfits.length + 1);
     const enabled = settings.hachiwareHolidayOutfits !== false;
     automaticToggle.setAttribute('aria-checked', String(enabled));
     automaticCheck.textContent = enabled ? '✓' : '';
     automaticStatus.hidden = !selected.automatic;
-    if (selected.automatic && list.contains(document.activeElement)) automaticToggle.focus();
-    for (const { id, name, button, updateBadge, check } of options) {
+    for (const { id, button, updateBadge, check } of options) {
       const active = id === selected.id;
-      if (active) current.textContent = name;
       button.disabled = selected.automatic;
       button.setAttribute('aria-pressed', String(active));
       updateBadge.hidden = !updatable.has(id);
       check.textContent = active ? '✓' : '';
     }
+    if (selected.automatic && list.contains(document.activeElement)) automaticToggle.focus();
     refreshOfficialList();
   }
 
@@ -586,7 +612,7 @@ export function bindHachiwareOutfitMenu(
     switchTab('local');
     menu.scrollTop = panel.scrollTop = 0;
     const selected = list.querySelector<HTMLButtonElement>('[aria-pressed="true"]:enabled');
-    (selected ?? localMarket).focus();
+    (selected ?? (localSearch.value.trim() ? localSearch : localMarket)).focus();
     if (firstCatalogLoad) {
       firstCatalogLoad = false;
       void refreshCatalog(false).then((cached) => { if (cached) void refreshCatalog(true); });

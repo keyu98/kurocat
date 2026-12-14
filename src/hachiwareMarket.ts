@@ -1,6 +1,6 @@
 import type { OfficialOutfit } from './hachiwareOutfits';
 
-const PAGE_SIZE = 24;
+export const OUTFIT_PAGE_SIZE = 8;
 const ORIGINAL_AUTHOR = '桌宠原作者';
 
 export function marketAttribution(outfit: OfficialOutfit): string[] {
@@ -9,16 +9,29 @@ export function marketAttribution(outfit: OfficialOutfit): string[] {
     : [ORIGINAL_AUTHOR];
 }
 
-export function marketPage(outfits: readonly OfficialOutfit[], requested: number) {
-  const pages = Math.max(1, Math.ceil(outfits.length / PAGE_SIZE));
+export function outfitPage<T>(outfits: readonly T[], requested: number) {
+  const pages = Math.max(1, Math.ceil(outfits.length / OUTFIT_PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, requested));
-  const offset = (page - 1) * PAGE_SIZE;
+  const offset = (page - 1) * OUTFIT_PAGE_SIZE;
   return {
     page,
     pages,
-    outfits: outfits.slice(offset, offset + PAGE_SIZE),
+    outfits: outfits.slice(offset, offset + OUTFIT_PAGE_SIZE),
     label: outfits.length ? `${page} / ${pages} 页 · ${outfits.length} 套` : '没有匹配的装扮',
   };
+}
+
+export { outfitPage as marketPage };
+
+export function localOutfits<T extends { id: string; name: string; author?: string; source?: 'official' | 'community' }>(
+  outfits: readonly T[],
+  search: string,
+): T[] {
+  const query = search.trim().toLowerCase();
+  if (!query) return [...outfits];
+  return outfits.filter((outfit) =>
+    [outfit.name, outfit.id, outfit.source === 'community' ? outfit.author : undefined]
+      .some((value) => value?.toLowerCase().includes(query)));
 }
 
 export function marketOutfits(

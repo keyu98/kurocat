@@ -1459,7 +1459,8 @@ html.win7-ulw-mode .floating-side-menu {
 }
 
 .outfit-market-filters input,
-.outfit-market-filters select {
+.outfit-market-filters select,
+.outfit-local-filters input {
   min-width: 0;
   border: 1px solid #6b7280;
   border-radius: 6px;
@@ -1471,6 +1472,8 @@ html.win7-ulw-mode .floating-side-menu {
 
 .outfit-market-filters input { grid-column: 1 / -1; }
 .outfit-market-filters select { padding-inline: 2px; font-size: 11px; }
+.outfit-local-filters { margin: -2px 0 4px; }
+.outfit-local-filters input { width: 100%; box-sizing: border-box; font-size: 12px; }
 .outfit-batch { margin: 5px 0; }
 .outfit-batch [hidden], .outfit-market-pagination[hidden] { display: none; }
 .outfit-market-pagination {

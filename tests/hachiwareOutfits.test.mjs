@@ -13,6 +13,7 @@ function transpile(path) {
 const moduleUrl = (code) => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 const market = moduleUrl(transpile('../src/hachiwareMarket.ts'));
 const outfits = transpile('../src/hachiwareOutfits.ts').replace("'./hachiwareMarket'", JSON.stringify(market));
+const { OUTFIT_PAGE_SIZE, localOutfits, outfitPage } = await import(market);
 const {
   effectiveHachiwareOutfit, missingOfficialOutfits, officialOutfitAction, setInstalledOutfits,
   updatableOfficialOutfits, watchHachiwareHoliday,
@@ -150,4 +151,33 @@ test('midnight after a late installation and resuming a hidden window refresh th
   assert.deepEqual(changes, ['classic', winter.id]);
   window.dispatchEvent(new Event('pagehide'));
   assert.equal(pending, undefined);
+});
+
+test('local outfit search matches names, IDs, and community authors case-insensitively', () => {
+  const owned = [
+    { id: 'classic', name: '原版' },
+    { id: 'official-snail-raincoat', name: '蜗牛雨衣' },
+    { id: 'christmas', name: '圣诞装扮', source: 'official' },
+    { id: 'community-star', name: '星星斗篷', source: 'community', author: 'Chiikawa Fan' },
+  ];
+  assert.deepEqual(localOutfits(owned, '').map(({ id }) => id), owned.map(({ id }) => id));
+  assert.deepEqual(localOutfits(owned, '  雨衣 ').map(({ id }) => id), ['official-snail-raincoat']);
+  assert.deepEqual(localOutfits(owned, 'RAINCOAT').map(({ id }) => id), ['official-snail-raincoat']);
+  assert.deepEqual(localOutfits(owned, 'fan').map(({ id }) => id), ['community-star']);
+  assert.deepEqual(localOutfits(owned, '原版').map(({ id }) => id), ['classic']);
+  assert.deepEqual(localOutfits(owned, '不存在'), []);
+});
+
+test('outfit pages clamp to valid bounds and split by page size', () => {
+  const items = Array.from({ length: OUTFIT_PAGE_SIZE * 2 + 3 }, (_, index) => ({ id: `outfit-${index}` }));
+  const first = outfitPage(items, 1);
+  assert.deepEqual([first.page, first.pages, first.outfits.length, first.label],
+    [1, 3, OUTFIT_PAGE_SIZE, `1 / 3 页 · ${items.length} 套`]);
+  assert.equal(outfitPage(items, 0).page, 1);
+  assert.equal(outfitPage(items, 99).page, 3);
+  const last = outfitPage(items, 3);
+  assert.equal(last.outfits.length, 3);
+  assert.equal(OUTFIT_PAGE_SIZE, 8);
+  assert.equal(last.outfits[0].id, `outfit-${OUTFIT_PAGE_SIZE * 2}`);
+  assert.deepEqual(outfitPage([], 1), { page: 1, pages: 1, outfits: [], label: '没有匹配的装扮' });
 });
