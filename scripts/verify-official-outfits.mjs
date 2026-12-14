@@ -364,6 +364,12 @@ try {
     }
   };
   async function assertPeek(id) {
+    const standingHeadWidth = await desktop.evaluate(() => {
+      const engine = window.testEngine;
+      engine.camera.updateProjectionMatrix();
+      const head = window.testModel().projectHead(engine.camera);
+      return head[2] - head[0];
+    });
     for (const [edge, rx, ry] of [['left', .1, .5], ['right', .9, .5], ['top', .5, .1], ['bottom', .5, .9]]) {
       await desktop.evaluate((edge) => window.sendNative('kuro-edge-peek', edge), edge);
       await desktop.locator(`#pet-canvas-3d[data-edge-peek="${edge}"]`).waitFor();
@@ -381,8 +387,14 @@ try {
         const color = sleeve ? `#${sleeve.color.getHexString()}` : HACHIWARE.pawColor;
         const offsets = paws.map(({ style }) => edge === 'left' || edge === 'right'
           ? parseFloat(style.top) - height / 2 : parseFloat(style.left) - width / 2);
+        const peekMatrix = engine.camera.projectionMatrix.clone();
+        engine.camera.updateProjectionMatrix();
+        const rawHead = model.projectHead(engine.camera);
+        engine.camera.projectionMatrix.copy(peekMatrix);
         return {
           id: model.mountedOutfitKey.split(':')[0],
+          headWidth: rawHead[2] - rawHead[0],
+          outfitFits: Boolean(model.projectOutfitBounds(engine.camera)),
           anchorDelta: Math.hypot(expected[0] - actual[0], expected[1] - actual[1]),
           grips: paws.length === 2 && offsets[0] < 0 && offsets[1] > 0 && paws.every((paw, i) =>
             getComputedStyle(paw).getPropertyValue('--peek-paw-fill').trim() === color &&
@@ -391,6 +403,9 @@ try {
         };
       }, { edge, rx, ry });
       assert.equal(frame.id, id);
+      assert.ok(Math.abs(frame.headWidth / standingHeadWidth - 1) < .05,
+        `${id} keeps its standing head size on the ${edge} edge`);
+      assert.equal(frame.outfitFits, id !== 'classic');
       assert.ok(frame.anchorDelta < .025, `${id} keeps the bare-head cursor anchor on the ${edge} edge`);
       assert.ok(frame.grips && frame.hidden, `${id} has two matching grips straddling the face on the ${edge} edge`);
       if (captures) await desktop.screenshot({ path: join(captures, `${id}-${edge}.png`), omitBackground: true });

@@ -601,16 +601,23 @@ try {
   await page.locator('#context-menu').waitFor({ state: 'hidden' });
   assert.match(await page.locator('#collar-row').getAttribute('class'), /\bhidden\b/);
   assert.match(await page.locator('#swat-chance-row').getAttribute('class'), /\bhidden\b/);
+  const standingHeadWidth = await page.evaluate(() => {
+    advance(.2);
+    return g.desktopHeads()[0][2] - g.desktopHeads()[0][0];
+  });
   for (const edge of ['left', 'right', 'top', 'bottom']) {
-    await page.evaluate((edge) => {
+    const peekHeadWidth = await page.evaluate((edge) => {
       if (edge !== 'left') {
         window.peekBounds = [];
         sendNative('kuro-edge-peek', edge);
       }
       advance(.42);
+      return g.desktopHeads()[0][2] - g.desktopHeads()[0][0];
     }, edge);
     await page.locator(`#pet-canvas-3d[data-edge-peek="${edge}"]`).waitFor();
     await page.waitForFunction(() => peekBounds?.length === 1);
+    assert.ok(Math.abs(peekHeadWidth / standingHeadWidth - 1) < .05,
+      `Hachiware's head keeps its standing size on the ${edge} edge (${peekHeadWidth} vs ${standingHeadWidth})`);
     assert.equal(await page.locator('#edge-peek-paws .hachiware-peek:not([hidden]) > span').count(), 2);
     assert.deepEqual(await page.evaluate(() => g.hachiware.arms.map(({ mesh }) => mesh.visible)), [false, false],
       `The 3D front paws stay hidden while the two grips are shown on the ${edge} edge`);
