@@ -211,8 +211,8 @@ try {
   await menu.keyboard.press('ArrowRight');
   assert.equal(await marketTab.getAttribute('aria-selected'), 'true');
   assert.equal(await marketTab.evaluate((tab) => tab === document.activeElement), true);
-  await menu.getByText('1 / 13 页 · 300 套', { exact: true }).waitFor();
-  assert.equal(await cards.count(), 24);
+  await menu.getByText('1 / 38 页 · 300 套', { exact: true }).waitFor();
+  assert.equal(await cards.count(), 8);
   assert.equal(await menu.getByRole('button', { name: '上一页' }).isDisabled(), true);
 
   const mountedIds = () => cards.evaluateAll((items) => items.map((item) => item.dataset.officialOutfit));
@@ -220,22 +220,22 @@ try {
   await cards.first().scrollIntoViewIfNeeded();
   await menu.waitForFunction(() => document.querySelector('#official-outfits-list img')?.naturalWidth > 0);
   const firstThumbnails = new Set(thumbnailRequests);
-  assert.ok(firstThumbnails.size > 0 && firstThumbnails.size < 24);
+  assert.ok(firstThumbnails.size > 0 && firstThumbnails.size < 8);
   assert.ok([...firstThumbnails].every((name) => firstIds.includes(name.replace(/-\d+\.png$/, ''))));
   if (captures) await menu.screenshot({ path: join(captures, 'desktop-market-page1.png') });
 
   const next = menu.getByRole('button', { name: '下一页' });
   await next.focus();
   await menu.keyboard.press('Enter');
-  await menu.getByText('2 / 13 页 · 300 套', { exact: true }).waitFor();
-  assert.equal(await cards.count(), 24);
+  await menu.getByText('2 / 38 页 · 300 套', { exact: true }).waitFor();
+  assert.equal(await cards.count(), 8);
   assert.equal(await next.evaluate((control) => control === document.activeElement), true);
   const secondIds = await mountedIds();
   assert.ok(secondIds.every((id) => !firstIds.includes(id)));
   await cards.first().scrollIntoViewIfNeeded();
   await menu.waitForFunction(() => document.querySelector('#official-outfits-list img')?.naturalWidth > 0);
   const secondThumbnails = [...new Set(thumbnailRequests)].filter((name) => !firstThumbnails.has(name));
-  assert.ok(secondThumbnails.length > 0 && secondThumbnails.length < 24);
+  assert.ok(secondThumbnails.length > 0 && secondThumbnails.length < 8);
   assert.ok(secondThumbnails.every((name) => secondIds.includes(name.replace(/-\d+\.png$/, ''))));
   if (captures) await menu.screenshot({ path: join(captures, 'desktop-market-page2.png') });
 
