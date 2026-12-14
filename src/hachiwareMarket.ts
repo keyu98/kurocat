@@ -21,6 +21,8 @@ export function outfitPage<T>(outfits: readonly T[], requested: number) {
   };
 }
 
+export { outfitPage as marketPage };
+
 export function localOutfits<T extends { id: string; name: string; author?: string; source?: 'official' | 'community' }>(
   outfits: readonly T[],
   search: string,
