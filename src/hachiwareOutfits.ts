@@ -1,4 +1,5 @@
 import { OUTFIT_PAGE_SIZE, localOutfits, marketAttribution, marketOutfits, outfitPage, refreshMarketTags } from './hachiwareMarket';
+import { clampPercent, formatByteProgress, formatByteSize, setProgressBar } from './downloadProgress';
 
 const CLASSIC_OUTFIT = { id: 'classic', name: '原版' };
 const FALLBACK_THUMBNAIL = `data:image/svg+xml,${encodeURIComponent(
@@ -50,10 +51,23 @@ export interface MarketCatalog {
   fetchedAt: number;
 }
 
+export interface OutfitTransferProgress {
+  stage: 'downloading' | 'installing' | 'finished';
+  total: number;
+  completed: number;
+  currentId?: string | null;
+  currentName?: string | null;
+  downloadedBytes: number;
+  totalBytes: number;
+  currentDownloadedBytes: number;
+  currentTotalBytes: number;
+}
+
 export interface OutfitMenuActions {
   classicThumbnail: string;
   catalog(refresh: boolean): Promise<MarketCatalog>;
   transfer(targets: OfficialOutfit[]): Promise<{ failed: { id: string; error: string }[] }>;
+  onTransferProgress(listener: (progress: OutfitTransferProgress) => void): void;
   openGallery(outfitId?: string, submit?: boolean): Promise<unknown>;
   thumbnail(outfit: OfficialOutfit, local: boolean): Promise<string>;
 }
@@ -202,12 +216,16 @@ export function bindHachiwareOutfitMenu(
   const retry = marketPanel.querySelector<HTMLButtonElement>('#market-retry')!;
   const officialList = menu.querySelector<HTMLElement>('#official-outfits-list')!;
   const panelStatus = menu.querySelector<HTMLElement>('#outfit-panel-status')!;
+  const transferProgressBox = menu.querySelector<HTMLElement>('#outfit-transfer-progress')!;
+  const transferProgressLabel = menu.querySelector<HTMLElement>('#outfit-transfer-progress-label')!;
+  const transferProgressBar = menu.querySelector<HTMLElement>('#outfit-transfer-progress-bar')!;
   const galleryButtons = menu.querySelectorAll<HTMLButtonElement>('#local-outfits-gallery, #market-outfits-gallery');
   let settings: HachiwareOutfitSettings = {};
   let catalog: OfficialOutfit[] = [];
   let activeTab: 'local' | 'market' = 'local';
   let busy = false;
   let loading = false;
+  let transferProgress: OutfitTransferProgress | null = null;
   let firstCatalogLoad = true;
   let currentPage = 1;
   let localPage = 1;
@@ -330,9 +348,42 @@ export function bindHachiwareOutfitMenu(
   };
   const selectedSummary = (targets: OfficialOutfit[]) => {
     const bytes = targets.reduce((sum, outfit) => sum + outfit.bytes, 0);
-    const size = bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
-    return `${targets.length} 套 · ${size}`;
+    return `${targets.length} 套 · ${formatByteSize(bytes)}`;
   };
+
+  function renderTransferProgress(): void {
+    transferProgressBox.hidden = !transferProgress;
+    for (const button of officialList.querySelectorAll<HTMLButtonElement>('[data-market-action="primary"]')) {
+      if (button.dataset.idleLabel) button.textContent = button.dataset.idleLabel;
+    }
+    if (!transferProgress) return;
+    const { stage, total, completed, currentName, downloadedBytes, totalBytes, currentDownloadedBytes, currentTotalBytes } = transferProgress;
+    const percent = stage === 'installing' ? 100 : clampPercent(currentDownloadedBytes, currentTotalBytes);
+    const batchPercent = clampPercent(downloadedBytes, totalBytes);
+    if (stage === 'installing') {
+      transferProgressLabel.textContent = `正在安装 ${currentName ?? '装扮'}（${Math.min(completed + 1, total)}/${total}）…`;
+    } else {
+      const index = Math.min(completed + 1, total);
+      const detail = currentName ? `${currentName}（${index}/${total}）· ` : '';
+      transferProgressLabel.textContent = `正在下载 ${detail}${formatByteProgress(currentDownloadedBytes, currentTotalBytes)}`
+        + (total > 1 && batchPercent !== null ? ` · 总计 ${batchPercent}%` : '');
+    }
+    setProgressBar(transferProgressBar, percent);
+    if (transferProgress.currentId) {
+      const activeButton = officialList.querySelector<HTMLButtonElement>(
+        `[data-official-outfit="${CSS.escape(transferProgress.currentId)}"] [data-market-action="primary"]`,
+      );
+      if (activeButton) {
+        activeButton.dataset.idleLabel ??= activeButton.textContent ?? '';
+        activeButton.textContent = percent === null ? '下载中…' : `下载中 ${percent}%`;
+      }
+    }
+  }
+
+  official.onTransferProgress((progress) => {
+    transferProgress = progress.stage === 'finished' ? null : progress;
+    renderTransferProgress();
+  });
 
   function syncBatch(): void {
     const selected = selection(checked);

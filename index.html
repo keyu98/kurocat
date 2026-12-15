@@ -23,6 +23,9 @@
       <button class="update-toast-btn hidden" id="btn-toast-unlock" type="button">解锁</button>
       <button class="update-toast-btn secondary hidden" id="btn-toast-open" type="button">发布页</button>
       <button class="update-toast-close" id="btn-toast-close" type="button" title="关闭">×</button>
+      <div class="download-progress update-toast-progress" id="update-toast-progress" role="progressbar" aria-label="更新下载进度" hidden>
+        <div class="download-progress-fill"></div>
+      </div>
     </div>
 
     <div id="tail-picker-bar" class="tail-picker-bar hidden" role="dialog" aria-label="自定义尾巴按键">
@@ -306,6 +309,12 @@
                 <button type="button" class="outfit-action-btn" id="market-cancel">取消</button>
               </div>
               <button type="button" class="outfit-action-btn" id="market-retry" hidden>重试失败项</button>
+            </div>
+            <div class="outfit-transfer-progress" id="outfit-transfer-progress" hidden>
+              <div class="outfit-transfer-progress-label" id="outfit-transfer-progress-label" role="status"></div>
+              <div class="download-progress" id="outfit-transfer-progress-bar" role="progressbar" aria-label="装扮下载进度">
+                <div class="download-progress-fill"></div>
+              </div>
             </div>
             <nav class="outfit-market-pagination" aria-label="装扮市场分页" hidden>
               <button type="button" class="outfit-action-btn" id="market-prev" aria-controls="official-outfits-list" disabled>上一页</button>

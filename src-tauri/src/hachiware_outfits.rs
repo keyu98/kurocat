@@ -346,9 +346,9 @@ fn publish(app: &AppHandle, outfits: &[Outfit]) {
     }
 }
 
-fn fetch_model(entry: &Outfit) -> Result<Vec<u8>, String> {
+fn fetch_model(entry: &Outfit, on_chunk: impl FnMut(usize)) -> Result<Vec<u8>, String> {
     let url = format!("{BASE_URL}/{}-{}.glb", entry.id, entry.version);
-    let bytes = updater::fetch_bounded_https(&url, entry.bytes)?;
+    let bytes = updater::fetch_bounded_https_with_progress(&url, entry.bytes, on_chunk)?;
     if bytes.len() != entry.bytes || updater::sha256_hex(&bytes) != entry.sha256 {
         return Err("SHA-256 或文件大小校验失败".into());
     }
@@ -425,6 +425,24 @@ pub(crate) struct TransferResult {
     failed: Vec<TransferFailure>,
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OutfitTransferProgress {
+    stage: String,
+    total: usize,
+    completed: usize,
+    current_id: Option<String>,
+    current_name: Option<String>,
+    downloaded_bytes: u64,
+    total_bytes: u64,
+    current_downloaded_bytes: u64,
+    current_total_bytes: u64,
+}
+
+fn emit_transfer_progress(app: &AppHandle, progress: &OutfitTransferProgress) {
+    let _ = app.emit("kuro-outfit-transfer-progress", progress);
+}
+
 #[tauri::command]
 pub(crate) async fn transfer_market_outfits(app: AppHandle, targets: Vec<TransferRequest>) -> Result<TransferResult, String> {
     let mut seen = HashSet::new();
@@ -437,13 +455,52 @@ pub(crate) async fn transfer_market_outfits(app: AppHandle, targets: Vec<Transfe
         let _transfer = TRANSFERS.lock().unwrap();
         let catalog = read_catalog(true, false)?.outfits;
         let root = outfits_dir();
+        let total = targets.len();
+        let total_bytes = targets.iter().filter_map(|target| {
+            catalog.iter().find(|item|
+                item.id == target.id && item.version == target.version && item.sha256 == target.sha256
+            ).map(|entry| entry.bytes as u64)
+        }).sum::<u64>();
+        let mut progress = OutfitTransferProgress {
+            stage: "downloading".into(),
+            total,
+            completed: 0,
+            current_id: None,
+            current_name: None,
+            downloaded_bytes: 0,
+            total_bytes,
+            current_downloaded_bytes: 0,
+            current_total_bytes: 0,
+        };
+        emit_transfer_progress(&app, &progress);
+        let mut throttle = updater::ProgressThrottle::new(std::time::Duration::from_millis(100));
         let mut failed = Vec::new();
-        for target in targets {
+        for (index, target) in targets.into_iter().enumerate() {
+            let entry = catalog.iter().find(|item|
+                item.id == target.id && item.version == target.version && item.sha256 == target.sha256
+            );
+            progress.completed = index;
+            progress.current_id = Some(target.id.clone());
+            progress.current_name = entry.map(|item| item.name.clone());
+            progress.current_downloaded_bytes = 0;
+            progress.current_total_bytes = entry.map_or(0, |item| item.bytes as u64);
+            progress.stage = "downloading".into();
+            emit_transfer_progress(&app, &progress);
+
             let result = (|| {
-                let entry = catalog.iter().find(|item|
-                    item.id == target.id && item.version == target.version && item.sha256 == target.sha256
-                ).ok_or_else(|| "已下架或版本已变更，请刷新目录".to_string())?;
-                let bytes = fetch_model(entry)?;
+                let entry = entry.ok_or_else(|| "已下架或版本已变更，请刷新目录".to_string())?;
+                let bytes = fetch_model(entry, |count| {
+                    let count = count as u64;
+                    progress.downloaded_bytes = progress.downloaded_bytes.saturating_add(count);
+                    progress.current_downloaded_bytes = progress.current_downloaded_bytes.saturating_add(count);
+                    if throttle.should_emit(progress.downloaded_bytes, Some(total_bytes)) {
+                        emit_transfer_progress(&app, &progress);
+                    }
+                })?;
+                progress.downloaded_bytes = progress.downloaded_bytes.saturating_add(entry.bytes as u64 - progress.current_downloaded_bytes.min(entry.bytes as u64));
+                progress.current_downloaded_bytes = entry.bytes as u64;
+                progress.stage = "installing".into();
+                emit_transfer_progress(&app, &progress);
                 let png = if entry.thumbnail { fetch_thumbnail(entry).ok() } else { None };
                 let _guard = STORE.lock().unwrap();
                 let outfits = install_entry(&root, entry, &bytes, png.as_deref())?;
@@ -454,6 +511,12 @@ pub(crate) async fn transfer_market_outfits(app: AppHandle, targets: Vec<Transfe
                 failed.push(TransferFailure { id: target.id, error });
             }
         }
+        progress.stage = "finished".into();
+        progress.completed = total;
+        progress.current_id = None;
+        progress.current_name = None;
+        progress.downloaded_bytes = progress.downloaded_bytes.min(total_bytes);
+        emit_transfer_progress(&app, &progress);
         Ok(TransferResult { failed })
     }).await.map_err(|e| e.to_string())?
 }

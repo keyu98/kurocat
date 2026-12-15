@@ -1025,6 +1025,32 @@ html.win7-ulw-mode #facing-angle-row {
   background: rgba(255, 92, 92, 0.25);
 }
 
+.download-progress {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.download-progress[hidden],
+.outfit-transfer-progress[hidden] {
+  display: none;
+}
+
+.download-progress-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: #c8f538;
+  transition: width 0.16s linear;
+}
+
+.download-progress.indeterminate .download-progress-fill {
+  width: 35%;
+  animation: downloadProgressSlide 1.1s ease-in-out infinite;
+}
+
 .update-toast {
   position: fixed;
   top: 10px;
@@ -1034,7 +1060,8 @@ html.win7-ulw-mode #facing-angle-row {
   align-items: center;
   gap: 7px;
   max-width: calc(100vw - 20px);
-  padding: 6px 8px 6px 11px;
+  padding: 6px 8px 8px 11px;
+  overflow: hidden;
   border-radius: 999px;
   background: rgba(20, 22, 28, 0.92);
   border: 1px solid rgba(200, 245, 56, 0.5);
@@ -1045,6 +1072,15 @@ html.win7-ulw-mode #facing-angle-row {
   line-height: 1.2;
   z-index: 9998;
   animation: toastPop 0.2s ease-out;
+}
+
+.update-toast-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  border-radius: 0;
 }
 
 .update-toast.hidden {
@@ -1145,6 +1181,27 @@ html.win7-ulw-mode #facing-angle-row {
   to {
     opacity: 1;
     transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes downloadProgressSlide {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .download-progress-fill {
+    transition: none;
+  }
+
+  .download-progress.indeterminate .download-progress-fill {
+    width: 100%;
+    animation: none;
+    opacity: 0.55;
   }
 }
 
@@ -1314,11 +1371,13 @@ html.win7-ulw-mode .floating-side-menu {
 }
 
 .footer-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   padding: 6.5px 9px;
+  overflow: hidden;
   border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.05);
@@ -1327,6 +1386,15 @@ html.win7-ulw-mode .floating-side-menu {
   font-weight: 600;
   cursor: pointer;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.footer-update-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  border-radius: 0;
 }
 
 .footer-btn:hover {
@@ -1492,6 +1560,21 @@ html.win7-ulw-mode .floating-side-menu {
 }
 .outfit-market-pagination button { flex-shrink: 0; }
 #market-confirmation { margin: 5px 0; }
+.outfit-transfer-progress {
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(200, 245, 56, 0.28);
+  border-radius: 7px;
+  background: rgba(200, 245, 56, 0.06);
+}
+
+.outfit-transfer-progress-label {
+  margin-bottom: 5px;
+  overflow-wrap: anywhere;
+  color: #e5e7eb;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
 .outfit-market-card-actions { align-items: center; }
 .outfit-market-card-actions input[type="checkbox"] { margin: 2px 5px; }
 .outfit-market-state { display: block; overflow-wrap: anywhere; }
@@ -1935,4 +2018,25 @@ html.hachiware-menu-theme .outfit-thumb {
   border: 1px solid #e0d4cc;
   border-radius: 9px;
   background: #fff;
+}
+
+html.hachiware-menu-theme .download-progress {
+  background: #e6ddd5;
+}
+
+html.hachiware-menu-theme .download-progress-fill {
+  background: #4d84b8;
+}
+
+html.hachiware-menu-theme .footer-btn.update-ready .download-progress {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+html.hachiware-menu-theme .outfit-transfer-progress {
+  border: 1.5px dashed var(--hw-blue-line);
+  background: var(--hw-blue-soft);
+}
+
+html.hachiware-menu-theme .outfit-transfer-progress-label {
+  color: var(--hw-ink);
 }

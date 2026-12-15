@@ -96,6 +96,10 @@ pub struct UpdateProgressEvent {
     pub stage: String,
     pub message: String,
     pub info: Option<UpdateInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downloaded_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -501,8 +505,16 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     hash.finish_hex()
 }
 
-#[cfg(windows)]
 pub(crate) fn fetch_bounded_https(url: &str, limit: usize) -> Result<Vec<u8>, String> {
+    fetch_bounded_https_with_progress(url, limit, |_| {})
+}
+
+#[cfg(windows)]
+pub(crate) fn fetch_bounded_https_with_progress(
+    url: &str,
+    limit: usize,
+    mut on_chunk: impl FnMut(usize),
+) -> Result<Vec<u8>, String> {
     if !url.starts_with("https://") {
         return Err("装扮下载需要 HTTPS".into());
     }
@@ -512,13 +524,18 @@ pub(crate) fn fetch_bounded_https(url: &str, limit: usize) -> Result<Vec<u8>, St
             return Err("下载的装扮文件过大".into());
         }
         bytes.extend_from_slice(chunk);
+        on_chunk(chunk.len());
         Ok(())
     })?;
     Ok(bytes)
 }
 
 #[cfg(not(windows))]
-pub(crate) fn fetch_bounded_https(url: &str, limit: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn fetch_bounded_https_with_progress(
+    url: &str,
+    limit: usize,
+    mut on_chunk: impl FnMut(usize),
+) -> Result<Vec<u8>, String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
 
@@ -531,8 +548,23 @@ pub(crate) fn fetch_bounded_https(url: &str, limit: usize) -> Result<Vec<u8>, St
         .spawn()
         .map_err(|e| format!("无法启动装扮下载：{e}"))?;
     let mut bytes = Vec::new();
-    let read = download.stdout.take().expect("piped stdout")
-        .take(limit as u64 + 1).read_to_end(&mut bytes);
+    let read = (|| -> std::io::Result<()> {
+        let mut stdout = download.stdout.take().expect("piped stdout");
+        let mut chunk = [0u8; 16 * 1024];
+        loop {
+            let count = stdout.read(&mut chunk)?;
+            if count == 0 {
+                break;
+            }
+            if count > limit - bytes.len() {
+                bytes.resize(limit + 1, 0);
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+            on_chunk(count);
+        }
+        Ok(())
+    })();
     if read.is_err() || bytes.len() > limit {
         let _ = download.kill();
     }
@@ -951,6 +983,54 @@ fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, info:
             stage: stage.to_string(),
             message: message.into(),
             info,
+            downloaded_bytes: None,
+            total_bytes: None,
+        },
+    );
+}
+
+pub(crate) fn download_percent(downloaded: u64, total: Option<u64>) -> Option<u8> {
+    let total = total.filter(|&value| value > 0)?;
+    Some(((downloaded.min(total) as u128 * 100) / total as u128) as u8)
+}
+
+pub(crate) struct ProgressThrottle {
+    last_emit: Option<std::time::Instant>,
+    min_interval: std::time::Duration,
+}
+
+impl ProgressThrottle {
+    pub(crate) fn new(min_interval: std::time::Duration) -> Self {
+        Self { last_emit: None, min_interval }
+    }
+
+    pub(crate) fn should_emit(&mut self, downloaded: u64, total: Option<u64>) -> bool {
+        let finished = total.is_some_and(|value| value > 0 && downloaded >= value);
+        if !finished && self.last_emit.is_some_and(|at| at.elapsed() < self.min_interval) {
+            return false;
+        }
+        self.last_emit = Some(std::time::Instant::now());
+        true
+    }
+}
+
+fn emit_update_download_progress(app: &AppHandle, info: &UpdateInfo, downloaded: u64, throttle: &mut ProgressThrottle) {
+    let total = info.asset_size.filter(|&size| size > 0);
+    if !throttle.should_emit(downloaded, total) {
+        return;
+    }
+    let message = match download_percent(downloaded, total) {
+        Some(percent) => format!("正在下载 v{} ({}%)", info.latest_version, percent),
+        None => format!("正在下载 v{}...", info.latest_version),
+    };
+    let _ = app.emit(
+        "kuro-update-status",
+        UpdateProgressEvent {
+            stage: "downloading".to_string(),
+            message,
+            info: Some(info.clone()),
+            downloaded_bytes: Some(downloaded),
+            total_bytes: total,
         },
     );
 }
@@ -1003,9 +1083,10 @@ pub fn open_url_in_browser(url: &str) {
 
 #[cfg(windows)]
 fn download_and_verify_windows(
+    app: &AppHandle,
+    info: &UpdateInfo,
     url: &str,
     dest: &Path,
-    expected_sha256: Option<&str>,
 ) -> Result<(), String> {
     use std::io::Write;
 
@@ -1017,12 +1098,15 @@ fn download_and_verify_windows(
     let ua = format!("KuroCat/{}", CURRENT_VERSION);
     let mut hasher = Sha256::new();
     let mut total_bytes: u64 = 0;
+    let mut throttle = ProgressThrottle::new(std::time::Duration::from_millis(100));
+    emit_update_download_progress(app, info, 0, &mut throttle);
 
     let download_res = winhttp_client::get_stream(url, &ua, None, 180_000, |chunk| {
         file.write_all(chunk)
             .map_err(|e| format!("写入安装包失败: {}", e))?;
         hasher.update(chunk);
         total_bytes += chunk.len() as u64;
+        emit_update_download_progress(app, info, total_bytes, &mut throttle);
         Ok(())
     });
 
@@ -1037,7 +1121,7 @@ fn download_and_verify_windows(
         return Err("下载文件不完整".to_string());
     }
 
-    if let Some(expected) = expected_sha256 {
+    if let Some(expected) = info.asset_sha256.as_deref() {
         let expected_clean = expected.trim().to_ascii_lowercase();
         if !expected_clean.is_empty() {
             let actual = hasher.finish_hex();
@@ -1090,13 +1174,6 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<bool, St
         .as_deref()
         .unwrap_or("KuroCat-update.exe");
 
-    emit_progress(
-        app,
-        "downloading",
-        format!("正在下载 v{}...", info.latest_version),
-        Some(info.clone()),
-    );
-
     let is_setup_installer = asset_name.to_ascii_lowercase().ends_with("-setup.exe");
     let temp_dir = if is_setup_installer {
         std::env::temp_dir().join("kurocat-updates")
@@ -1107,7 +1184,7 @@ fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<bool, St
     let safe_name = asset_name.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_");
     let target_file = temp_dir.join(safe_name);
 
-    if let Err(error) = download_and_verify_windows(url, &target_file, info.asset_sha256.as_deref())
+    if let Err(error) = download_and_verify_windows(app, info, url, &target_file)
     {
         let _ = std::fs::remove_dir(&temp_dir);
         return Err(error);
@@ -1271,14 +1348,8 @@ fn stage_macos_update(
 ) -> Result<(), String> {
     use std::{fs, process::Command};
 
-    emit_progress(
-        app,
-        "downloading",
-        format!("正在下载 macOS v{}...", info.latest_version),
-        Some(info.clone()),
-    );
     let archive = temp_dir.join("update.app.tar.gz");
-    let download = Command::new("/usr/bin/curl")
+    let mut download = Command::new("/usr/bin/curl")
         .args([
             "-fsSL",
             "--connect-timeout",
@@ -1289,11 +1360,31 @@ fn stage_macos_update(
         ])
         .arg(&archive)
         .arg(url)
-        .output()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .map_err(|e| format!("下载失败: {e}"))?;
-    if !download.status.success() {
-        return Err("下载 macOS 更新包失败".to_string());
+    let mut throttle = ProgressThrottle::new(std::time::Duration::from_millis(120));
+    emit_update_download_progress(app, info, 0, &mut throttle);
+    loop {
+        match download.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return Err("下载 macOS 更新包失败".to_string());
+                }
+                break;
+            }
+            Ok(None) => {
+                let downloaded = fs::metadata(&archive).map(|meta| meta.len()).unwrap_or(0);
+                emit_update_download_progress(app, info, downloaded, &mut throttle);
+                std::thread::sleep(std::time::Duration::from_millis(120));
+            }
+            Err(e) => return Err(format!("等待下载完成失败: {e}")),
+        }
     }
+    let downloaded = fs::metadata(&archive).map(|meta| meta.len()).unwrap_or(0);
+    emit_update_download_progress(app, info, downloaded, &mut throttle);
 
     if let Some(expected) = info.asset_sha256.as_deref() {
         emit_progress(
@@ -1735,6 +1826,35 @@ mod tests {
         assert_eq!(host2, "127.0.0.1");
         assert_eq!(port2, 8080);
         assert_eq!(path2, "/dl?v=1");
+    }
+
+    #[test]
+    fn update_progress_event_serializes_camel_case_bytes() {
+        assert_eq!(download_percent(0, Some(200)), Some(0));
+        assert_eq!(download_percent(50, Some(200)), Some(25));
+        assert_eq!(download_percent(250, Some(200)), Some(100));
+        assert_eq!(download_percent(50, Some(0)), None);
+        assert_eq!(download_percent(50, None), None);
+
+        let mut throttle = ProgressThrottle::new(std::time::Duration::from_secs(60));
+        assert!(throttle.should_emit(0, Some(100)));
+        assert!(!throttle.should_emit(50, Some(100)));
+        assert!(throttle.should_emit(100, Some(100)));
+
+        let event = UpdateProgressEvent {
+            stage: "downloading".into(),
+            message: "正在下载 v5.5.0 (50%)".into(),
+            info: None,
+            downloaded_bytes: Some(1024),
+            total_bytes: Some(2048),
+        };
+        let json = serde_json::to_value(&event).unwrap();
+        assert_eq!(json["downloadedBytes"], 1024);
+        assert_eq!(json["totalBytes"], 2048);
+        let legacy: UpdateProgressEvent =
+            serde_json::from_str(r#"{"stage":"downloading","message":"下载中"}"#).unwrap();
+        assert_eq!(legacy.downloaded_bytes, None);
+        assert_eq!(legacy.total_bytes, None);
     }
 
     #[test]

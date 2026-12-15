@@ -148,7 +148,10 @@ try {
         if (cmd === 'check_for_update') return window.testUpdate;
         if (cmd === 'install_update') {
           window.installCalls.push(args);
-          window.sendNative('kuro-update-status', { stage: 'downloading', message: '正在下载', info: window.testUpdate });
+          window.sendNative('kuro-update-status', {
+            stage: 'downloading', message: '正在下载', info: window.testUpdate,
+            downloadedBytes: 1048576, totalBytes: 4194304,
+          });
           return null;
         }
         if (cmd === 'open_context_menu') throw new Error('Use the inline menu in Chromium');
@@ -1437,7 +1440,11 @@ try {
   await page.evaluate(() => sendNative('kuro-update-status', { stage: 'available', info: testUpdate }));
   await page.locator('#btn-toast-install').click();
   assert.deepEqual(await page.evaluate(() => installCalls), [{ version: '5.1.2' }]);
+  assert.equal(await page.locator('#update-toast-progress').isVisible(), true);
+  assert.equal(await page.locator('#update-toast-progress').getAttribute('aria-valuenow'), '25');
+  assert.equal(await page.locator('#update-toast-progress .download-progress-fill').evaluate((el) => el.style.width), '25%');
   await page.evaluate(() => sendNative('kuro-update-status', { stage: 'install_error', message: 'SHA-256 校验失败', info: testUpdate }));
+  assert.equal(await page.locator('#update-toast-progress').isHidden(), true);
   assert.match(await page.locator('#update-toast-text').textContent(), /SHA-256 校验失败/);
   await page.locator('#btn-toast-install').click();
   assert.equal(await page.evaluate(() => installCalls.length), 2);
