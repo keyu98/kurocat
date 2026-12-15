@@ -319,8 +319,7 @@ function syncUI(): void {
 
   const headerEl = document.getElementById('menu-header');
   if (headerEl && activeCat) {
-    const emoji = isHachiware ? '' : `${activeCat.emoji || '🐱'} `;
-    headerEl.textContent = `${emoji}KuroCat ${activeCat.name}`;
+    headerEl.textContent = isHachiware ? activeCat.name : `${activeCat.emoji || '🐱'} KuroCat ${activeCat.name}`;
     headerEl.style.color = isHachiware ? 'var(--hw-ink)' : activeCat.accentColor || '#c8f538';
   }
 }

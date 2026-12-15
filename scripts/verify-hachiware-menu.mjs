@@ -84,6 +84,7 @@ try {
 
   const standalone = await openMenu('hachiware', 1463, 'hachiware');
   assert.equal(await standalone.evaluate(() => document.documentElement.classList.contains('hachiware-menu-theme')), true);
+  assert.equal((await standalone.locator('#menu-header').textContent())?.trim(), '小八');
   if (outDir) await standalone.screenshot({ path: join(outDir, 'menu-hachiware-appearance.png'), omitBackground: true });
   await standalone.locator('[data-tab="system"]').click();
   if (outDir) await standalone.screenshot({ path: join(outDir, 'menu-hachiware-system.png'), omitBackground: true });
