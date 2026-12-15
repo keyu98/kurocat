@@ -1931,16 +1931,6 @@ html.hachiware-menu-theme .footer-btn.danger:hover {
   color: #412521;
 }
 
-.pill-icon {
-  vertical-align: -1.5px;
-}
-
-.tail-pick-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
 html.hachiware-menu-theme .outfit-thumb {
   border: 1px solid #e0d4cc;
   border-radius: 9px;
