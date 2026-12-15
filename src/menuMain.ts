@@ -266,6 +266,8 @@ function syncUI(): void {
   }
 
   const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
+  const isHachiware = activeCat?.id === HACHIWARE.id;
+  document.documentElement.classList.toggle('hachiware-menu-theme', isHachiware);
   renderBreedPills();
 
   const renderMode = resolveCatRenderMode(settings.catBreed, settings.renderMode);
@@ -317,9 +319,9 @@ function syncUI(): void {
 
   const headerEl = document.getElementById('menu-header');
   if (headerEl && activeCat) {
-    const emoji = activeCat.emoji || '🐱';
-    headerEl.textContent = `${emoji} KuroCat ${activeCat.name}`;
-    headerEl.style.color = activeCat.accentColor || '#c8f538';
+    const emoji = isHachiware ? '' : `${activeCat.emoji || '🐱'} `;
+    headerEl.textContent = `${emoji}KuroCat ${activeCat.name}`;
+    headerEl.style.color = isHachiware ? 'var(--hw-ink)' : activeCat.accentColor || '#c8f538';
   }
 }
 

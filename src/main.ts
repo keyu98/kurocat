@@ -487,11 +487,13 @@ function syncMenuUI(): void {
   document.getElementById('btn-toggle-hide-hachiware-desk-props')?.setAttribute('aria-pressed', String(Boolean(settings.hideHachiwareDeskProps)));
   document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
 
+  document.documentElement.classList.toggle('hachiware-menu-theme', activeCat?.id === HACHIWARE.id);
   const headerEl = document.getElementById('menu-header');
   if (headerEl && activeCat) {
-    const emoji = activeCat.emoji || '🐱';
-    headerEl.textContent = `${emoji} KuroCat ${activeCat.name}`;
-    headerEl.style.color = activeCat.accentColor || '#c8f538';
+    const isHachiware = activeCat.id === HACHIWARE.id;
+    const emoji = isHachiware ? '' : `${activeCat.emoji || '🐱'} `;
+    headerEl.textContent = `${emoji}KuroCat ${activeCat.name}`;
+    headerEl.style.color = isHachiware ? 'var(--hw-ink)' : activeCat.accentColor || '#c8f538';
   }
 
   engine.showKeyBubbles = settings.showKeyBubbles;
