@@ -10,6 +10,7 @@
     "test:tudou:browser": "node scripts/verify-head-pat-swat.mjs --tudou",
     "test:duo:browser": "node scripts/verify-duo-cooperation.mjs",
     "test:hachiware:browser": "node scripts/verify-duo-cooperation.mjs --hachiware",
+    "test:hachiware:menu": "node scripts/verify-hachiware-menu.mjs",
     "test:wand": "node --test tests/featherWand.test.mjs",
     "preview:tudou:reference": "node scripts/compare-tudou-reference.mjs",
     "preview:hachiware": "node scripts/preview-hachiware.mjs",
