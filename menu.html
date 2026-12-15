@@ -299,6 +299,9 @@
         <div class="footer-update">
           <button class="footer-btn" data-action="check-update" id="btn-check-update" type="button" data-update-menu>
             <span id="update-hint">检查更新 v5.1.0</span>
+            <span class="download-progress footer-update-progress" id="menu-update-progress" role="progressbar" aria-label="更新下载进度" hidden>
+              <span class="download-progress-fill"></span>
+            </span>
           </button>
           <button class="footer-release-icon" data-action="open-hachiware-release" type="button" title="打开小八发布页" aria-label="打开小八发布页">
             <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -360,6 +363,12 @@
                 <button type="button" class="outfit-action-btn" id="market-cancel">取消</button>
               </div>
               <button type="button" class="outfit-action-btn" id="market-retry" hidden>重试失败项</button>
+            </div>
+            <div class="outfit-transfer-progress" id="outfit-transfer-progress" hidden>
+              <div class="outfit-transfer-progress-label" id="outfit-transfer-progress-label" role="status"></div>
+              <div class="download-progress" id="outfit-transfer-progress-bar" role="progressbar" aria-label="装扮下载进度">
+                <div class="download-progress-fill"></div>
+              </div>
             </div>
             <nav class="outfit-market-pagination" aria-label="装扮市场分页" hidden>
               <button type="button" class="outfit-action-btn" id="market-prev" aria-controls="official-outfits-list" disabled>上一页</button>

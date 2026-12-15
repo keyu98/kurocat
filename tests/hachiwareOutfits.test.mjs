@@ -12,7 +12,10 @@ function transpile(path) {
 
 const moduleUrl = (code) => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 const market = moduleUrl(transpile('../src/hachiwareMarket.ts'));
-const outfits = transpile('../src/hachiwareOutfits.ts').replace("'./hachiwareMarket'", JSON.stringify(market));
+const downloadProgress = moduleUrl(transpile('../src/downloadProgress.ts'));
+const outfits = transpile('../src/hachiwareOutfits.ts')
+  .replace("'./hachiwareMarket'", JSON.stringify(market))
+  .replace("'./downloadProgress'", JSON.stringify(downloadProgress));
 const { OUTFIT_PAGE_SIZE, localOutfits, outfitPage } = await import(market);
 const {
   effectiveHachiwareOutfit, missingOfficialOutfits, officialOutfitAction, setInstalledOutfits,

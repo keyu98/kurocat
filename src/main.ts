@@ -27,6 +27,7 @@ import type { ScreenEdge } from './screenEdgePeek';
 import { createEdgePeekView } from './edgePeekView';
 import { toggleFeatherWand } from './wandMenu';
 import { bindFacingAngleSlider } from './facingAngleSlider';
+import { clampPercent, formatByteProgress, setProgressBar, type ByteProgress } from './downloadProgress';
 
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
@@ -94,7 +95,7 @@ interface UpdateInfo {
   notesSummary: string;
 }
 
-interface UpdateProgressEvent {
+interface UpdateProgressEvent extends ByteProgress {
   stage: string;
   message: string;
   info: UpdateInfo | null;
@@ -126,6 +127,7 @@ function saveDismissedVersion(version: string): void {
 let appVersion = '5.1.0';
 let latestUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
+let updateDownload: (ByteProgress & { stage?: string }) | null = null;
 let dismissedVersion: string | null = loadDismissedVersion();
 let currentToastKind: 'update' | 'transient' | null = null;
 let toastAutoHideTimer: number | null = null;
@@ -214,6 +216,7 @@ const syncMouseRestSlider = bindMouseRestSlider(
 );
 const updateToastEl = document.getElementById('update-toast') as HTMLDivElement;
 const updateToastTextEl = document.getElementById('update-toast-text') as HTMLSpanElement;
+const updateToastProgressEl = document.getElementById('update-toast-progress') as HTMLElement;
 const btnToastInstallEl = document.getElementById('btn-toast-install') as HTMLButtonElement;
 const btnToastUnlockEl = document.getElementById('btn-toast-unlock') as HTMLButtonElement;
 const btnToastOpenEl = document.getElementById('btn-toast-open') as HTMLButtonElement;
@@ -796,6 +799,7 @@ function hideUpdateToast(restorePendingUpdate = false): void {
   if (restorePendingUpdate && prevKind === 'transient' && showPendingUpdateToast()) {
     return;
   }
+  updateToastProgressEl.hidden = true;
   if (!updateToastEl.classList.contains('hidden')) {
     updateToastEl.classList.add('hidden');
     void invoke('set_update_banner_open', { open: false });
@@ -812,6 +816,7 @@ function showUpdateToast(
     autoHideMs?: number;
     busy?: boolean;
     kind?: 'update' | 'transient';
+    progress?: ByteProgress | null;
   } = {},
 ): void {
   if (toastAutoHideTimer !== null) {
@@ -820,6 +825,11 @@ function showUpdateToast(
   }
   currentToastKind = options.kind ?? 'transient';
   updateToastTextEl.textContent = text;
+  if (options.progress) {
+    setProgressBar(updateToastProgressEl, clampPercent(options.progress.downloadedBytes ?? 0, options.progress.totalBytes));
+  } else {
+    updateToastProgressEl.hidden = true;
+  }
   btnToastInstallEl.classList.toggle('hidden', !options.showInstall);
   btnToastInstallEl.disabled = Boolean(options.busy);
   btnToastUnlockEl.classList.toggle('hidden', !options.showUnlock);
@@ -845,12 +855,14 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
   switch (ev.stage) {
     case 'checking':
       updateBusy = true;
+      updateDownload = null;
       setUpdateHint('检测中...');
       showUpdateToast('🔍 正在检查新版本...', { busy: true, kind: 'transient' });
       break;
     case 'available':
     case 'manual_available':
       updateBusy = false;
+      updateDownload = null;
       if (latestUpdateInfo?.hasUpdate) {
         const ver = latestUpdateInfo.latestVersion;
         setUpdateHint(`⬆ v${ver}`, 'ready');
@@ -865,24 +877,40 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       break;
     case 'up_to_date':
       updateBusy = false;
+      updateDownload = null;
       setUpdateHint(`✓ v${appVersion}`);
       showUpdateToast(`✓ 已是最新版本 v${appVersion}`, { autoHideMs: 2600, kind: 'transient' });
       break;
     case 'opened':
       updateBusy = false;
+      updateDownload = null;
       setUpdateHint(`v${appVersion}`);
       showUpdateToast(ev.message, { autoHideMs: 2600, kind: 'transient' });
       break;
     case 'downloading':
     case 'verifying':
-    case 'installing':
+    case 'installing': {
       updateBusy = true;
-      setUpdateHint('更新中...', 'ready');
-      showUpdateToast(`⏳ ${ev.message}`, { busy: true, kind: 'transient' });
+      updateDownload = {
+        stage: ev.stage,
+        downloadedBytes: ev.downloadedBytes ?? updateDownload?.downloadedBytes ?? 0,
+        totalBytes: ev.totalBytes ?? latestUpdateInfo?.assetSize ?? updateDownload?.totalBytes,
+      };
+      const version = latestUpdateInfo?.latestVersion ?? '';
+      const hint = ev.stage === 'downloading'
+        ? `下载中 ${formatByteProgress(updateDownload.downloadedBytes ?? 0, updateDownload.totalBytes)}`
+        : ev.stage === 'verifying' ? '校验中...' : '安装中...';
+      setUpdateHint(hint, 'ready');
+      const text = ev.stage === 'downloading'
+        ? `⏳ 正在下载 v${version} · ${formatByteProgress(updateDownload.downloadedBytes ?? 0, updateDownload.totalBytes)}`
+        : `⏳ ${ev.message}`;
+      showUpdateToast(text, { busy: true, kind: 'transient', progress: updateDownload });
       break;
+    }
     case 'error':
     case 'install_error':
       updateBusy = false;
+      updateDownload = null;
       setUpdateHint(ev.stage === 'install_error' ? '更新失败' : '检查失败', 'error');
       showUpdateToast(`⚠ ${ev.message}`, {
         showInstall: ev.stage === 'install_error' && Boolean(latestUpdateInfo?.downloadUrl),
@@ -897,8 +925,12 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
 async function triggerInstallUpdate(): Promise<void> {
   if (updateBusy || !latestUpdateInfo?.hasUpdate || !latestUpdateInfo.downloadUrl) return;
   updateBusy = true;
+  updateDownload = { stage: 'downloading', downloadedBytes: 0, totalBytes: latestUpdateInfo.assetSize };
   closeContextMenu();
-  showUpdateToast(`⏳ 正在下载 v${latestUpdateInfo.latestVersion}...`, { busy: true });
+  showUpdateToast(`⏳ 正在下载 v${latestUpdateInfo.latestVersion} · ${formatByteProgress(0, latestUpdateInfo.assetSize)}`, {
+    busy: true,
+    progress: updateDownload,
+  });
   setUpdateHint('下载中...', 'ready');
   try {
     await invoke('install_update', { version: latestUpdateInfo.latestVersion });

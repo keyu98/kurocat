@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import classicOutfitIcon from './assets/hachiware/classic.png';
-import { setInstalledOutfits, type OfficialOutfit, type OutfitMenuActions, type MarketCatalog } from './hachiwareOutfits';
+import { setInstalledOutfits, type OfficialOutfit, type OutfitMenuActions, type MarketCatalog, type OutfitTransferProgress } from './hachiwareOutfits';
 
 const OFFICIAL_OUTFIT_ASSETS = 'https://kyle-z.com/chiikawa-hachiware/outfits';
 const thumbnailUrls = new Map<string, Promise<string>>();
@@ -12,6 +12,14 @@ export const officialOutfitActions: OutfitMenuActions = {
   transfer: (targets) => invoke('transfer_market_outfits', {
     targets: targets.map(({ id, version, sha256 }) => ({ id, version, sha256 })),
   }),
+  onTransferProgress(listener) {
+    if (!isTauri()) return;
+    void listen<OutfitTransferProgress>('kuro-outfit-transfer-progress', (event) => listener(event.payload))
+      .then((unlisten) => {
+        window.addEventListener('pagehide', () => unlisten(), { once: true });
+      })
+      .catch((error) => console.warn('无法订阅装扮下载进度', error));
+  },
   openGallery: (outfitId, submit) => invoke('open_official_outfit_gallery', { outfitId: outfitId ?? null, submit: submit ?? false }),
   thumbnail(outfit: OfficialOutfit, local: boolean): Promise<string> {
     if (!isTauri() || !local) {

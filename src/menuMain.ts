@@ -12,6 +12,7 @@ import type { KeyboardLayoutId } from './keyboardLayout';
 import { bindFacingAngleSlider } from './facingAngleSlider';
 import { bindMouseRestSlider } from './mouseRestSlider';
 import { bindScreenshotMenu } from './screenshotMenu';
+import { clampPercent, formatByteProgress, setProgressBar, type ByteProgress } from './downloadProgress';
 
 interface AppSettings extends HachiwareOutfitSettings {
   x: number | null;
@@ -57,7 +58,7 @@ interface UpdateInfo {
   notesSummary: string;
 }
 
-interface UpdateProgressEvent {
+interface UpdateProgressEvent extends ByteProgress {
   stage: 'checking' | 'available' | 'manual_available' | 'up_to_date' | 'downloading' | 'verifying' | 'installing' | 'opened' | 'error' | 'install_error';
   message: string;
   info?: UpdateInfo | null;
@@ -109,6 +110,7 @@ let sliderDragging = false;
 let currentAppVersion = '5.1.0';
 let cachedUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
+let updateDownload: (ByteProgress & { stage?: 'downloading' | 'verifying' | 'installing' }) | null = null;
 let activeTab: MenuTabId = 'appearance';
 
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
@@ -133,6 +135,7 @@ const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanEl
 const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
 const btnObsHideEl = document.getElementById('btn-obs-hide') as HTMLButtonElement;
 const btnCheckUpdateEl = document.getElementById('btn-check-update') as HTMLButtonElement | null;
+const menuUpdateProgressEl = document.getElementById('menu-update-progress') as HTMLElement | null;
 
 function switchTab(nextTab: MenuTabId): void {
   activeTab = nextTab;
@@ -155,8 +158,23 @@ function renderFooterUpdateState(customLabel?: string, ready = false): void {
   if (btnCheckUpdateEl) {
     btnCheckUpdateEl.classList.toggle('update-ready', isReady);
   }
+  if (menuUpdateProgressEl) {
+    if (updateDownload) {
+      setProgressBar(menuUpdateProgressEl, clampPercent(updateDownload.downloadedBytes ?? 0, updateDownload.totalBytes));
+    } else {
+      menuUpdateProgressEl.hidden = true;
+    }
+  }
   if (!hint) return;
-  if (customLabel) {
+  if (updateDownload) {
+    if (updateDownload.stage === 'installing') {
+      hint.textContent = '正在安装并重启…';
+    } else if (updateDownload.stage === 'verifying') {
+      hint.textContent = '正在校验安装包…';
+    } else {
+      hint.textContent = `下载中 ${formatByteProgress(updateDownload.downloadedBytes ?? 0, updateDownload.totalBytes)}`;
+    }
+  } else if (customLabel) {
     hint.textContent = customLabel;
   } else if (cachedUpdateInfo?.hasUpdate) {
     hint.textContent = cachedUpdateInfo.downloadUrl
@@ -414,12 +432,14 @@ async function triggerManualUpdateCheck(): Promise<void> {
   if (cachedUpdateInfo?.hasUpdate) {
     if (cachedUpdateInfo.downloadUrl) {
       updateBusy = true;
-      renderFooterUpdateState(`下载 v${cachedUpdateInfo.latestVersion}...`, true);
+      updateDownload = { stage: 'downloading', downloadedBytes: 0, totalBytes: cachedUpdateInfo.assetSize };
+      renderFooterUpdateState();
       closeMenu();
       try {
         await invoke('install_update', { version: cachedUpdateInfo.latestVersion });
       } catch {
         updateBusy = false;
+        updateDownload = null;
         renderFooterUpdateState();
       }
       return;
@@ -712,12 +732,19 @@ async function bootstrap(): Promise<void> {
     }
     if ((ev.payload.stage === 'available' || ev.payload.stage === 'manual_available') && cachedUpdateInfo?.hasUpdate) {
       updateBusy = false;
+      updateDownload = null;
       renderFooterUpdateState();
     } else if (ev.payload.stage === 'downloading' || ev.payload.stage === 'verifying' || ev.payload.stage === 'installing') {
       updateBusy = true;
-      renderFooterUpdateState('更新中...', true);
+      updateDownload = {
+        stage: ev.payload.stage,
+        downloadedBytes: ev.payload.downloadedBytes ?? updateDownload?.downloadedBytes ?? 0,
+        totalBytes: ev.payload.totalBytes ?? cachedUpdateInfo?.assetSize ?? updateDownload?.totalBytes,
+      };
+      renderFooterUpdateState();
     } else if (['up_to_date', 'opened', 'error', 'install_error'].includes(ev.payload.stage)) {
       updateBusy = false;
+      updateDownload = null;
       renderFooterUpdateState();
     }
   });
