@@ -621,9 +621,9 @@ export class HachiwareModel3D {
     const grip = visible ? outfit?.grips?.[index] : undefined;
     const bounds = outfit?.heldPropBounds;
     const wand = !outfit?.grips && bounds && bounds.max.x < 0 && bounds.containsPoint(WAND_HANDLE);
-    const slim = sleeved && (wand || Boolean(outfit?.grips));
-    // Let keyboard, mouse and interaction targets take over from the standing pose.
-    const weight = !this.pawsBusy && (slim || grip) ? 1 - smoothstep(0, .55, this.palette.uSeated.value) : 0;
+    const dress = sleeved && (wand || Boolean(outfit?.grips));
+    // Blend the sleeve profile and path together. Typing and busy paws keep their original geometry.
+    const weight = !this.pawsBusy && (dress || grip) ? 1 - smoothstep(0, .55, this.palette.uSeated.value) : 0;
     if (weight > 0) this.poseDressArm(index, grip, visible && wand && index === 0);
     this.arms[index].update((u, out) => {
       point(u, out);
@@ -634,8 +634,9 @@ export class HachiwareModel3D {
         out.lerp(this.gripArm.getPoint(t, this.point), weight);
       }
     }, (u) => {
-      if (slim) return mix(.078, .07, u) * Math.cos(pawCapAngle(u));
-      return sleeved ? mix(.15, .102, u) * roundedEnd(u, .83) : .077 * roundedEnd(u, .71);
+      if (!sleeved) return .077 * roundedEnd(u, .71);
+      const sleeve = mix(.15, .102, u) * roundedEnd(u, .83);
+      return weight > 0 ? mix(sleeve, mix(.078, .07, u) * Math.cos(pawCapAngle(u)), weight) : sleeve;
     });
     this.arms[index].mesh.geometry.computeVertexNormals();
   }

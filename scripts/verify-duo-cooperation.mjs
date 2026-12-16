@@ -763,7 +763,7 @@ try {
         .filter((i) => along.getX(i) === u).map((i) => new Vector3().fromBufferAttribute(position, i));
       const center = (points) => points.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(points.length);
       const middle = ring(.5);
-      return { tip: center(ring(1)), radius: center(middle).distanceTo(middle[0]) };
+      return { tip: center(ring(1)), radius: center(middle).distanceTo(middle[0]), vertices: position.array.slice() };
     };
     const heldProp = { visible: true };
     const sleeveMaterial = model.limbMaterial;
@@ -772,6 +772,9 @@ try {
     model.activeOutfit = outfit;
     model.poseHead({ x: 0, z: 0, squash: 0 }, { pitch: 0, yaw: 0, roll: 0 }, 0);
     const wand = measure();
+    model.setSeatedPose(1);
+    const seatedWand = measure();
+    model.setSeatedPose(0);
     model.setHeldPropsHidden(true);
     const rest = measure();
     model.setHeldPropsHidden(false);
@@ -780,9 +783,12 @@ try {
     model.setPawsBusy(true);
     const busy = measure();
     model.setPawsBusy(false);
+    model.setSeatedPose(.275);
+    const transition = measure();
     model.setSeatedPose(1);
     const seated = measure();
     model.setSeatedPose(0);
+    const standingAgain = measure();
     model.activeOutfit = { sleeveMaterial };
     const coat = measure();
     model.activeOutfit = undefined;
@@ -793,11 +799,16 @@ try {
       raisedWand: wand.tip.y > classic.tip.y && wand.tip.x < classic.tip.x,
       holdsSyringe: syringe.tip.distanceTo(outfit.grips[0]) < .001,
       ordinarySleeve: coat.radius > .11,
+      restoresSleeve: [seated, seatedWand, busy].every(({ vertices }) =>
+        vertices.every((value, i) => value === coat.vertices[i])),
+      smoothTransition: syringe.radius < transition.radius && transition.radius < seated.radius,
+      restoresGrip: standingAgain.vertices.every((value, i) => value === syringe.vertices[i]),
       followsTarget: [busy, seated, coat, classic].every(({ tip }) => tip.distanceTo(target) < .001),
     };
   });
   assert.deepEqual(dressArms, {
     slender: true, freePawLower: true, raisedWand: true, holdsSyringe: true, ordinarySleeve: true, followsTarget: true,
+    restoresSleeve: true, smoothTransition: true, restoresGrip: true,
   });
   const hachiwareDetails = await page.evaluate(async () => {
     const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
