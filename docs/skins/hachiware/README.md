@@ -26,6 +26,8 @@
 
 发布目录由 `keyu98/chiikawa-hachiware` 从桌宠原作者的装扮与社区投稿共同生成。桌宠和网站共用 `outfits/index.json`，目录最多 500 条。条目使用稳定 ID、展示名、整数版本号、`rigVersion`、字节数和 SHA-256。当前客户端读取 `rigVersion: 1`。对应文件为 `{id}-{version}.glb`，可选的 `thumbnail: true` 会显示同名 PNG。场景的直接子节点可包含 `head`（跟随头骨）和 `body`（跟随身体）。
 
+`head` 的可选表情挂点 `extras.hachiwareExpression` 接受 `idleSmile`、`surprise`、`tearful`、`angry` 和 `halloween`。只替换普通待机脸，保留眨眼、视线和所有互动表情。未知值和不支持该字段的旧客户端沿用原脸。万圣节款的圆眼高光、眼下双线和嘴角酱汁参考[同款挂件](https://chiikawamarket.jp/products/4571609402718)与[节日插画](https://odm-shop.talking.design/products/ck-halloweennachiikawatohachiwaretousagi-202609-gs20r-100-9)。
+
 围巾、衣领和配套装饰放在 `body` 下即可。客户端按站姿模型空间的高度识别围巾。若整套身体装扮最低点 Y ≥ 0.40 且最高点 Y ≥ 0.94，围巾、蝴蝶结、包边和短穗会整体跟随头颈，保持图案形状。带衣身的套装里，独立网格最低点 Y ≥ 0.54 且最高点 Y ≥ 0.78 时也整体随动。制作套装时，将围巾和图案单独建模，并让各层都满足上述范围。
 
 其余网格沿用身体的骨骼权重。Y ≤ 0.62 的部分固定在躯干上，Y ≥ 0.94 的部分随头部移动，中间平滑过渡。衣服网格可带名为 `seated` 的坐姿形变，此时领口坐姿高度由该形变决定，客户端只叠加侧倾、转头等动作。

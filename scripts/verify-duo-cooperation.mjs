@@ -694,6 +694,38 @@ try {
   });
   assert.equal(await page.evaluate(() => g.hachiware.screenshotCamera.root.visible), false);
   assert.equal(await screenshotStatus.textContent(), '截图失败');
+  const outfitFaces = await page.evaluate(async () => {
+    const { setInstalledOutfits } = await import('/src/hachiwareOutfits.ts');
+    const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
+    const model = g.hachiware;
+    const pose = (name) => {
+      model.poseFace(name, .3, 0, 0, 0, 0);
+      return Object.keys(HACHIWARE_EXPRESSIONS).find((key) => HACHIWARE_EXPRESSIONS[key] === model.palette.uExpression.value);
+    };
+    const wear = async (preset) => {
+      const id = 'community-example';
+      setInstalledOutfits([{ id, sha256: preset }]);
+      await model.loadOutfit(id, async () => new TextEncoder().encode(JSON.stringify({
+        asset: { version: '2.0' }, scenes: [{ nodes: [0] }],
+        nodes: [{ name: 'head', extras: { hachiwareExpression: preset } }],
+      })).buffer);
+    };
+    await wear('halloween');
+    const face = pose('neutral');
+    const blink = model.palette.uFace.value.x;
+    const actions = ['focused', 'privacy', 'sleepy', 'smile'].map(pose);
+    await wear('unknown');
+    const fallback = pose('neutral');
+    await wear('tearful');
+    const changed = pose('neutral');
+    model.setOutfit(null);
+    setInstalledOutfits([]);
+    return { face, blink, actions, fallback, changed, classic: pose('neutral') };
+  });
+  assert.deepEqual(outfitFaces, {
+    face: 'halloween', blink: .3, actions: ['focused', 'privacy', 'sleepy', 'smile'],
+    fallback: 'neutral', changed: 'tearful', classic: 'neutral',
+  });
   const hachiwareDetails = await page.evaluate(async () => {
     const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
     window.hachiwareFace = (model = g.hachiware) =>

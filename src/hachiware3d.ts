@@ -451,7 +451,8 @@ export class HachiwareModel3D {
 
   poseFace(expression: HachiwareExpression, open: number, gazeX: number, gazeY: number, cross: number,
     earState: number, focusTongue: HachiwareFocusExpression = HACHIWARE_FOCUS_EXPRESSIONS.none): void {
-    this.palette.uExpression.value = HACHIWARE_EXPRESSIONS[expression];
+    const face = expression === 'neutral' ? this.activeOutfit?.expression ?? expression : expression;
+    this.palette.uExpression.value = HACHIWARE_EXPRESSIONS[face];
     this.palette.uFace.value.set(expression === 'privacy' ? 0 : open, gazeX, gazeY);
     this.palette.uFocusTongue.value = expression === 'focused' ? focusTongue : HACHIWARE_FOCUS_EXPRESSIONS.none;
     for (const [index, ear] of this.ears.entries()) {

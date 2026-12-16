@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import type { OfficialOutfit } from './hachiwareOutfits';
 
+// An optional GLB head extra selects an idle face. Keep action states like
+// privacy and sleep under engine control and ignore unknown future presets.
+const outfitExpressions = ['idleSmile', 'surprise', 'tearful', 'angry', 'halloween'] as const;
+
 export type LoadedHachiwareOutfit = {
+  expression?: typeof outfitExpressions[number];
   head?: THREE.Group;
   body?: THREE.Group;
   sleeveMaterial?: THREE.MeshBasicMaterial;
@@ -96,6 +101,8 @@ export async function loadOfficialOutfit(
     return group;
   };
   const head = takeGroup('head');
+  const preset = head?.children[0].userData.hachiwareExpression;
+  const expression = outfitExpressions.find((value) => value === preset);
   const body = takeGroup('body');
   if (!head && !body) {
     dispose();
@@ -134,7 +141,7 @@ export async function loadOfficialOutfit(
     if (index !== undefined && mesh.morphTargetInfluences) seatMorphs.push({ mesh, index });
   }
   return {
-    head, body,
+    head, body, expression,
     headBounds: head && new THREE.Box3().setFromObject(head),
     bodyBounds: body && !extent.isEmpty() ? extent : undefined,
     seatMorphs, sleeveMaterial, bootMaterial, dispose,

@@ -10,6 +10,7 @@ export const HACHIWARE_EXPRESSIONS = {
   focused: 6,
   privacy: 7,
   idleSmile: 8,
+  halloween: 9,
 } as const;
 
 export type HachiwareExpression = keyof typeof HACHIWARE_EXPRESSIONS;
@@ -48,7 +49,20 @@ export const hachiwareFaceShader = `
     float tearInk = 0.0;
     float tearWater = 0.0;
 
-    if (uExpression == ${expression.neutral} || idleSmile) {
+    bool halloween = uExpression == ${expression.halloween};
+    if (halloween) {
+      // Keep the two tired creases attached to each eye as the gaze moves.
+      eye.x -= side * 0.006;
+      eyeSize = vec2(0.114, 0.111);
+      vec2 lid = eye + vec2(0.0, 0.114);
+      lid.y -= 1.65 * lid.x * lid.x;
+      tearInk = max(line(lid, vec2(-0.062, -0.017), vec2(0.062, -0.017), 0.010),
+        line(lid, vec2(-0.039, -0.048), vec2(0.039, -0.048), 0.009));
+      browInk = oval(mirrored - vec2(0.248, 1.622), vec2(0.024, 0.014));
+      mouthInk = max(omega(lip, 0.050, 0.034),
+        line(lip, vec2(0.0, 0.031), vec2(0.0, -0.006), 0.014));
+      mouthInk = max(mouthInk, lowerArc(lip + vec2(0.0, 0.100), vec2(0.030, 0.008), 0.011));
+    } else if (uExpression == ${expression.neutral} || idleSmile) {
       vec2 bean = mirrored - vec2(0.238 - side * 0.009, idleSmile ? 1.613 : 1.626);
       bean.y += bean.x * 0.19;
       browInk = oval(bean, vec2(0.0205 - side * 0.0025, 0.012));
@@ -110,7 +124,10 @@ export const hachiwareFaceShader = `
     float eyeInk = oval(eye, pupil);
     float eyeWhite = max(oval(glint - vec2(-side * 0.14, 0.34), vec2(0.43, 0.28)),
       oval(glint - vec2(-side * 0.04, -0.37), vec2(0.30, 0.095)));
-    if (idleSmile) {
+    if (halloween) {
+      eyeWhite = max(oval(glint - vec2(0.0, 0.235), vec2(0.54, 0.435)),
+        oval(glint - vec2(0.0, -0.48 + 0.37 * glint.x * glint.x), vec2(0.39, 0.113)));
+    } else if (idleSmile) {
       // The raised lower lids leave a dark outline and a thin crescent reflection.
       float lowerLid = -0.76 - 0.13 * glint.x * glint.x;
       eyeInk *= fill(lowerLid - glint.y);
@@ -148,6 +165,12 @@ export const hachiwareFaceShader = `
     vec3 color = mix(base, uEye, eyeInk);
     color = mix(color, uWhite, eyeWhite);
     color = mix(color, uInk, browInk);
+    if (halloween) {
+      // Narrow sauce trail and a separate drop just below the left lip.
+      float trail = line(lip, vec2(-0.079, -0.030), vec2(-0.086, -0.199), 0.014);
+      float drop = oval(lip + vec2(0.086, 0.260), vec2(0.022, 0.024));
+      color = mix(color, vec3(0.445, 0.049, 0.041), max(trail, drop));
+    }
     color = mix(color, uMouth, mouthInk);
     color = mix(color, uBlush, mouthPink * mouthInk);
     color = mix(color, uInk, tearInk);
