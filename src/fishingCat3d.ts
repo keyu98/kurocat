@@ -123,7 +123,8 @@ export class FishingHachiware3D implements FishingActor {
   readonly paw = new THREE.Vector3();
   private readonly wrist = new THREE.Vector3();
 
-  setOutfit(outfit?: string | null): void {
+  setOutfit(outfit?: string | null, hideHeld = false): void {
+    this.model.setHeldPropsHidden(hideHeld);
     this.model.setOutfit(outfit);
   }
 
@@ -150,6 +151,7 @@ export class FishingHachiware3D implements FishingActor {
       : fishing || swipe > .25 ? 'focused' : 'neutral';
     this.model.poseFace(expression, open, gaze * .55, -.58 * down + .70 * bite, 0, .8 * bite + .36 * pull);
 
+    this.model.setPawsBusy(fishing || swipe > .001);
     const grip = fishing ? 1 : 0;
     hachiwarePawRest(-1, this.wrist);
     this.wrist.x += .22 * grip - .09 * cast;

@@ -35,7 +35,7 @@ function resize(): void {
 }
 
 function setAppearance(settings: Appearance, spawn?: { x: number; y: number }): void {
-  scene?.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);
+  scene?.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id, settings.hideHachiwareHeldProps);
   const previous = applied;
   applied = settings;
   if (previous?.catBreed === settings.catBreed && previous.scale === settings.scale &&
@@ -101,7 +101,7 @@ async function start(): Promise<void> {
   resize();
   setAppearance(session, { x: session.spawnX, y: session.spawnY });
   const syncOutfit = () => {
-    if (applied) rendering.setHachiwareOutfit(effectiveHachiwareOutfit(applied).id);
+    if (applied) rendering.setHachiwareOutfit(effectiveHachiwareOutfit(applied).id, applied.hideHachiwareHeldProps);
   };
   void connectDesktopOutfits(syncOutfit);
   watchHachiwareHoliday(syncOutfit);

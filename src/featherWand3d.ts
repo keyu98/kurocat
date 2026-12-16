@@ -190,7 +190,8 @@ class HachiwareWandActor implements WandActor {
   private readonly wrist = new THREE.Vector3();
   private readonly target = new THREE.Vector3();
 
-  setOutfit(outfit?: string | null): void {
+  setOutfit(outfit?: string | null, hideHeld = false): void {
+    this.model.setHeldPropsHidden(hideHeld);
     this.model.setOutfit(outfit);
   }
 
@@ -226,6 +227,7 @@ class HachiwareWandActor implements WandActor {
     const open = blink < .14 ? 1 - Math.sin(blink / .14 * Math.PI) : 1;
     const expression = reach > .62 ? 'smile' : hop > .12 ? 'surprise' : trackToy ? 'focused' : 'neutral';
     this.model.poseFace(expression, open, gaze * .45, gazeY, 0, .65 * crouch + .45 * hop);
+    this.model.setPawsBusy(reach > .001);
     this.model.poseFeet(phase, gait, hop);
     for (const i of [0, 1]) {
       const side = i === 0 ? -1 : 1;
@@ -271,6 +273,7 @@ export class FeatherWandScene3D {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly actors = new Map<WandCatId, WandActor>();
   private hachiwareOutfit?: string | null;
+  private hideHeld = false;
   private readonly ear = createCatEarGeometry();
   private readonly foot = makePlushPawGeo();
   private readonly shadow = makeShadow();
@@ -297,10 +300,11 @@ export class FeatherWandScene3D {
     this.camera.updateMatrixWorld();
   }
 
-  setHachiwareOutfit(outfit?: string | null): void {
+  setHachiwareOutfit(outfit?: string | null, hideHeld = false): void {
+    this.hideHeld = hideHeld;
     this.hachiwareOutfit = outfit;
     const actor = this.actors.get('hachiware');
-    if (actor instanceof HachiwareWandActor) actor.setOutfit(outfit);
+    if (actor instanceof HachiwareWandActor) actor.setOutfit(outfit, hideHeld);
   }
 
   referenceHeadHeight(game: FeatherWand): number {
@@ -331,7 +335,7 @@ export class FeatherWandScene3D {
     if (!actor) {
       actor = id === HACHIWARE.id ? new HachiwareWandActor()
         : new WandActor3D(id, this.shadow, this.ear, this.foot);
-      if (actor instanceof HachiwareWandActor) actor.setOutfit(this.hachiwareOutfit);
+      if (actor instanceof HachiwareWandActor) actor.setOutfit(this.hachiwareOutfit, this.hideHeld);
       actor.addTo(this.scene);
       this.actors.set(id, actor);
     }

@@ -40,6 +40,7 @@ try {
       facingAngle: Number(sessionStorage.getItem('testFacingAngle') ?? 0),
       hachiwareOutfit: sessionStorage.getItem('testHachiwareOutfit'),
       hachiwareHolidayOutfits: sessionStorage.getItem('testHachiwareHolidayOutfits') !== 'false' ? undefined : false,
+      hideHachiwareHeldProps: sessionStorage.getItem('testHideHeld') === 'true',
       hideHachiwareDeskProps: sessionStorage.getItem('testHideHachiwareDeskProps') === 'true',
     };
     window.sendNative = (event, payload) => {
@@ -177,6 +178,7 @@ try {
           return true;
         }
         if (cmd === 'update_settings') {
+          sessionStorage.setItem('testHideHeld', String(Boolean(args.patch.hideHachiwareHeldProps)));
           sessionStorage.setItem('testHideHachiwareDeskProps', String(Boolean(args.patch.hideHachiwareDeskProps)));
           sessionStorage.setItem('testHachiwareOutfit', args.patch.hachiwareOutfit ?? 'classic');
           sessionStorage.setItem('testHachiwareHolidayOutfits', String(args.patch.hachiwareHolidayOutfits !== false));
@@ -580,6 +582,7 @@ try {
   await outfitEntry.click();
   await outfitPanel.waitFor();
   const classicOutfit = page.getByRole('button', { name: '原版', exact: true });
+  const hideHeld = page.getByRole('switch', { name: '隐藏手持物', exact: true });
   const holidayOutfits = page.getByRole('switch', { name: '节日自动换装', exact: true });
   const localOutfitsTab = outfitPanel.getByRole('tab', { name: /本地装扮/ });
   const marketOutfitsTab = outfitPanel.getByRole('tab', { name: '装扮市场', exact: true });
@@ -589,6 +592,11 @@ try {
   assert.equal(await page.getByRole('button', { name: '批量下载或更新', exact: true }).isDisabled(), true);
   await localOutfitsTab.click();
   assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'true', 'Older settings default to automatic holiday outfits');
+  assert.equal(await hideHeld.getAttribute('aria-checked'), 'false');
+  await hideHeld.click();
+  assert.equal(await page.evaluate(() => g.hachiware.heldPropsHidden), true);
+  await hideHeld.click();
+  assert.equal(await page.evaluate(() => g.hachiware.heldPropsHidden), false);
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true', 'Uninstalled outfits are not selectable');
   await page.waitForFunction(() => {
     const preview = document.querySelector('#hachiware-outfit-entry-thumb img');
@@ -706,11 +714,25 @@ try {
       const id = 'community-example';
       setInstalledOutfits([{ id, sha256: preset }]);
       await model.loadOutfit(id, async () => new TextEncoder().encode(JSON.stringify({
-        asset: { version: '2.0' }, scenes: [{ nodes: [0] }],
-        nodes: [{ name: 'head', extras: { hachiwareExpression: preset } }],
+        asset: { version: '2.0' }, scenes: [{ nodes: [0, 1] }],
+        nodes: [{ name: 'head', extras: { hachiwareExpression: preset } },
+          { name: 'body', children: [2, 3] }, { name: 'heldProp' }, { name: 'wings' }],
       })).buffer);
     };
+    g.setHachiwareHeldPropsHidden(true);
     await wear('halloween');
+    const held = model.activeOutfit.heldProp;
+    const states = [held.visible, model.activeOutfit.body.getObjectByName('wings').visible];
+    g.setHachiwareHeldPropsHidden(false);
+    states.push(held.visible);
+    model.setSeatedPose(1);
+    states.push(held.visible);
+    model.setSeatedPose(0);
+    states.push(held.visible);
+    model.setPawsBusy(true);
+    states.push(held.visible);
+    model.setPawsBusy(false);
+    states.push(held.visible);
     const face = pose('neutral');
     const blink = model.palette.uFace.value.x;
     const actions = ['focused', 'privacy', 'sleepy', 'smile'].map(pose);
@@ -720,9 +742,10 @@ try {
     const changed = pose('neutral');
     model.setOutfit(null);
     setInstalledOutfits([]);
-    return { face, blink, actions, fallback, changed, classic: pose('neutral') };
+    return { states, face, blink, actions, fallback, changed, classic: pose('neutral') };
   });
   assert.deepEqual(outfitFaces, {
+    states: [false, true, true, false, true, false, true],
     face: 'halloween', blink: .3, actions: ['focused', 'privacy', 'sleepy', 'smile'],
     fallback: 'neutral', changed: 'tearful', classic: 'neutral',
   });
@@ -1517,9 +1540,12 @@ try {
   await mirrorButton.waitFor({ state: 'hidden' });
   await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'unavailable-outfit' }));
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
+  await hideHeld.click();
   await holidayOutfits.click();
   await page.reload();
   await outfitEntry.click();
+  assert.equal(await hideHeld.getAttribute('aria-checked'), 'true', 'Hidden props persist across reloads');
+  await hideHeld.click();
   assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'false', 'Disabling the holiday setting survives reload');
   await holidayOutfits.click();
   await outfitPanel.getByRole('button', { name: '返回', exact: true }).click();

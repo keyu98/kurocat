@@ -147,6 +147,7 @@ function syncObs3D(
     engine3d.setMouseRestSeconds(currentSettings.mouseRestSeconds);
     engine3d.setKeyboardHidden(Boolean(currentSettings.hideKeyboard));
     engine3d.setHachiwareOutfit(effectiveHachiwareOutfit(currentSettings).id);
+    engine3d.setHachiwareHeldPropsHidden(Boolean(currentSettings.hideHachiwareHeldProps));
     engine3d.setHachiwareDeskPropsHidden(Boolean(currentSettings.hideHachiwareDeskProps));
     engine3d.showKeyBubbles = showBubbles;
     engine3d.setRenderStyle('3d');

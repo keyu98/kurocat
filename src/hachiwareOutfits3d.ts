@@ -13,6 +13,9 @@ export type LoadedHachiwareOutfit = {
   bootMaterial?: THREE.Material;
   headBounds?: THREE.Box3;
   bodyBounds?: THREE.Box3;
+  heldProp?: THREE.Object3D;
+  heldPropBounds?: THREE.Box3;
+  grips?: THREE.Vector3[];
   seatMorphs?: { mesh: THREE.Mesh; index: number }[];
   dispose?: () => void;
 };
@@ -120,12 +123,21 @@ export async function loadOfficialOutfit(
   const seatMorphs: NonNullable<LoadedHachiwareOutfit['seatMorphs']> = [];
   body?.updateMatrixWorld(true);
   const garments = new Map<THREE.Mesh, THREE.Box3>();
+  // Separate the hand prop so hiding it also removes its footprint from edge peeks.
+  // Record membership before bindGarment replaces mesh nodes with skinned meshes.
+  const propMeshes = new Set<THREE.Object3D>();
+  const prop = body?.getObjectByName('heldProp');
+  prop?.traverse((object) => propMeshes.add(object));
+  const grips = prop?.userData.grips;
+  const validGrips = Array.isArray(grips) && grips.length === 2 && grips.every((v) =>
+    Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n) && Math.abs(n) <= 2));
+  const propBounds = new THREE.Box3();
   const extent = new THREE.Box3();
   body?.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const bounds = garmentBounds(object);
     garments.set(object, bounds);
-    extent.union(bounds);
+    (propMeshes.has(object) ? propBounds : extent).union(bounds);
   });
   // Scarves without a torso panel move as one piece, including the knot and short ends.
   // In a full suit, only separate collar pieces above the cheek transition move rigidly.
@@ -144,6 +156,9 @@ export async function loadOfficialOutfit(
     head, body, expression,
     headBounds: head && new THREE.Box3().setFromObject(head),
     bodyBounds: body && !extent.isEmpty() ? extent : undefined,
+    heldProp: body?.getObjectByName('heldProp'),
+    grips: validGrips ? grips.map((v: number[]) => new THREE.Vector3().fromArray(v)) : undefined,
+    heldPropBounds: propBounds.isEmpty() ? undefined : propBounds,
     seatMorphs, sleeveMaterial, bootMaterial, dispose,
   };
 }

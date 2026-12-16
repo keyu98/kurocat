@@ -268,6 +268,8 @@ export class HachiwareModel3D {
   private outfitKey = 'classic';
   private mountedOutfitKey = 'classic';
   private activeOutfit?: LoadedHachiwareOutfit;
+  private heldPropsHidden = false;
+  private pawsBusy = false;
   private readonly outfitLoads = new Map<string, Promise<boolean>>();
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
@@ -277,6 +279,7 @@ export class HachiwareModel3D {
   private readonly fromWorld = new THREE.Matrix4();
   private readonly point = new THREE.Vector3();
   private readonly gestureArm = new THREE.QuadraticBezierCurve3();
+  private readonly gripArm = new THREE.QuadraticBezierCurve3();
   private readonly gestureTail = new THREE.CatmullRomCurve3(HACHIWARE_TAIL.rest.map((p) => p.clone()));
   private readonly palette = {
     uWhite: { value: new THREE.Color() },
@@ -377,6 +380,25 @@ export class HachiwareModel3D {
     this.palette.uBlush.value.set(skin.blushColor || '#ffc2ca');
   }
 
+  get hasHeldProp(): boolean {
+    return Boolean(this.activeOutfit?.heldProp);
+  }
+
+  setHeldPropsHidden(hidden: boolean): void {
+    this.heldPropsHidden = hidden;
+    this.syncHeldProp();
+  }
+
+  setPawsBusy(busy: boolean): void {
+    this.pawsBusy = busy;
+    this.syncHeldProp();
+  }
+
+  private syncHeldProp(): void {
+    const prop = this.activeOutfit?.heldProp;
+    if (prop) prop.visible = !this.heldPropsHidden && !this.pawsBusy && this.palette.uSeated.value < .99;
+  }
+
   private mountOutfit(parts?: LoadedHachiwareOutfit): void {
     this.activeOutfit?.head?.removeFromParent();
     this.activeOutfit?.body?.removeFromParent();
@@ -390,6 +412,7 @@ export class HachiwareModel3D {
   }
 
   private applyOutfitSeat(amount: number): void {
+    this.syncHeldProp();
     for (const { mesh, index } of this.activeOutfit?.seatMorphs ?? []) {
       mesh.morphTargetInfluences![index] = amount;
     }
@@ -490,7 +513,8 @@ export class HachiwareModel3D {
   // body-mounted props such as wands and wings), not just the head group.
   projectOutfitBounds(camera: THREE.Camera): HeadBounds | undefined {
     const outfit = this.activeOutfit;
-    if (!outfit?.headBounds && !outfit?.bodyBounds) return;
+    const propBounds = outfit?.heldProp?.visible ? outfit.heldPropBounds : undefined;
+    if (!outfit || (!outfit.headBounds && !outfit.bodyBounds && !propBounds)) return;
     const bounds: HeadBounds = [Infinity, Infinity, -Infinity, -Infinity];
     const projectBox = (box: THREE.Box3, space: THREE.Object3D) => {
       if (box.isEmpty()) return;
@@ -507,9 +531,10 @@ export class HachiwareModel3D {
       this.head.updateWorldMatrix(true, false);
       projectBox(outfit.headBounds, this.head);
     }
-    if (outfit.bodyBounds) {
+    if (outfit.bodyBounds || propBounds) {
       this.root.updateWorldMatrix(true, false);
-      projectBox(outfit.bodyBounds, this.root);
+      if (outfit.bodyBounds) projectBox(outfit.bodyBounds, this.root);
+      if (propBounds) projectBox(propBounds, this.root);
     }
     return bounds;
   }
@@ -561,9 +586,22 @@ export class HachiwareModel3D {
   updateArm(index: number, point: (u: number, out: THREE.Vector3) => void, worldSpace = true): void {
     if (worldSpace) this.fromWorld.copy(this.root.matrixWorld).invert();
     const sleeved = Boolean(this.activeOutfit?.sleeveMaterial);
+    // Optional model-space grip points follow the rigid hand prop through head turns.
+    // Return to the ordinary arm curve as the prop retracts for keyboard/mouse use.
+    const grip = this.activeOutfit?.heldProp?.visible && this.activeOutfit.grips?.[index];
+    const weight = grip ? 1 - smoothstep(0, .55, this.palette.uSeated.value) : 0;
+    if (grip && weight > 0) {
+      const curve = this.gripArm;
+      curve.v0.set(index ? .51 : -.51, .71, .16);
+      curve.v1.set(index ? .65 : -.575, .55, .79);
+      curve.v2.copy(grip);
+      curve.v2.y -= HEAD_PIVOT;
+      curve.v2.applyQuaternion(this.head.quaternion).add(this.head.position);
+    }
     this.arms[index].update((u, out) => {
       point(u, out);
       if (worldSpace) out.applyMatrix4(this.fromWorld);
+      if (weight > 0) out.lerp(this.gripArm.getPoint(u, this.point), weight);
     }, (u) => sleeved
       ? mix(.15, .102, u) * roundedEnd(u, .83)
       : .077 * roundedEnd(u, .71));
