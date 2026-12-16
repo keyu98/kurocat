@@ -749,6 +749,56 @@ try {
     face: 'halloween', blink: .3, actions: ['focused', 'privacy', 'sleepy', 'smile'],
     fallback: 'neutral', changed: 'tearful', classic: 'neutral',
   });
+  const dressArms = await page.evaluate(async () => {
+    const { HACHIWARE } = await import('/src/catSkins.ts');
+    const model = new g.hachiware.constructor(HACHIWARE);
+    const Vector3 = model.root.position.constructor;
+    model.coat.geometry.computeBoundingBox();
+    const Box3 = model.coat.geometry.boundingBox.constructor;
+    const target = new Vector3(-.732, .727, .32);
+    const measure = () => {
+      model.reachArm(0, target, 0);
+      const { position, along } = model.arms[0].mesh.geometry.attributes;
+      const ring = (u) => Array.from({ length: position.count }, (_, i) => i)
+        .filter((i) => along.getX(i) === u).map((i) => new Vector3().fromBufferAttribute(position, i));
+      const center = (points) => points.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(points.length);
+      const middle = ring(.5);
+      return { tip: center(ring(1)), radius: center(middle).distanceTo(middle[0]) };
+    };
+    const heldProp = { visible: true };
+    const sleeveMaterial = model.limbMaterial;
+    const outfit = { sleeveMaterial, heldProp,
+      heldPropBounds: new Box3(new Vector3(-1.23, .57, .17), new Vector3(-.59, 1.63, .62)) };
+    model.activeOutfit = outfit;
+    model.poseHead({ x: 0, z: 0, squash: 0 }, { pitch: 0, yaw: 0, roll: 0 }, 0);
+    const wand = measure();
+    model.setHeldPropsHidden(true);
+    const rest = measure();
+    model.setHeldPropsHidden(false);
+    outfit.grips = [new Vector3(-.24, .89, 1), new Vector3(.49, .74, 1.12)];
+    const syringe = measure();
+    model.setPawsBusy(true);
+    const busy = measure();
+    model.setPawsBusy(false);
+    model.setSeatedPose(1);
+    const seated = measure();
+    model.setSeatedPose(0);
+    model.activeOutfit = { sleeveMaterial };
+    const coat = measure();
+    model.activeOutfit = undefined;
+    const classic = measure();
+    return {
+      slender: [wand, rest, syringe].every(({ radius }) => Math.abs(radius - classic.radius) < .01),
+      freePawLower: rest.tip.y < classic.tip.y - .15,
+      raisedWand: wand.tip.y > classic.tip.y && wand.tip.x < classic.tip.x,
+      holdsSyringe: syringe.tip.distanceTo(outfit.grips[0]) < .001,
+      ordinarySleeve: coat.radius > .11,
+      followsTarget: [busy, seated, coat, classic].every(({ tip }) => tip.distanceTo(target) < .001),
+    };
+  });
+  assert.deepEqual(dressArms, {
+    slender: true, freePawLower: true, raisedWand: true, holdsSyringe: true, ordinarySleeve: true, followsTarget: true,
+  });
   const hachiwareDetails = await page.evaluate(async () => {
     const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
     window.hachiwareFace = (model = g.hachiware) =>

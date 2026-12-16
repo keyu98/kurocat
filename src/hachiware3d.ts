@@ -13,6 +13,9 @@ const SEATED_HEAD_LIFT = .055;
 const COAT_SIDES = 88;
 const EAR_X = 0.50;
 const EAR_Z = 0.06;
+const ARM_SEGMENTS = 16;
+const PAW_CAP = 3 / ARM_SEGMENTS;
+const WAND_HANDLE = new THREE.Vector3(-.729, .745, .266);
 const PAW_REST = [0.732, 0.727, 0.32] as const;
 // Continuous outline from the small pelvis to the widest part of the cheeks.
 const coatProfile = [
@@ -279,7 +282,7 @@ export class HachiwareModel3D {
   private readonly fromWorld = new THREE.Matrix4();
   private readonly point = new THREE.Vector3();
   private readonly gestureArm = new THREE.QuadraticBezierCurve3();
-  private readonly gripArm = new THREE.QuadraticBezierCurve3();
+  private readonly gripArm = new THREE.CubicBezierCurve3();
   private readonly gestureTail = new THREE.CatmullRomCurve3(HACHIWARE_TAIL.rest.map((p) => p.clone()));
   private readonly palette = {
     uWhite: { value: new THREE.Color() },
@@ -359,7 +362,7 @@ export class HachiwareModel3D {
       return foot;
     });
     this.arms = [-1, 1].map(() => {
-      const arm = new TaperTube3D(16, 12, parts);
+      const arm = new TaperTube3D(ARM_SEGMENTS, 12, parts);
       addOutline(arm.mesh);
       this.root.add(arm.mesh);
       return arm;
@@ -583,28 +586,57 @@ export class HachiwareModel3D {
     this.updateTail((u, out) => this.gestureTail.getPoint(u, out), false);
   }
 
+  // A cubic keeps the elbow clear of the skirt while the wrist curls around the prop.
+  private poseDressArm(index: number, grip?: THREE.Vector3, wand = false): void {
+    const side = index ? 1 : -1;
+    const { v0: shoulder, v1: elbow, v2: wrist, v3: tip } = this.gripArm;
+    shoulder.set(side * .51, .79, .15);
+    if (grip) {
+      // Wrap the right paw around the plunger and support the barrel with the left.
+      elbow.set(index ? .99 : -.785, .54, .615);
+      wrist.set(index ? .062 : -.235, -.223, index ? .24 : .059);
+      tip.copy(grip);
+    } else if (wand) {
+      // The original wands share a handle position and predate explicit grip points.
+      elbow.set(-.428, .498, .566);
+      wrist.set(.18, -.201, .161);
+      tip.set(-.817, .814, .38);
+    } else {
+      elbow.set(side * .74, .754, .384);
+      wrist.set(side * .665, .616, .55);
+      tip.set(side * .515, .515, .663);
+      return;
+    }
+    // Only the grip follows the rigid head transform. The shoulder stays on the dress.
+    tip.y -= HEAD_PIVOT;
+    tip.applyQuaternion(this.head.quaternion).add(this.head.position);
+    wrist.add(tip);
+  }
+
   updateArm(index: number, point: (u: number, out: THREE.Vector3) => void, worldSpace = true): void {
     if (worldSpace) this.fromWorld.copy(this.root.matrixWorld).invert();
-    const sleeved = Boolean(this.activeOutfit?.sleeveMaterial);
-    // Optional model-space grip points follow the rigid hand prop through head turns.
-    // Return to the ordinary arm curve as the prop retracts for keyboard/mouse use.
-    const grip = this.activeOutfit?.heldProp?.visible && this.activeOutfit.grips?.[index];
-    const weight = grip ? 1 - smoothstep(0, .55, this.palette.uSeated.value) : 0;
-    if (grip && weight > 0) {
-      const curve = this.gripArm;
-      curve.v0.set(index ? .51 : -.51, .71, .16);
-      curve.v1.set(index ? .65 : -.575, .55, .79);
-      curve.v2.copy(grip);
-      curve.v2.y -= HEAD_PIVOT;
-      curve.v2.applyQuaternion(this.head.quaternion).add(this.head.position);
-    }
+    const outfit = this.activeOutfit;
+    const sleeved = Boolean(outfit?.sleeveMaterial);
+    const visible = outfit?.heldProp?.visible;
+    const grip = visible ? outfit?.grips?.[index] : undefined;
+    const bounds = outfit?.heldPropBounds;
+    const wand = !outfit?.grips && bounds && bounds.max.x < 0 && bounds.containsPoint(WAND_HANDLE);
+    const slim = sleeved && (wand || Boolean(outfit?.grips));
+    // Let keyboard, mouse and interaction targets take over from the standing pose.
+    const weight = !this.pawsBusy && (slim || grip) ? 1 - smoothstep(0, .55, this.palette.uSeated.value) : 0;
+    if (weight > 0) this.poseDressArm(index, grip, visible && wand && index === 0);
     this.arms[index].update((u, out) => {
       point(u, out);
       if (worldSpace) out.applyMatrix4(this.fromWorld);
-      if (weight > 0) out.lerp(this.gripArm.getPoint(u, this.point), weight);
-    }, (u) => sleeved
-      ? mix(.15, .102, u) * roundedEnd(u, .83)
-      : .077 * roundedEnd(u, .71));
+      if (weight > 0) {
+        // Sample the end cap by angle to keep the outline round at thumbnail scale.
+        const t = u <= 1 - PAW_CAP ? u : 1 - PAW_CAP + PAW_CAP * Math.sin(pawCapAngle(u));
+        out.lerp(this.gripArm.getPoint(t, this.point), weight);
+      }
+    }, (u) => {
+      if (slim) return mix(.078, .07, u) * Math.cos(pawCapAngle(u));
+      return sleeved ? mix(.15, .102, u) * roundedEnd(u, .83) : .077 * roundedEnd(u, .71);
+    });
     this.arms[index].mesh.geometry.computeVertexNormals();
   }
 
@@ -619,6 +651,10 @@ export class HachiwareModel3D {
     }, (u) => mix(.044, .073, smoothstep(.30, .81, u)) * roundedEnd(u, .85));
     this.tail.mesh.geometry.computeVertexNormals();
   }
+}
+
+function pawCapAngle(u: number): number {
+  return Math.max(0, u - (1 - PAW_CAP)) / PAW_CAP * Math.PI / 2;
 }
 
 function roundedEnd(u: number, capStart: number): number {
