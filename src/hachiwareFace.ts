@@ -61,7 +61,9 @@ export const hachiwareFaceShader = `
       browInk = oval(mirrored - vec2(0.248, 1.622), vec2(0.024, 0.014));
       mouthInk = max(omega(lip, 0.050, 0.034),
         line(lip, vec2(0.0, 0.031), vec2(0.0, -0.006), 0.014));
-      mouthInk = max(mouthInk, lowerArc(lip + vec2(0.0, 0.100), vec2(0.030, 0.008), 0.011));
+      vec2 chin = lip + vec2(0.0, 0.111);
+      chin.y -= 5.5 * chin.x * chin.x;
+      mouthInk = max(mouthInk, line(chin, vec2(-0.025, 0.0), vec2(0.025, 0.0), 0.011));
     } else if (uExpression == ${expression.neutral} || idleSmile) {
       vec2 bean = mirrored - vec2(0.238 - side * 0.009, idleSmile ? 1.613 : 1.626);
       bean.y += bean.x * 0.19;
