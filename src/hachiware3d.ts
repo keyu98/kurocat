@@ -404,7 +404,7 @@ export class HachiwareModel3D {
     const standingPaws = this.activeOutfit?.standingPaws;
     const emptyPaws = this.activeOutfit?.emptyPaws;
     const seated = this.palette.uSeated.value;
-    if (heldProp) heldProp.visible = !this.heldPropsHidden && !this.pawsBusy && seated < .99;
+    if (heldProp) heldProp.visible = this.frontPawsVisible && !this.heldPropsHidden && !this.pawsBusy && seated < .99;
     // A pose is a complete pair of paws. Never draw it on top of the live arms.
     const pose = !this.pawsBusy && seated < .12 ? (heldProp?.visible ? standingPaws : emptyPaws) : undefined;
     if (standingPaws) standingPaws.visible = this.frontPawsVisible && pose === standingPaws;
