@@ -789,12 +789,34 @@ try {
     const seated = measure();
     model.setSeatedPose(0);
     const standingAgain = measure();
+    // Both pose meshes replace the full pair. Peeking and actions use their own paws.
+    outfit.standingPaws = { visible: false };
+    outfit.emptyPaws = { visible: false };
+    const visibility = () => [!!model.activeOutfit?.standingPaws?.visible, !!model.activeOutfit?.emptyPaws?.visible,
+      ...model.arms.map((arm) => arm.mesh.visible)];
+    model.setSeatedPose(0);
+    const poses = [visibility()];
+    model.setHeldPropsHidden(true);
+    poses.push(visibility());
+    model.setFrontPawsVisible(false);
+    poses.push(visibility());
+    model.setFrontPawsVisible(true);
+    model.setPawsBusy(true);
+    poses.push(visibility());
+    model.setPawsBusy(false);
+    model.setHeldPropsHidden(false);
+    model.setSeatedPose(1);
+    poses.push(visibility());
+    model.setSeatedPose(0);
+    poses.push(visibility());
+    model.mountOutfit();
+    poses.push(visibility());
     model.activeOutfit = { sleeveMaterial };
     const coat = measure();
     model.activeOutfit = undefined;
     const classic = measure();
     return {
-      slender: [wand, rest, syringe].every(({ radius }) => Math.abs(radius - classic.radius) < .01),
+      poses, slender: [wand, rest, syringe].every(({ radius }) => Math.abs(radius - classic.radius) < .01),
       freePawLower: rest.tip.y < classic.tip.y - .15,
       raisedWand: wand.tip.y > classic.tip.y && wand.tip.x < classic.tip.x,
       holdsSyringe: syringe.tip.distanceTo(outfit.grips[0]) < .001,
@@ -807,6 +829,11 @@ try {
     };
   });
   assert.deepEqual(dressArms, {
+    poses: [
+      [true, false, false, false], [false, true, false, false], [false, false, false, false],
+      [false, false, true, true], [false, false, true, true], [true, false, false, false],
+      [false, false, true, true],
+    ],
     slender: true, freePawLower: true, raisedWand: true, holdsSyringe: true, ordinarySleeve: true, followsTarget: true,
     restoresSleeve: true, smoothTransition: true, restoresGrip: true,
   });

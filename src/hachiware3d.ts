@@ -273,6 +273,7 @@ export class HachiwareModel3D {
   private activeOutfit?: LoadedHachiwareOutfit;
   private heldPropsHidden = false;
   private pawsBusy = false;
+  private frontPawsVisible = true;
   private readonly outfitLoads = new Map<string, Promise<boolean>>();
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
@@ -393,13 +394,22 @@ export class HachiwareModel3D {
   }
 
   setPawsBusy(busy: boolean): void {
+    if (busy === this.pawsBusy) return;
     this.pawsBusy = busy;
     this.syncHeldProp();
   }
 
   private syncHeldProp(): void {
-    const prop = this.activeOutfit?.heldProp;
-    if (prop) prop.visible = !this.heldPropsHidden && !this.pawsBusy && this.palette.uSeated.value < .99;
+    const heldProp = this.activeOutfit?.heldProp;
+    const standingPaws = this.activeOutfit?.standingPaws;
+    const emptyPaws = this.activeOutfit?.emptyPaws;
+    const seated = this.palette.uSeated.value;
+    if (heldProp) heldProp.visible = !this.heldPropsHidden && !this.pawsBusy && seated < .99;
+    // A pose is a complete pair of paws. Never draw it on top of the live arms.
+    const pose = !this.pawsBusy && seated < .12 ? (heldProp?.visible ? standingPaws : emptyPaws) : undefined;
+    if (standingPaws) standingPaws.visible = this.frontPawsVisible && pose === standingPaws;
+    if (emptyPaws) emptyPaws.visible = this.frontPawsVisible && pose === emptyPaws;
+    for (const arm of this.arms) arm.mesh.visible = this.frontPawsVisible && !pose;
   }
 
   private mountOutfit(parts?: LoadedHachiwareOutfit): void {
@@ -562,7 +572,9 @@ export class HachiwareModel3D {
   }
 
   setFrontPawsVisible(visible: boolean): void {
-    for (const arm of this.arms) arm.mesh.visible = visible;
+    if (this.frontPawsVisible === visible) return;
+    this.frontPawsVisible = visible;
+    this.syncHeldProp();
   }
 
   reachArm(index: number, wrist: THREE.Vector3, elbowLift: number): void {
