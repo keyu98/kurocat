@@ -128,7 +128,7 @@ async function start(): Promise<void> {
     const catChanged = payload.catBreed !== session.settings.catBreed;
     const outfit = effectiveHachiwareOutfit(payload).id;
     if (catChanged) rendering.setAppearance({ ...payload, hachiwareOutfit: outfit });
-    else rendering.setHachiwareOutfit(outfit);
+    else rendering.setHachiwareOutfit(outfit, payload.hideHachiwareHeldProps);
     const layoutChanged = payload.keyboardLayout !== session.settings.keyboardLayout;
     const scaleChanged = payload.scale !== session.settings.scale;
     session.settings = payload;
@@ -160,7 +160,7 @@ async function start(): Promise<void> {
   }
   rendering.setAppearance({ ...session.settings, hachiwareOutfit: effectiveHachiwareOutfit(session.settings).id });
   const syncOutfit = () => {
-    if (session) rendering.setHachiwareOutfit(effectiveHachiwareOutfit(session.settings).id);
+    if (session) rendering.setHachiwareOutfit(effectiveHachiwareOutfit(session.settings).id, session.settings.hideHachiwareHeldProps);
   };
   void connectDesktopOutfits(syncOutfit);
   watchHachiwareHoliday(syncOutfit);

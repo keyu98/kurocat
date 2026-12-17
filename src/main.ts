@@ -286,6 +286,7 @@ function syncEngine3DState(): void {
   engine3d.showKeyBubbles = settings.showKeyBubbles;
   engine3d.setKeyboardHidden(activeCat?.id === HACHIWARE.id && Boolean(settings.hideKeyboard));
   engine3d.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);
+  engine3d.setHachiwareHeldPropsHidden(Boolean(settings.hideHachiwareHeldProps));
   engine3d.setHachiwareDeskPropsHidden(Boolean(settings.hideHachiwareDeskProps));
   engine3d.setRenderStyle('3d');
   if (!duoSkins && activeCat) engine3d.setCatSkin(activeCat, animateAppearance);

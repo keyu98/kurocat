@@ -133,6 +133,7 @@ function holidayOutfitAt(date: Date): string | undefined {
 export interface HachiwareOutfitSettings {
   hachiwareOutfit?: string | null;
   hachiwareHolidayOutfits?: boolean;
+  hideHachiwareHeldProps?: boolean;
 }
 
 export function effectiveHachiwareOutfit(settings: HachiwareOutfitSettings, date = new Date()) {
@@ -184,6 +185,8 @@ export function bindHachiwareOutfitMenu(
   const list = menu.querySelector<HTMLElement>('#hachiware-outfit-list')!;
   const localCount = menu.querySelector<HTMLElement>('#local-outfits-count')!;
   const automaticToggle = menu.querySelector<HTMLButtonElement>('#hachiware-holiday-outfits')!;
+  const heldToggle = menu.querySelector<HTMLButtonElement>('#hachiware-hide-held-props')!;
+  const heldCheck = heldToggle.querySelector<HTMLElement>('.menu-check')!;
   const automaticCheck = automaticToggle.querySelector<HTMLElement>('.menu-check')!;
   const automaticStatus = menu.querySelector<HTMLElement>('#hachiware-holiday-status')!;
   const tabList = menu.querySelector<HTMLElement>('.outfit-tabs')!;
@@ -646,6 +649,9 @@ export function bindHachiwareOutfitMenu(
     automaticToggle.setAttribute('aria-checked', String(enabled));
     automaticCheck.textContent = enabled ? '✓' : '';
     automaticStatus.hidden = !selected.automatic;
+    const hideHeld = Boolean(settings.hideHachiwareHeldProps);
+    heldToggle.setAttribute('aria-checked', String(hideHeld));
+    heldCheck.textContent = hideHeld ? '✓' : '';
     for (const { id, button, updateBadge, check } of options) {
       const active = id === selected.id;
       button.disabled = selected.automatic;
@@ -670,6 +676,9 @@ export function bindHachiwareOutfitMenu(
     }
   });
   back.addEventListener('click', () => close(true));
+  heldToggle.addEventListener('click', () => onChange({
+    hideHachiwareHeldProps: !settings.hideHachiwareHeldProps,
+  }));
   automaticToggle.addEventListener('click', () => onChange({
     hachiwareHolidayOutfits: settings.hachiwareHolidayOutfits === false,
   }));

@@ -1,13 +1,23 @@
 import * as THREE from 'three';
 import type { OfficialOutfit } from './hachiwareOutfits';
 
+// An optional GLB head extra selects an idle face. Keep action states like
+// privacy and sleep under engine control and ignore unknown future presets.
+const outfitExpressions = ['idleSmile', 'surprise', 'tearful', 'angry', 'halloween'] as const;
+
 export type LoadedHachiwareOutfit = {
+  expression?: typeof outfitExpressions[number];
   head?: THREE.Group;
   body?: THREE.Group;
   sleeveMaterial?: THREE.MeshBasicMaterial;
   bootMaterial?: THREE.Material;
   headBounds?: THREE.Box3;
   bodyBounds?: THREE.Box3;
+  heldProp?: THREE.Object3D;
+  standingPaws?: THREE.Mesh;
+  emptyPaws?: THREE.Mesh;
+  heldPropBounds?: THREE.Box3;
+  grips?: THREE.Vector3[];
   seatMorphs?: { mesh: THREE.Mesh; index: number }[];
   dispose?: () => void;
 };
@@ -96,6 +106,8 @@ export async function loadOfficialOutfit(
     return group;
   };
   const head = takeGroup('head');
+  const preset = head?.children[0].userData.hachiwareExpression;
+  const expression = outfitExpressions.find((value) => value === preset);
   const body = takeGroup('body');
   if (!head && !body) {
     dispose();
@@ -108,17 +120,40 @@ export async function loadOfficialOutfit(
     swatch.removeFromParent();
     return swatch.material;
   }
+  // Older clients discard the swatch and its children together. Lift the
+  // optional model-space poses out before removing the swatch and skin them
+  // alongside the prop. Only accept leaf meshes with the seated morph.
+  const sleeves = body?.getObjectByName('sleeves');
+  const poses = new Map<string, THREE.Mesh>();
+  if (sleeves instanceof THREE.Mesh && sleeves.material instanceof THREE.MeshBasicMaterial) {
+    for (const name of ['standingPaws', 'emptyPaws']) {
+      const pose = sleeves.children.find((child) => child.name === name);
+      if (pose instanceof THREE.Mesh && !pose.children.length && pose.morphTargetDictionary?.seated !== undefined) {
+        sleeves.parent!.add(pose);
+        poses.set(name, pose);
+      }
+    }
+  }
   const sleeveMaterial = takeSwatch('sleeves');
   const bootMaterial = takeSwatch('boots');
   const seatMorphs: NonNullable<LoadedHachiwareOutfit['seatMorphs']> = [];
   body?.updateMatrixWorld(true);
   const garments = new Map<THREE.Mesh, THREE.Box3>();
+  // Separate the hand prop so hiding it also removes its footprint from edge peeks.
+  // Record membership before bindGarment replaces mesh nodes with skinned meshes.
+  const propMeshes = new Set<THREE.Object3D>();
+  const prop = body?.getObjectByName('heldProp');
+  prop?.traverse((object) => propMeshes.add(object));
+  const grips = prop?.userData.grips;
+  const validGrips = Array.isArray(grips) && grips.length === 2 && grips.every((v) =>
+    Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n) && Math.abs(n) <= 2));
+  const propBounds = new THREE.Box3();
   const extent = new THREE.Box3();
   body?.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const bounds = garmentBounds(object);
     garments.set(object, bounds);
-    extent.union(bounds);
+    (propMeshes.has(object) ? propBounds : extent).union(bounds);
   });
   // Scarves without a torso panel move as one piece, including the knot and short ends.
   // In a full suit, only separate collar pieces above the cheek transition move rigidly.
@@ -126,17 +161,24 @@ export async function loadOfficialOutfit(
   const seatedNeck = skeleton.bones.indexOf(outfitNeck);
   for (const [garment, bounds] of garments) {
     const index = garment.morphTargetDictionary?.seated;
-    const rigid = scarfOnly || (bounds.min.y >= .54 && bounds.max.y >= .78);
+    const pose = poses.get(garment.name) === garment;
+    const rigid = pose || scarfOnly || (bounds.min.y >= .54 && bounds.max.y >= .78);
     const mesh = rigid || hachiwareHeadWeight(bounds.max.y) > 0
       ? bindGarment(garment, skeleton, index === undefined ? 1 : seatedNeck, rigid)
       : garment;
     geometries.add(mesh.geometry);
+    if (pose) poses.set(garment.name, mesh);
     if (index !== undefined && mesh.morphTargetInfluences) seatMorphs.push({ mesh, index });
   }
   return {
-    head, body,
+    head, body, expression,
     headBounds: head && new THREE.Box3().setFromObject(head),
     bodyBounds: body && !extent.isEmpty() ? extent : undefined,
+    heldProp: body?.getObjectByName('heldProp'),
+    standingPaws: poses.get('standingPaws'),
+    emptyPaws: poses.get('emptyPaws'),
+    grips: validGrips ? grips.map((v: number[]) => new THREE.Vector3().fromArray(v)) : undefined,
+    heldPropBounds: propBounds.isEmpty() ? undefined : propBounds,
     seatMorphs, sleeveMaterial, bootMaterial, dispose,
   };
 }

@@ -859,6 +859,7 @@ export class KuroCatEngine3D {
   private readonly headMount = new THREE.Group();
   private hachiware: HachiwareModel3D | null = null;
   private hachiwareOutfit?: string | null;
+  private hachiwareHeldPropsHidden = false;
   private hachiwareCarton: HachiwareCarton3D | null = null;
   private readonly headsetGroup = new THREE.Group();
   private readonly headsetShaderMats: THREE.ShaderMaterial[] = [];
@@ -2190,6 +2191,7 @@ export class KuroCatEngine3D {
         this.hachiware = new HachiwareModel3D(skin, () => {
           if (this.hachiware?.root.visible) this.wakeRendering();
         });
+        this.hachiware.setHeldPropsHidden(this.hachiwareHeldPropsHidden);
         this.hachiware.setOutfit(this.hachiwareOutfit);
         this.catRoot.add(this.hachiware.root);
         this.hachiwareCarton = new HachiwareCarton3D();
@@ -2327,6 +2329,17 @@ export class KuroCatEngine3D {
     if (!this.hachiware) return;
     const changed = await this.hachiware.loadOutfit(outfit, read);
     if (changed && this.hachiware.root.visible) this.wakeRendering();
+  }
+
+  public get hasHachiwareHeldProp(): boolean {
+    return this.hachiware?.hasHeldProp ?? false;
+  }
+
+  public setHachiwareHeldPropsHidden(hidden: boolean): void {
+    if (hidden === this.hachiwareHeldPropsHidden) return;
+    this.hachiwareHeldPropsHidden = hidden;
+    this.hachiware?.setHeldPropsHidden(hidden);
+    this.wakeRendering();
   }
 
   public setHachiwareDeskPropsHidden(hidden: boolean): void {
@@ -3100,6 +3113,7 @@ export class KuroCatEngine3D {
     const hachiwareSeated = hachiwareDesk?.seated ?? 0;
     const hachiwareDeskReach = smoothstep(.27, .90, hachiwareSeated);
     if (hachiware) {
+      hachiware.setPawsBusy(this.screenshotLift > .005 || pickup.amount > .01 || Boolean(swatPose));
       hachiware.setSeatedPose(hachiwareSeated);
       this.hachiwareCarton?.setSeatedPose(hachiwareSeated, dt, this.reducedMotion.matches);
       // The edge overlay draws both gripping paws.

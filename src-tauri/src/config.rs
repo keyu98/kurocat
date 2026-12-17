@@ -296,6 +296,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub hide_hachiware_desk_props: bool,
     #[serde(default)]
+    pub hide_hachiware_held_props: bool,
+    #[serde(default)]
     pub hachiware_outfit: Option<String>,
     #[serde(default = "default_hachiware_holiday_outfits")]
     pub hachiware_holiday_outfits: bool,
@@ -350,6 +352,7 @@ impl Default for AppSettings {
             mouse_rest_seconds: default_mouse_rest_seconds(),
             hide_keyboard: default_hide_keyboard(),
             hide_hachiware_desk_props: false,
+            hide_hachiware_held_props: false,
             hachiware_outfit: None,
             hachiware_holiday_outfits: default_hachiware_holiday_outfits(),
             mirror_pet: false,
@@ -780,6 +783,7 @@ mod tests {
         assert_eq!(parsed.facing_angle, 0.0);
         assert!(!parsed.mirror_pet);
         assert!(!parsed.hide_hachiware_desk_props);
+        assert!(!parsed.hide_hachiware_held_props);
         assert_eq!(parsed.hachiware_outfit, None);
         assert!(parsed.hachiware_holiday_outfits);
         assert_eq!(parsed.tail_key_mode, "smart");
@@ -793,14 +797,17 @@ mod tests {
         let settings = AppSettings {
             hachiware_outfit: Some("christmas".to_string()),
             hachiware_holiday_outfits: false,
+            hide_hachiware_held_props: true,
             ..AppSettings::default()
         };
         let json = serde_json::to_value(&settings).unwrap();
         assert_eq!(json["hachiwareOutfit"], "christmas");
         assert_eq!(json["hachiwareHolidayOutfits"], false);
+        assert_eq!(json["hideHachiwareHeldProps"], true);
         let parsed: AppSettings = serde_json::from_value(json).unwrap();
         assert_eq!(parsed.hachiware_outfit.as_deref(), Some("christmas"));
         assert!(!parsed.hachiware_holiday_outfits);
+        assert!(parsed.hide_hachiware_held_props);
     }
 
     #[test]

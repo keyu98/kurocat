@@ -40,6 +40,7 @@ try {
       facingAngle: Number(sessionStorage.getItem('testFacingAngle') ?? 0),
       hachiwareOutfit: sessionStorage.getItem('testHachiwareOutfit'),
       hachiwareHolidayOutfits: sessionStorage.getItem('testHachiwareHolidayOutfits') !== 'false' ? undefined : false,
+      hideHachiwareHeldProps: sessionStorage.getItem('testHideHeld') === 'true',
       hideHachiwareDeskProps: sessionStorage.getItem('testHideHachiwareDeskProps') === 'true',
     };
     window.sendNative = (event, payload) => {
@@ -177,6 +178,7 @@ try {
           return true;
         }
         if (cmd === 'update_settings') {
+          sessionStorage.setItem('testHideHeld', String(Boolean(args.patch.hideHachiwareHeldProps)));
           sessionStorage.setItem('testHideHachiwareDeskProps', String(Boolean(args.patch.hideHachiwareDeskProps)));
           sessionStorage.setItem('testHachiwareOutfit', args.patch.hachiwareOutfit ?? 'classic');
           sessionStorage.setItem('testHachiwareHolidayOutfits', String(args.patch.hachiwareHolidayOutfits !== false));
@@ -580,6 +582,7 @@ try {
   await outfitEntry.click();
   await outfitPanel.waitFor();
   const classicOutfit = page.getByRole('button', { name: '原版', exact: true });
+  const hideHeld = page.getByRole('switch', { name: '隐藏手持物', exact: true });
   const holidayOutfits = page.getByRole('switch', { name: '节日自动换装', exact: true });
   const localOutfitsTab = outfitPanel.getByRole('tab', { name: /本地装扮/ });
   const marketOutfitsTab = outfitPanel.getByRole('tab', { name: '装扮市场', exact: true });
@@ -589,6 +592,11 @@ try {
   assert.equal(await page.getByRole('button', { name: '批量下载或更新', exact: true }).isDisabled(), true);
   await localOutfitsTab.click();
   assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'true', 'Older settings default to automatic holiday outfits');
+  assert.equal(await hideHeld.getAttribute('aria-checked'), 'false');
+  await hideHeld.click();
+  assert.equal(await page.evaluate(() => g.hachiware.heldPropsHidden), true);
+  await hideHeld.click();
+  assert.equal(await page.evaluate(() => g.hachiware.heldPropsHidden), false);
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true', 'Uninstalled outfits are not selectable');
   await page.waitForFunction(() => {
     const preview = document.querySelector('#hachiware-outfit-entry-thumb img');
@@ -694,6 +702,141 @@ try {
   });
   assert.equal(await page.evaluate(() => g.hachiware.screenshotCamera.root.visible), false);
   assert.equal(await screenshotStatus.textContent(), '截图失败');
+  const outfitFaces = await page.evaluate(async () => {
+    const { setInstalledOutfits } = await import('/src/hachiwareOutfits.ts');
+    const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
+    const model = g.hachiware;
+    const pose = (name) => {
+      model.poseFace(name, .3, 0, 0, 0, 0);
+      return Object.keys(HACHIWARE_EXPRESSIONS).find((key) => HACHIWARE_EXPRESSIONS[key] === model.palette.uExpression.value);
+    };
+    const wear = async (preset) => {
+      const id = 'community-example';
+      setInstalledOutfits([{ id, sha256: preset }]);
+      await model.loadOutfit(id, async () => new TextEncoder().encode(JSON.stringify({
+        asset: { version: '2.0' }, scenes: [{ nodes: [0, 1] }],
+        nodes: [{ name: 'head', extras: { hachiwareExpression: preset } },
+          { name: 'body', children: [2, 3] }, { name: 'heldProp' }, { name: 'wings' }],
+      })).buffer);
+    };
+    g.setHachiwareHeldPropsHidden(true);
+    await wear('halloween');
+    const held = model.activeOutfit.heldProp;
+    const states = [held.visible, model.activeOutfit.body.getObjectByName('wings').visible];
+    g.setHachiwareHeldPropsHidden(false);
+    states.push(held.visible);
+    model.setSeatedPose(1);
+    states.push(held.visible);
+    model.setSeatedPose(0);
+    states.push(held.visible);
+    model.setPawsBusy(true);
+    states.push(held.visible);
+    model.setPawsBusy(false);
+    states.push(held.visible);
+    const face = pose('neutral');
+    const blink = model.palette.uFace.value.x;
+    const actions = ['focused', 'privacy', 'sleepy', 'smile'].map(pose);
+    await wear('unknown');
+    const fallback = pose('neutral');
+    await wear('tearful');
+    const changed = pose('neutral');
+    model.setOutfit(null);
+    setInstalledOutfits([]);
+    return { states, face, blink, actions, fallback, changed, classic: pose('neutral') };
+  });
+  assert.deepEqual(outfitFaces, {
+    states: [false, true, true, false, true, false, true],
+    face: 'halloween', blink: .3, actions: ['focused', 'privacy', 'sleepy', 'smile'],
+    fallback: 'neutral', changed: 'tearful', classic: 'neutral',
+  });
+  const dressArms = await page.evaluate(async () => {
+    const { HACHIWARE } = await import('/src/catSkins.ts');
+    const model = new g.hachiware.constructor(HACHIWARE);
+    const Vector3 = model.root.position.constructor;
+    model.coat.geometry.computeBoundingBox();
+    const Box3 = model.coat.geometry.boundingBox.constructor;
+    const target = new Vector3(-.732, .727, .32);
+    const measure = () => {
+      model.reachArm(0, target, 0);
+      const { position, along } = model.arms[0].mesh.geometry.attributes;
+      const ring = (u) => Array.from({ length: position.count }, (_, i) => i)
+        .filter((i) => along.getX(i) === u).map((i) => new Vector3().fromBufferAttribute(position, i));
+      const center = (points) => points.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(points.length);
+      const middle = ring(.5);
+      return { tip: center(ring(1)), radius: center(middle).distanceTo(middle[0]), vertices: position.array.slice() };
+    };
+    const heldProp = { visible: true };
+    const sleeveMaterial = model.limbMaterial;
+    const outfit = { sleeveMaterial, heldProp,
+      heldPropBounds: new Box3(new Vector3(-1.23, .57, .17), new Vector3(-.59, 1.63, .62)) };
+    model.activeOutfit = outfit;
+    model.poseHead({ x: 0, z: 0, squash: 0 }, { pitch: 0, yaw: 0, roll: 0 }, 0);
+    const wand = measure();
+    model.setSeatedPose(1);
+    const seatedWand = measure();
+    model.setSeatedPose(0);
+    model.setHeldPropsHidden(true);
+    const rest = measure();
+    model.setHeldPropsHidden(false);
+    outfit.grips = [new Vector3(-.24, .89, 1), new Vector3(.49, .74, 1.12)];
+    const syringe = measure();
+    model.setPawsBusy(true);
+    const busy = measure();
+    model.setPawsBusy(false);
+    model.setSeatedPose(.275);
+    const transition = measure();
+    model.setSeatedPose(1);
+    const seated = measure();
+    model.setSeatedPose(0);
+    const standingAgain = measure();
+    // Both pose meshes replace the full pair. Peeking and actions use their own paws.
+    outfit.standingPaws = { visible: false };
+    outfit.emptyPaws = { visible: false };
+    const visibility = () => [!!model.activeOutfit?.standingPaws?.visible, !!model.activeOutfit?.emptyPaws?.visible,
+      ...model.arms.map((arm) => arm.mesh.visible)];
+    model.setSeatedPose(0);
+    const poses = [visibility()];
+    model.setHeldPropsHidden(true);
+    poses.push(visibility());
+    model.setFrontPawsVisible(false);
+    poses.push(visibility());
+    model.setFrontPawsVisible(true);
+    model.setPawsBusy(true);
+    poses.push(visibility());
+    model.setPawsBusy(false);
+    model.setHeldPropsHidden(false);
+    model.setSeatedPose(1);
+    poses.push(visibility());
+    model.setSeatedPose(0);
+    poses.push(visibility());
+    model.mountOutfit();
+    poses.push(visibility());
+    model.activeOutfit = { sleeveMaterial };
+    const coat = measure();
+    model.activeOutfit = undefined;
+    const classic = measure();
+    return {
+      poses, slender: [wand, rest, syringe].every(({ radius }) => Math.abs(radius - classic.radius) < .01),
+      freePawLower: rest.tip.y < classic.tip.y - .15,
+      raisedWand: wand.tip.y > classic.tip.y && wand.tip.x < classic.tip.x,
+      holdsSyringe: syringe.tip.distanceTo(outfit.grips[0]) < .001,
+      ordinarySleeve: coat.radius > .11,
+      restoresSleeve: [seated, seatedWand, busy].every(({ vertices }) =>
+        vertices.every((value, i) => value === coat.vertices[i])),
+      smoothTransition: syringe.radius < transition.radius && transition.radius < seated.radius,
+      restoresGrip: standingAgain.vertices.every((value, i) => value === syringe.vertices[i]),
+      followsTarget: [busy, seated, coat, classic].every(({ tip }) => tip.distanceTo(target) < .001),
+    };
+  });
+  assert.deepEqual(dressArms, {
+    poses: [
+      [true, false, false, false], [false, true, false, false], [false, false, false, false],
+      [false, false, true, true], [false, false, true, true], [true, false, false, false],
+      [false, false, true, true],
+    ],
+    slender: true, freePawLower: true, raisedWand: true, holdsSyringe: true, ordinarySleeve: true, followsTarget: true,
+    restoresSleeve: true, smoothTransition: true, restoresGrip: true,
+  });
   const hachiwareDetails = await page.evaluate(async () => {
     const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
     window.hachiwareFace = (model = g.hachiware) =>
@@ -1485,9 +1628,12 @@ try {
   await mirrorButton.waitFor({ state: 'hidden' });
   await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'unavailable-outfit' }));
   assert.equal(await classicOutfit.getAttribute('aria-pressed'), 'true');
+  await hideHeld.click();
   await holidayOutfits.click();
   await page.reload();
   await outfitEntry.click();
+  assert.equal(await hideHeld.getAttribute('aria-checked'), 'true', 'Hidden props persist across reloads');
+  await hideHeld.click();
   assert.equal(await holidayOutfits.getAttribute('aria-checked'), 'false', 'Disabling the holiday setting survives reload');
   await holidayOutfits.click();
   await outfitPanel.getByRole('button', { name: '返回', exact: true }).click();

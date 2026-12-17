@@ -13,6 +13,9 @@ const SEATED_HEAD_LIFT = .055;
 const COAT_SIDES = 88;
 const EAR_X = 0.50;
 const EAR_Z = 0.06;
+const ARM_SEGMENTS = 16;
+const PAW_CAP = 3 / ARM_SEGMENTS;
+const WAND_HANDLE = new THREE.Vector3(-.729, .745, .266);
 const PAW_REST = [0.732, 0.727, 0.32] as const;
 // Continuous outline from the small pelvis to the widest part of the cheeks.
 const coatProfile = [
@@ -268,6 +271,9 @@ export class HachiwareModel3D {
   private outfitKey = 'classic';
   private mountedOutfitKey = 'classic';
   private activeOutfit?: LoadedHachiwareOutfit;
+  private heldPropsHidden = false;
+  private pawsBusy = false;
+  private frontPawsVisible = true;
   private readonly outfitLoads = new Map<string, Promise<boolean>>();
   private readonly ears = [new THREE.Bone(), new THREE.Bone()];
   private readonly feet: THREE.Mesh[];
@@ -277,6 +283,7 @@ export class HachiwareModel3D {
   private readonly fromWorld = new THREE.Matrix4();
   private readonly point = new THREE.Vector3();
   private readonly gestureArm = new THREE.QuadraticBezierCurve3();
+  private readonly gripArm = new THREE.CubicBezierCurve3();
   private readonly gestureTail = new THREE.CatmullRomCurve3(HACHIWARE_TAIL.rest.map((p) => p.clone()));
   private readonly palette = {
     uWhite: { value: new THREE.Color() },
@@ -356,7 +363,7 @@ export class HachiwareModel3D {
       return foot;
     });
     this.arms = [-1, 1].map(() => {
-      const arm = new TaperTube3D(16, 12, parts);
+      const arm = new TaperTube3D(ARM_SEGMENTS, 12, parts);
       addOutline(arm.mesh);
       this.root.add(arm.mesh);
       return arm;
@@ -377,6 +384,34 @@ export class HachiwareModel3D {
     this.palette.uBlush.value.set(skin.blushColor || '#ffc2ca');
   }
 
+  get hasHeldProp(): boolean {
+    return Boolean(this.activeOutfit?.heldProp);
+  }
+
+  setHeldPropsHidden(hidden: boolean): void {
+    this.heldPropsHidden = hidden;
+    this.syncHeldProp();
+  }
+
+  setPawsBusy(busy: boolean): void {
+    if (busy === this.pawsBusy) return;
+    this.pawsBusy = busy;
+    this.syncHeldProp();
+  }
+
+  private syncHeldProp(): void {
+    const heldProp = this.activeOutfit?.heldProp;
+    const standingPaws = this.activeOutfit?.standingPaws;
+    const emptyPaws = this.activeOutfit?.emptyPaws;
+    const seated = this.palette.uSeated.value;
+    if (heldProp) heldProp.visible = !this.heldPropsHidden && !this.pawsBusy && seated < .99;
+    // A pose is a complete pair of paws. Never draw it on top of the live arms.
+    const pose = !this.pawsBusy && seated < .12 ? (heldProp?.visible ? standingPaws : emptyPaws) : undefined;
+    if (standingPaws) standingPaws.visible = this.frontPawsVisible && pose === standingPaws;
+    if (emptyPaws) emptyPaws.visible = this.frontPawsVisible && pose === emptyPaws;
+    for (const arm of this.arms) arm.mesh.visible = this.frontPawsVisible && !pose;
+  }
+
   private mountOutfit(parts?: LoadedHachiwareOutfit): void {
     this.activeOutfit?.head?.removeFromParent();
     this.activeOutfit?.body?.removeFromParent();
@@ -390,6 +425,7 @@ export class HachiwareModel3D {
   }
 
   private applyOutfitSeat(amount: number): void {
+    this.syncHeldProp();
     for (const { mesh, index } of this.activeOutfit?.seatMorphs ?? []) {
       mesh.morphTargetInfluences![index] = amount;
     }
@@ -451,7 +487,8 @@ export class HachiwareModel3D {
 
   poseFace(expression: HachiwareExpression, open: number, gazeX: number, gazeY: number, cross: number,
     earState: number, focusTongue: HachiwareFocusExpression = HACHIWARE_FOCUS_EXPRESSIONS.none): void {
-    this.palette.uExpression.value = HACHIWARE_EXPRESSIONS[expression];
+    const face = expression === 'neutral' ? this.activeOutfit?.expression ?? expression : expression;
+    this.palette.uExpression.value = HACHIWARE_EXPRESSIONS[face];
     this.palette.uFace.value.set(expression === 'privacy' ? 0 : open, gazeX, gazeY);
     this.palette.uFocusTongue.value = expression === 'focused' ? focusTongue : HACHIWARE_FOCUS_EXPRESSIONS.none;
     for (const [index, ear] of this.ears.entries()) {
@@ -489,7 +526,8 @@ export class HachiwareModel3D {
   // body-mounted props such as wands and wings), not just the head group.
   projectOutfitBounds(camera: THREE.Camera): HeadBounds | undefined {
     const outfit = this.activeOutfit;
-    if (!outfit?.headBounds && !outfit?.bodyBounds) return;
+    const propBounds = outfit?.heldProp?.visible ? outfit.heldPropBounds : undefined;
+    if (!outfit || (!outfit.headBounds && !outfit.bodyBounds && !propBounds)) return;
     const bounds: HeadBounds = [Infinity, Infinity, -Infinity, -Infinity];
     const projectBox = (box: THREE.Box3, space: THREE.Object3D) => {
       if (box.isEmpty()) return;
@@ -506,9 +544,10 @@ export class HachiwareModel3D {
       this.head.updateWorldMatrix(true, false);
       projectBox(outfit.headBounds, this.head);
     }
-    if (outfit.bodyBounds) {
+    if (outfit.bodyBounds || propBounds) {
       this.root.updateWorldMatrix(true, false);
-      projectBox(outfit.bodyBounds, this.root);
+      if (outfit.bodyBounds) projectBox(outfit.bodyBounds, this.root);
+      if (propBounds) projectBox(propBounds, this.root);
     }
     return bounds;
   }
@@ -533,7 +572,9 @@ export class HachiwareModel3D {
   }
 
   setFrontPawsVisible(visible: boolean): void {
-    for (const arm of this.arms) arm.mesh.visible = visible;
+    if (this.frontPawsVisible === visible) return;
+    this.frontPawsVisible = visible;
+    this.syncHeldProp();
   }
 
   reachArm(index: number, wrist: THREE.Vector3, elbowLift: number): void {
@@ -557,15 +598,58 @@ export class HachiwareModel3D {
     this.updateTail((u, out) => this.gestureTail.getPoint(u, out), false);
   }
 
+  // A cubic keeps the elbow clear of the skirt while the wrist curls around the prop.
+  private poseDressArm(index: number, grip?: THREE.Vector3, wand = false): void {
+    const side = index ? 1 : -1;
+    const { v0: shoulder, v1: elbow, v2: wrist, v3: tip } = this.gripArm;
+    shoulder.set(side * .51, .79, .15);
+    if (grip) {
+      // Wrap the right paw around the plunger and support the barrel with the left.
+      elbow.set(index ? .99 : -.785, .54, .615);
+      wrist.set(index ? .062 : -.235, -.223, index ? .24 : .059);
+      tip.copy(grip);
+    } else if (wand) {
+      // The original wands share a handle position and predate explicit grip points.
+      elbow.set(-.428, .498, .566);
+      wrist.set(.18, -.201, .161);
+      tip.set(-.817, .814, .38);
+    } else {
+      elbow.set(side * .74, .754, .384);
+      wrist.set(side * .665, .616, .55);
+      tip.set(side * .515, .515, .663);
+      return;
+    }
+    // Only the grip follows the rigid head transform. The shoulder stays on the dress.
+    tip.y -= HEAD_PIVOT;
+    tip.applyQuaternion(this.head.quaternion).add(this.head.position);
+    wrist.add(tip);
+  }
+
   updateArm(index: number, point: (u: number, out: THREE.Vector3) => void, worldSpace = true): void {
     if (worldSpace) this.fromWorld.copy(this.root.matrixWorld).invert();
-    const sleeved = Boolean(this.activeOutfit?.sleeveMaterial);
+    const outfit = this.activeOutfit;
+    const sleeved = Boolean(outfit?.sleeveMaterial);
+    const visible = outfit?.heldProp?.visible;
+    const grip = visible ? outfit?.grips?.[index] : undefined;
+    const bounds = outfit?.heldPropBounds;
+    const wand = !outfit?.grips && bounds && bounds.max.x < 0 && bounds.containsPoint(WAND_HANDLE);
+    const dress = sleeved && (wand || Boolean(outfit?.grips));
+    // Blend the sleeve profile and path together. Typing and busy paws keep their original geometry.
+    const weight = !this.pawsBusy && (dress || grip) ? 1 - smoothstep(0, .55, this.palette.uSeated.value) : 0;
+    if (weight > 0) this.poseDressArm(index, grip, visible && wand && index === 0);
     this.arms[index].update((u, out) => {
       point(u, out);
       if (worldSpace) out.applyMatrix4(this.fromWorld);
-    }, (u) => sleeved
-      ? mix(.15, .102, u) * roundedEnd(u, .83)
-      : .077 * roundedEnd(u, .71));
+      if (weight > 0) {
+        // Sample the end cap by angle to keep the outline round at thumbnail scale.
+        const t = u <= 1 - PAW_CAP ? u : 1 - PAW_CAP + PAW_CAP * Math.sin(pawCapAngle(u));
+        out.lerp(this.gripArm.getPoint(t, this.point), weight);
+      }
+    }, (u) => {
+      if (!sleeved) return .077 * roundedEnd(u, .71);
+      const sleeve = mix(.15, .102, u) * roundedEnd(u, .83);
+      return weight > 0 ? mix(sleeve, mix(.078, .07, u) * Math.cos(pawCapAngle(u)), weight) : sleeve;
+    });
     this.arms[index].mesh.geometry.computeVertexNormals();
   }
 
@@ -580,6 +664,10 @@ export class HachiwareModel3D {
     }, (u) => mix(.044, .073, smoothstep(.30, .81, u)) * roundedEnd(u, .85));
     this.tail.mesh.geometry.computeVertexNormals();
   }
+}
+
+function pawCapAngle(u: number): number {
+  return Math.max(0, u - (1 - PAW_CAP)) / PAW_CAP * Math.PI / 2;
 }
 
 function roundedEnd(u: number, capStart: number): number {
