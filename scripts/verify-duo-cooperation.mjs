@@ -840,6 +840,56 @@ try {
     slender: true, freePawLower: true, raisedWand: true, holdsSyringe: true, ordinarySleeve: true, followsTarget: true,
     restoresSleeve: true, smoothTransition: true, restoresGrip: true,
   });
+  const heldPropPeek = await page.evaluate(() => {
+    const model = g.hachiware;
+    const previousOutfit = model.activeOutfit;
+    const previousKey = model.mountedOutfitKey;
+    const Vector3 = model.root.position.constructor;
+    model.coat.geometry.computeBoundingBox();
+    const Box3 = model.coat.geometry.boundingBox.constructor;
+    const propMesh = new model.feet[0].constructor(model.feet[0].geometry, model.feet[0].material);
+    propMesh.position.set(-1.2, 1.1, .3);
+    const heldProp = new model.root.constructor();
+    heldProp.add(propMesh);
+    const outfit = {
+      headBounds: new Box3(new Vector3(-.65, -.15, -.55), new Vector3(.65, .85, .55)),
+      heldProp,
+      heldPropBounds: new Box3(new Vector3(-1.45, .35, .05), new Vector3(-.85, 1.95, .55)),
+    };
+    model.mountedOutfitKey = 'peek-test';
+    model.mountOutfit(outfit);
+    const sample = () => ({
+      visible: heldProp.visible,
+      bounds: model.projectOutfitBounds(g.camera).map((v) => Number(v.toFixed(4))),
+    });
+    g.camera.updateProjectionMatrix();
+    const standing = sample();
+    const states = [];
+    for (const edge of ['left', 'right', 'top', 'bottom']) {
+      sendNative('kuro-edge-peek', edge);
+      advance(.42);
+      states.push(sample());
+    }
+    sendNative('kuro-edge-peek', null);
+    advance(.42);
+    const restored = sample();
+    model.mountOutfit(previousOutfit);
+    model.mountedOutfitKey = previousKey;
+    return { standing, states, restored };
+  });
+  assert.equal(heldPropPeek.standing.visible, true);
+  assert.equal(heldPropPeek.standing.bounds[0] < .1, true, 'Wide held prop extends past the bare head while standing');
+  assert.deepEqual(heldPropPeek.states.map(({ visible }) => visible), [false, false, false, false],
+    'Edge peeking hides the held prop on all four edges');
+  for (const [index, state] of heldPropPeek.states.entries()) {
+    assert.ok(state.bounds[0] > .15,
+      `Hidden held prop does not widen the ${['left', 'right', 'top', 'bottom'][index]} peek camera fit: ${state.bounds}`);
+  }
+  assert.equal(heldPropPeek.restored.visible, true, 'Leaving edge peek restores the held prop');
+  for (const [index, value] of heldPropPeek.restored.bounds.entries()) {
+    assert.ok(Math.abs(value - heldPropPeek.standing.bounds[index]) < .05,
+      `Leaving edge peek restores the held prop framing (${heldPropPeek.restored.bounds} vs ${heldPropPeek.standing.bounds})`);
+  }
   const hachiwareDetails = await page.evaluate(async () => {
     const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
     window.hachiwareFace = (model = g.hachiware) =>
