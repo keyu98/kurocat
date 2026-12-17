@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import type { OfficialOutfit } from './hachiwareOutfits';
 
-// An optional GLB head extra selects an idle face. Keep action states like
-// privacy and sleep under engine control and ignore unknown future presets.
+// A recognised GLB preset keeps the outfit's face across actions.
 const outfitExpressions = ['idleSmile', 'surprise', 'tearful', 'angry', 'halloween'] as const;
 
 export type LoadedHachiwareOutfit = {

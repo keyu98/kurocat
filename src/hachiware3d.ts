@@ -487,10 +487,12 @@ export class HachiwareModel3D {
 
   poseFace(expression: HachiwareExpression, open: number, gazeX: number, gazeY: number, cross: number,
     earState: number, focusTongue: HachiwareFocusExpression = HACHIWARE_FOCUS_EXPRESSIONS.none): void {
-    const face = expression === 'neutral' ? this.activeOutfit?.expression ?? expression : expression;
+    // Keep the outfit's face through actions. Eye closure still follows the
+    // requested action, and the desk tongue texture must not replace the face.
+    const face = this.activeOutfit?.expression ?? expression;
     this.palette.uExpression.value = HACHIWARE_EXPRESSIONS[face];
-    this.palette.uFace.value.set(expression === 'privacy' ? 0 : open, gazeX, gazeY);
-    this.palette.uFocusTongue.value = expression === 'focused' ? focusTongue : HACHIWARE_FOCUS_EXPRESSIONS.none;
+    this.palette.uFace.value.set(expression === 'privacy' || expression === 'sleepy' ? 0 : open, gazeX, gazeY);
+    this.palette.uFocusTongue.value = face === 'focused' ? focusTongue : HACHIWARE_FOCUS_EXPRESSIONS.none;
     for (const [index, ear] of this.ears.entries()) {
       const side = index === 0 ? -1 : 1;
       ear.rotation.z = side * (earState * .22 - cross * .26);

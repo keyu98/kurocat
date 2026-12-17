@@ -706,8 +706,8 @@ try {
     const { setInstalledOutfits } = await import('/src/hachiwareOutfits.ts');
     const { HACHIWARE_EXPRESSIONS } = await import('/src/hachiwareFace.ts');
     const model = g.hachiware;
-    const pose = (name) => {
-      model.poseFace(name, .3, 0, 0, 0, 0);
+    const pose = (name, tongue = 0) => {
+      model.poseFace(name, .3, .1, -.2, 0, 0, tongue);
       return Object.keys(HACHIWARE_EXPRESSIONS).find((key) => HACHIWARE_EXPRESSIONS[key] === model.palette.uExpression.value);
     };
     const wear = async (preset) => {
@@ -735,19 +735,22 @@ try {
     states.push(held.visible);
     const face = pose('neutral');
     const blink = model.palette.uFace.value.x;
-    const actions = ['focused', 'privacy', 'sleepy', 'smile'].map(pose);
+    const actions = ['focused', 'privacy', 'sleepy', 'smile', 'angry', 'surprise', 'tearful', 'idleSmile']
+      .map((name) => [pose(name, 2), model.palette.uFace.value.x, model.palette.uFocusTongue.value]);
     await wear('unknown');
     const fallback = pose('neutral');
+    const original = [pose('focused', 1), model.palette.uFocusTongue.value];
     await wear('tearful');
-    const changed = pose('neutral');
+    const changed = [pose('focused', 1), model.palette.uFocusTongue.value];
     model.setOutfit(null);
     setInstalledOutfits([]);
-    return { states, face, blink, actions, fallback, changed, classic: pose('neutral') };
+    return { states, face, blink, actions, fallback, original, changed, classic: pose('smile') };
   });
   assert.deepEqual(outfitFaces, {
     states: [false, true, true, false, true, false, true],
-    face: 'halloween', blink: .3, actions: ['focused', 'privacy', 'sleepy', 'smile'],
-    fallback: 'neutral', changed: 'tearful', classic: 'neutral',
+    face: 'halloween', blink: .3,
+    actions: [.3, 0, 0, .3, .3, .3, .3, .3].map((open) => ['halloween', open, 0]),
+    fallback: 'neutral', original: ['focused', 1], changed: ['tearful', 0], classic: 'smile',
   });
   const dressArms = await page.evaluate(async () => {
     const { HACHIWARE } = await import('/src/catSkins.ts');
