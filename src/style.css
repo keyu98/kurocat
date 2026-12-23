@@ -2047,14 +2047,14 @@ html.hachiware-menu-theme .outfit-transfer-progress-label {
   left: 0;
   top: 0;
   transform: translate(-50%, calc(-100% - 14px));
-  max-width: 232px;
-  padding: 7px 13px 8px;
+  max-width: 260px;
+  padding: 8px 15px 9px;
   background: #fffdf6;
   border: 3px solid #412521;
-  border-radius: 15px;
+  border-radius: 16px;
   box-shadow: 0 3px 0 rgba(30, 18, 14, 0.22);
   color: #412521;
-  font: 700 14px/1.45 "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  font: 700 16px/1.5 "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   text-align: center;
   white-space: normal;
   word-break: break-word;

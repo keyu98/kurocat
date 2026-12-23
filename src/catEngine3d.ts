@@ -853,7 +853,7 @@ export class KuroCatEngine3D {
   public getSpeechAnchor(out: SpeechAnchor): boolean {
     if (this.privacyMode || this.edgePeek) return false;
     const head = this.headMount.getWorldPosition(this.tmpV1);
-    head.y += 0.42;
+    head.y += 0.78;
     head.project(this.camera);
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
