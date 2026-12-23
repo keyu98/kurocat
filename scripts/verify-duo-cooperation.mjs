@@ -737,6 +737,28 @@ try {
     const blink = model.palette.uFace.value.x;
     const actions = ['focused', 'privacy', 'sleepy', 'smile', 'angry', 'surprise', 'tearful', 'idleSmile']
       .map((name) => [pose(name, 2), model.palette.uFace.value.x, model.palette.uFocusTongue.value]);
+    // A swatch, independent of any particular market outfit or expression name.
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    setInstalledOutfits([{ id: 'community-example', sha256: 'atlas' }]);
+    await model.loadOutfit('community-example', async () => new TextEncoder().encode(JSON.stringify({
+      asset: { version: '2.0' }, scenes: [{ nodes: [0] }],
+      nodes: [{ name: 'head', extras: { hachiwareExpression: 'custom' }, children: [1] },
+        { name: 'faceAtlas', mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+      accessors: [{ componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [0, 0, 0] }],
+      extensionsUsed: ['KHR_materials_unlit'],
+      materials: [{ extensions: { KHR_materials_unlit: {} }, pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+      textures: [{ source: 0 }], images: [{ uri: canvas.toDataURL() }],
+    })).buffer);
+    const map = model.palette.uOutfitFace.value;
+    const custom = [pose('focused', 1), model.palette.uFocusTongue.value, map?.image.width,
+      Boolean(model.activeOutfit.head.getObjectByName('faceAtlas')), pose('privacy'), model.palette.uFace.value.x];
+    let disposed = false;
+    map?.addEventListener('dispose', () => { disposed = true; });
+    await wear('custom');
+    custom.push(disposed, model.palette.uOutfitFace.value === null);
+    const missingAtlas = pose('neutral');
     await wear('unknown');
     const fallback = pose('neutral');
     const original = [pose('focused', 1), model.palette.uFocusTongue.value];
@@ -744,11 +766,13 @@ try {
     const changed = [pose('focused', 1), model.palette.uFocusTongue.value];
     model.setOutfit(null);
     setInstalledOutfits([]);
-    return { states, face, blink, actions, fallback, original, changed, classic: pose('smile') };
+    return { states, face, blink, actions, custom, missingAtlas, fallback, original, changed, classic: pose('smile') };
   });
   assert.deepEqual(outfitFaces, {
     states: [false, true, true, false, true, false, true],
     face: 'halloween', blink: .3,
+    custom: ['custom', 0, 64, false, 'custom', 0, true, true],
+    missingAtlas: 'neutral',
     actions: [.3, 0, 0, .3, .3, .3, .3, .3].map((open) => ['halloween', open, 0]),
     fallback: 'neutral', original: ['focused', 1], changed: ['tearful', 0], classic: 'smile',
   });

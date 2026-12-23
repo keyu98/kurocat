@@ -134,7 +134,7 @@ try {
             model.poseFace(expression, 1, gazeX, gazeY, expression === 'angry' ? .42 : 0, 0);
             window.renderStudyAngle(0);
           };
-          return Object.keys(HACHIWARE_EXPRESSIONS);
+          return Object.keys(HACHIWARE_EXPRESSIONS).filter((face) => face !== 'custom');
         }
         return [];
       }, { typing, study: turntable || expressions, headphones });

@@ -30,7 +30,15 @@
 
 发布目录由 `keyu98/chiikawa-hachiware` 从桌宠原作者的装扮与社区投稿共同生成。桌宠和网站共用 `outfits/index.json`，目录最多 500 条。条目使用稳定 ID、展示名、整数版本号、`rigVersion`、字节数和 SHA-256。当前客户端读取 `rigVersion: 1`。对应文件为 `{id}-{version}.glb`，可选的 `thumbnail: true` 会显示同名 PNG。场景的直接子节点可包含 `head`（跟随头骨）和 `body`（跟随身体）。
 
-`head` 的可选表情挂点 `extras.hachiwareExpression` 接受 `idleSmile`、`surprise`、`tearful`、`angry` 和 `halloween`。穿戴期间优先显示装扮脸，打字、移动鼠标、摸头、探头、拍照、钓鱼和逗猫棒互动都沿用同一表情。眨眼和视线仍跟随动作，睡眠和隐私模式仍闭眼。未设置、未知值或卸下装扮时沿用原版动作表情。万圣节款的圆眼高光、眼下双线和嘴角酱汁参考[同款挂件](https://chiikawamarket.jp/products/4571609402718)与[节日插画](https://odm-shop.talking.design/products/ck-halloweennachiikawatohachiwaretousagi-202609-gs20r-100-9)。
+`head` 的可选表情挂点 `extras.hachiwareExpression` 接受 `idleSmile`、`surprise`、`tearful`、`angry`、`halloween` 和 `custom`。穿戴期间优先显示装扮脸，打字、移动鼠标、摸头、探头、拍照、钓鱼和逗猫棒互动都沿用同一表情。眨眼和视线仍跟随动作，睡眠和隐私模式仍闭眼。未设置、未知值或卸下装扮时沿用原版动作表情。万圣节款的圆眼高光、眼下双线和嘴角酱汁参考[同款挂件](https://chiikawamarket.jp/products/4571609402718)与[节日插画](https://odm-shop.talking.design/products/ck-halloweennachiikawatohachiwaretousagi-202609-gs20r-100-9)。
+
+`custom` 从 `head` 的直接子网格 `faceAtlas` 读取无光照材质的内嵌透明正方形 PNG（最大 2048 像素）。将整图按 512×512 设计，上半张画眉、嘴、腮红等固定图案，下半张画睁眼和高光。每半张以左上角为原点，眼心在 (164,96) 与 (348,96)，边缘留透明空白。引擎负责投射、眨眼、闭眼和视线，缺失贴图时恢复动作表情。新增款式只需换 GLB 里的图。
+
+可在 `head.extras.hachiwarePerformance` 设置 `offset`（整张装扮脸）和 `eyeOffset`（双眼的附加位移）。坐标对按 512 设计尺寸表示，向右、向下为正，各轴绝对值最大 64。例子 `{"offset":[0,13],"eyeOffset":[0,10],"cycle":[{"seconds":4,"face":"auto"},{"seconds":1,"face":"custom"}]}` 让站立时的自然表情与专属表情轮换。未设置轮换时，旧装扮保持原有行为。
+
+`cycle` 支持 2～24 步，每步 0.05～60 秒。`face` 取已有装扮预设、带贴图的 `custom` 或沿用原动作的 `auto`。带持物动作时，在中间步骤的 `pose` 引用 `standingPaws` 和/或 `heldProp` 的非 `seated` 形变。表情从每步开始生效，形变在每步结束时到达目标，省略目标回到原形。首尾为原形，手动演示跳过首步。坐姿、探头、摸头、睡眠、隐私及减少动态效果会暂停并复位，隐藏道具也会停止对应动作。
+
+带有效双爪握点 `extras.grips` 的 `heldProp` 整体跟随头颈，木人桩下端低于腰线时也不会随躯干弯折。
 
 围巾、衣领和配套装饰放在 `body` 下即可。客户端按站姿模型空间的高度识别围巾。若整套身体装扮最低点 Y ≥ 0.40 且最高点 Y ≥ 0.94，围巾、蝴蝶结、包边和短穗会整体跟随头颈，保持图案形状。带衣身的套装里，独立网格最低点 Y ≥ 0.54 且最高点 Y ≥ 0.78 时也整体随动。制作套装时，将围巾和图案单独建模，并让各层都满足上述范围。
 
