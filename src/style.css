@@ -557,6 +557,35 @@ html.win7-ulw-mode [data-breed="tudou-facai"] {
   text-align: center;
 }
 
+.speech-pill {
+  flex: none;
+  min-width: 42px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(156, 163, 175, 0.2);
+  color: #9ca3af;
+}
+
+button[data-on="true"] .speech-pill {
+  background: rgba(200, 245, 56, 0.18);
+  color: #c8f538;
+}
+
+html.hachiware-menu-theme .speech-pill {
+  border: 1px solid rgba(65, 37, 33, 0.2);
+  background: #e5dcd4;
+  color: #8a7b74;
+}
+
+html.hachiware-menu-theme button[data-on="true"] .speech-pill {
+  border-color: var(--hw-ink);
+  background: #7fb3e0;
+  color: #fff;
+}
+
 .menu-sep {
   height: 1px;
   background: rgba(255, 255, 255, 0.08);

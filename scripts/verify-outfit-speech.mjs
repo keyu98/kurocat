@@ -31,16 +31,18 @@ assert.ok(guangdongSpec, 'independent speech manifest lists guangdong');
 const speechFile = `guangdong-${guangdongSpec.version}.json`;
 const speechBytes = await readFile(join(speechDir, speechFile));
 const modelBytes = await readFile(join(chiikawaRoot, 'public/outfits', `guangdong-${guangdong.version}.glb`));
-let thumbnailBytes = null;
-try {
-  thumbnailBytes = await readFile(join(chiikawaRoot, 'public/outfits', `guangdong-${guangdong.version}.png`));
-} catch { /* optional thumbnail */ }
+const thumbnailFiles = new Map();
+for (const item of market.outfits) {
+  if (!item.thumbnail) continue;
+  try {
+    thumbnailFiles.set(`${item.id}-${item.version}.png`, await readFile(join(chiikawaRoot, 'public/outfits', `${item.id}-${item.version}.png`)));
+  } catch { /* thumbnail optional */ }
+}
 
-const installedFixtures = [
-  guangdong,
-  { ...guangdong, id: 'no-speech-test', name: '无台词测试装', thumbnail: false },
-  { ...guangdong, id: 'broken-speech-test', name: '损坏台词测试装', thumbnail: false },
-];
+const snailOutfit = market.outfits.find((item) => item.id === 'official-snail-raincoat');
+const pajamasOutfit = market.outfits.find((item) => item.id === 'pajamas');
+assert.ok(snailOutfit && pajamasOutfit, 'fallback test uses real official outfits');
+const installedFixtures = [guangdong, snailOutfit, pajamasOutfit];
 
 const port = 1466;
 const server = spawn(process.execPath, [
@@ -83,8 +85,9 @@ try {
     if (path === `guangdong-${guangdong.version}.glb`) {
       return route.fulfill({ body: modelBytes, contentType: 'model/gltf-binary', headers: corsHeaders });
     }
-    if (thumbnailBytes && path === `guangdong-${guangdong.version}.png`) {
-      return route.fulfill({ body: thumbnailBytes, contentType: 'image/png', headers: corsHeaders });
+    const localPng = thumbnailFiles.get(path);
+    if (localPng) {
+      return route.fulfill({ body: localPng, contentType: 'image/png', headers: corsHeaders });
     }
     return route.fulfill({ status: 404, body: 'not found', headers: corsHeaders });
   });
@@ -98,7 +101,7 @@ try {
   };
   watchErrors(page);
 
-  await page.addInitScript(({ outfits, glbUrl, speechJson, brokenJson }) => {
+  const tauriMockInit = ({ outfits, catalogOutfits, glbUrl, assetsBase, speechJson, brokenJson }) => {
     let next = 0;
     const callbacks = new Map();
     const listeners = new Map();
@@ -108,8 +111,16 @@ try {
       renderMode: '3d', keyboardLayout: '65', keyboardOrientation: 'viewer', tailKeyIds: [],
       hachiwareOutfit: 'guangdong', hachiwareHolidayOutfits: false,
     };
+    let installed = outfits.map((item) => ({ ...item }));
+    if (new URLSearchParams(location.search).has('marketOutdated')) {
+      installed = installed.filter((item) => item.id === 'guangdong')
+        .map((item) => ({ ...item, version: Math.max(1, item.version - 1) }));
+    }
+    const windowLabel = location.pathname === '/menu.html' ? 'menu' : 'main';
     window.isTauri = true;
     window.speechInvokeCalls = [];
+    window.transferCalls = [];
+    window.getTestSettings = () => settings;
     window.sendNative = (event, payload) => {
       for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ payload });
     };
@@ -118,16 +129,16 @@ try {
       window.sendNative('kuro-settings', settings);
     };
     window.__TAURI_INTERNALS__ = {
-      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+      metadata: { currentWindow: { label: windowLabel }, currentWebview: { label: windowLabel } },
       transformCallback(fn) { callbacks.set(++next, fn); return next; },
       unregisterCallback(id) { callbacks.delete(id); },
       async invoke(cmd, args) {
         if (cmd === 'get_settings') return settings;
         if (cmd === 'get_cats') return [];
-        if (cmd === 'get_installed_outfits') return outfits;
-        if (cmd === 'get_outfit_market') return { outfits, cached: false, fetchedAt: Math.floor(Date.now() / 1000) };
+        if (cmd === 'get_installed_outfits') return installed;
+        if (cmd === 'get_outfit_market') return { outfits: catalogOutfits, cached: false, fetchedAt: Math.floor(Date.now() / 1000) };
         if (cmd === 'get_outfit_model') {
-          if (!outfits.some((item) => item.id === args.id && item.sha256 === args.digest)) throw new Error('未安装');
+          if (!installed.some((item) => item.id === args.id && item.sha256 === args.digest)) throw new Error('未安装');
           return fetch(glbUrl).then((response) => response.arrayBuffer());
         }
         if (cmd === 'get_outfit_speech') {
@@ -136,19 +147,52 @@ try {
             const bytes = new TextEncoder().encode(speechJson);
             return bytes.buffer;
           }
-          if (args.id === 'broken-speech-test') {
+          if (args.id === 'pajamas') {
             const bytes = new TextEncoder().encode(brokenJson);
             return bytes.buffer;
           }
           throw new Error('该装扮没有专属台词包');
         }
-        if (cmd === 'get_outfit_thumbnail') return fetch(glbUrl.replace('.glb', '.png')).then((r) => r.arrayBuffer());
+        if (cmd === 'get_outfit_thumbnail') {
+          const found = [...catalogOutfits, ...installed].find((item) => item.id === args.id);
+          return fetch(`${assetsBase}/${encodeURIComponent(args.id)}-${found?.version ?? 1}.png`).then((r) => r.arrayBuffer());
+        }
+        if (cmd === 'transfer_market_outfits') {
+          window.transferCalls.push(args.targets);
+          const targets = args.targets.map((target) => catalogOutfits.find((item) =>
+            item.id === target.id && item.version === target.version && item.sha256 === target.sha256));
+          const failed = [];
+          const bytes = targets.reduce((sum, item) => sum + (item?.bytes ?? 0), 0);
+          window.sendNative('kuro-outfit-transfer-progress', {
+            stage: 'downloading', total: args.targets.length, completed: 0,
+            currentId: targets[0]?.id ?? null, currentName: targets[0]?.name ?? null,
+            downloadedBytes: Math.floor(bytes * 0.5), totalBytes: bytes,
+            currentDownloadedBytes: targets[0] ? Math.floor(targets[0].bytes * 0.5) : 0,
+            currentTotalBytes: targets[0]?.bytes ?? 0,
+          });
+          if (window.manualOutfitTransfer) {
+            await new Promise((resolve) => { window.finishOutfitTransfer = resolve; });
+          }
+          for (const entry of targets) {
+            if (!entry) { failed.push({ id: 'unknown', error: '目录版本不匹配' }); continue; }
+            installed = [...installed.filter((item) => item.id !== entry.id), entry];
+          }
+          window.sendNative('kuro-outfits', installed);
+          window.sendNative('kuro-outfit-transfer-progress', {
+            stage: 'finished', total: args.targets.length, completed: args.targets.length,
+            currentId: null, currentName: null,
+            downloadedBytes: bytes, totalBytes: bytes,
+            currentDownloadedBytes: targets[0]?.bytes ?? 0, currentTotalBytes: targets[0]?.bytes ?? 0,
+          });
+          return { failed };
+        }
         if (cmd === 'update_settings') { window.updateTestSettings(args.patch); return settings; }
         if (cmd === 'get_app_version') return '5.4.4';
         if (cmd === 'check_for_update' || cmd === 'get_cached_update_info') return { hasUpdate: false };
         if (cmd === 'get_screenshot_shortcut') return null;
+        if (cmd === 'is_win7_ulw_mode' || cmd === 'is_fishing_active') return false;
         if (cmd === 'attach_fishing') return { settings, journal: { fish: [], history: [] }, insets: [0, 0, 0, 0] };
-        if (cmd === 'fishing_pulse') return { keystrokes: 0, nearBubble: false, nearBasket: false };
+        if (cmd === 'fishing_pulse') return { keystrokes: 0, nearBasket: false };
         if (cmd === 'open_context_menu') throw new Error('Use inline menu');
         if (cmd === 'plugin:event|listen') {
           listeners.set(args.event, [...(listeners.get(args.event) ?? []), args.handler]);
@@ -163,12 +207,16 @@ try {
         callbacks.delete(id);
       },
     };
-  }, {
+  };
+  const mockArgs = {
     outfits: installedFixtures,
+    catalogOutfits: market.outfits,
     glbUrl: `https://kyle-z.com/chiikawa-hachiware/outfits/guangdong-${guangdong.version}.glb`,
+    assetsBase: 'https://kyle-z.com/chiikawa-hachiware/outfits',
     speechJson: speechBytes.toString('utf8'),
     brokenJson: '{"schemaVersion":99,"scenes":[]}',
-  });
+  };
+  await page.addInitScript(tauriMockInit, mockArgs);
 
   await page.goto(`${base}/?appearance=hachiware`);
   await page.locator('#pet-canvas-3d').waitFor({ state: 'visible' });
@@ -318,8 +366,8 @@ try {
   await waitBubbleHidden();
 
   // Uninstalled speech fallback (outfit without a pack) -> built-in lines.
-  await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'no-speech-test' }));
-  await page.waitForFunction(() => window.speechInvokeCalls.includes('no-speech-test'));
+  await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'official-snail-raincoat' }));
+  await page.waitForFunction(() => window.speechInvokeCalls.includes('official-snail-raincoat'));
   await page.waitForTimeout(150);
   await page.evaluate(() => { g.triggerSpeechScene('idle'); advance(0.1); });
   await settle();
@@ -327,8 +375,8 @@ try {
   await waitBubbleHidden();
 
   // Corrupted / unsupported-schema pack -> safe fallback, no uncaught errors.
-  await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'broken-speech-test' }));
-  await page.waitForFunction(() => window.speechInvokeCalls.includes('broken-speech-test'));
+  await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'pajamas' }));
+  await page.waitForFunction(() => window.speechInvokeCalls.includes('pajamas'));
   await page.waitForTimeout(150);
   await page.evaluate(() => { g.triggerSpeechScene('idle'); advance(0.1); });
   await settle();
@@ -340,7 +388,7 @@ try {
   await page.waitForTimeout(200);
   await page.evaluate(() => { g.triggerSpeechScene('idle'); advance(0.1); });
   await settle();
-  assert.match((await bubbleText()) ?? '', /木人桩旁歇一口气|桩步站稳|好好练功/);
+  assert.match((await bubbleText()) ?? '', /木人桩旁歇一口气|桩步站稳|好好练功|得闲饮杯茶/);
   await waitBubbleHidden();
 
   const beforeClassic = await page.evaluate(() => window.speechInvokeCalls.length);
@@ -378,6 +426,99 @@ try {
   assert.equal(webSpeech.text, speechBytes.toString('utf8'));
   assert.equal(webSpeech.missingRejected, true);
   assert.ok(speechRequests.length >= 1, 'web reader fetched versioned speech JSON from speech/ path');
+
+  // Master speech toggle in the main settings menu silences and restores custom lines.
+  await page.evaluate(() => updateTestSettings({ catBreed: 'hachiware', hachiwareOutfit: 'guangdong', showSpeechBubbles: true }));
+  await page.waitForTimeout(250);
+  await page.mouse.click(210, 220, { button: 'right' });
+  await page.locator('#context-menu:not(.hidden)').waitFor();
+  const mainSpeechSwitch = page.locator('#btn-toggle-speech');
+  await mainSpeechSwitch.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.getElementById('btn-toggle-speech').getAttribute('aria-checked') === 'true');
+  assert.equal(await mainSpeechSwitch.locator('.speech-pill').textContent(), '开启');
+  await mainSpeechSwitch.click();
+  await page.waitForFunction(() => document.getElementById('btn-toggle-speech').getAttribute('aria-checked') === 'false');
+  assert.equal(await mainSpeechSwitch.locator('.speech-pill').textContent(), '关闭');
+  assert.equal(await page.evaluate(() => window.getTestSettings().showSpeechBubbles), false);
+  await page.evaluate(() => { g.triggerSpeechScene('fishCatch', { fish: '测试鱼', rarity: '常见' }); advance(0.1); });
+  await settle();
+  assert.equal(await bubbleText(), null, 'settings speech switch off silences outfit custom lines');
+  await mainSpeechSwitch.click();
+  await page.waitForFunction(() => document.getElementById('btn-toggle-speech').getAttribute('aria-checked') === 'true');
+  await page.evaluate(() => { g.triggerSpeechScene('fishCatch', { fish: '测试鱼', rarity: '常见' }); advance(0.1); });
+  await settle();
+  assert.match((await bubbleText()) ?? '', /小试身手！测试鱼到手！|拳影一出，测试鱼跑不掉！|好耶！钓到测试鱼，这招练成了！/);
+  await waitBubbleHidden();
+  await page.evaluate(() => document.getElementById('context-menu').classList.add('hidden'));
+
+  // Standalone settings window (menu.html): settings switch and outfit-panel switch stay in sync.
+  const menuPage = await context.newPage();
+  watchErrors(menuPage);
+  await menuPage.setViewportSize({ width: 360, height: 1200 });
+  await menuPage.addInitScript(tauriMockInit, mockArgs);
+  await menuPage.goto(`${base}/menu.html`);
+  await menuPage.locator('#context-menu').waitFor({ state: 'visible' });
+  await menuPage.waitForFunction(() => document.documentElement.classList.contains('hachiware-menu-theme'));
+  const menuSpeechSwitch = menuPage.locator('#btn-toggle-speech');
+  assert.equal(await menuSpeechSwitch.getAttribute('role'), 'switch');
+  assert.equal(await menuSpeechSwitch.getAttribute('aria-checked'), 'true');
+  await menuPage.setViewportSize({ width: 340, height: 780 });
+  await menuPage.locator('#context-menu').screenshot({ path: join(outDir, 'settings-speech-on.png') });
+  await menuSpeechSwitch.click();
+  await menuPage.waitForFunction(() => document.getElementById('btn-toggle-speech').getAttribute('aria-checked') === 'false');
+  assert.equal(await menuSpeechSwitch.locator('.speech-pill').textContent(), '关闭');
+  await menuPage.locator('#context-menu').screenshot({ path: join(outDir, 'settings-speech-off.png') });
+
+  await menuPage.locator('#hachiware-outfit-open').click();
+  await menuPage.locator('#hachiware-outfit-panel').waitFor({ state: 'visible' });
+  const outfitSpeechSwitch = menuPage.locator('#hachiware-speech-toggle');
+  assert.equal(await outfitSpeechSwitch.getAttribute('aria-checked'), 'false', 'outfit panel reflects settings speech switch off');
+  await outfitSpeechSwitch.click();
+  await menuPage.waitForFunction(() => document.getElementById('hachiware-speech-toggle').getAttribute('aria-checked') === 'true');
+  assert.equal(await menuSpeechSwitch.getAttribute('aria-checked'), 'true', 'settings row updates after outfit-panel toggle');
+  await menuPage.waitForFunction(() => document.querySelector('#hachiware-outfit-list img')?.naturalWidth > 0);
+  await menuPage.setViewportSize({ width: 340, height: 560 });
+  await menuPage.locator('#context-menu').screenshot({ path: join(outDir, 'outfit-panel-speech-toggle.png') });
+  await menuPage.close();
+
+  // Outfit market download page with real official catalog, thumbnails and update/download buttons.
+  const marketPage = await context.newPage();
+  watchErrors(marketPage);
+  await marketPage.setViewportSize({ width: 380, height: 1250 });
+  await marketPage.addInitScript(tauriMockInit, mockArgs);
+  await marketPage.goto(`${base}/menu.html?marketOutdated=1`);
+  await marketPage.locator('#context-menu').waitFor({ state: 'visible' });
+  await marketPage.locator('#hachiware-outfit-open').click();
+  await marketPage.locator('#official-outfits-tab').click();
+  await marketPage.waitForFunction(() => document.querySelectorAll('#official-outfits-list .outfit-market-card').length === 8);
+  const guangdongCard = marketPage.locator('[data-official-outfit="guangdong"]');
+  await guangdongCard.locator('img').evaluate((img) => {
+    if (!img.complete || !img.naturalWidth) return new Promise((resolve, reject) => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', reject, { once: true });
+    });
+    return Promise.resolve();
+  });
+  const guangdongAction = guangdongCard.locator('[data-market-action="primary"]');
+  assert.equal((await guangdongAction.textContent()).trim(), '更新', 'older installed version shows Update on Guangdong market card');
+  assert.ok((await marketPage.locator('[data-market-action="primary"]').allTextContents()).some((text) => text.trim() === '下载'));
+  await marketPage.locator('#context-menu').screenshot({ path: join(outDir, 'outfit-market-download.png') });
+
+  await marketPage.evaluate(() => { window.manualOutfitTransfer = true; });
+  await guangdongAction.click();
+  await marketPage.waitForFunction(() => window.transferCalls.length === 1);
+  await marketPage.locator('#outfit-transfer-progress').waitFor({ state: 'visible' });
+  await marketPage.waitForFunction(() => document.querySelector('#outfit-transfer-progress-label')?.textContent?.includes('50%'));
+  assert.match(await guangdongAction.textContent(), /下载中 50%/);
+  assert.deepEqual(await marketPage.evaluate(() => window.transferCalls[0]), [
+    { id: guangdong.id, version: guangdong.version, sha256: guangdong.sha256 },
+  ]);
+  await marketPage.locator('#context-menu').screenshot({ path: join(outDir, 'outfit-market-downloading.png') });
+  await marketPage.evaluate(() => window.finishOutfitTransfer());
+  await marketPage.waitForFunction(() =>
+    document.querySelector('[data-official-outfit="guangdong"] [data-market-action="primary"]')?.textContent?.trim() === '穿戴中');
+  assert.match(await marketPage.locator('#outfit-panel-status').textContent(), /已完成 1 \/ 1 套/);
+  await marketPage.close();
 
   assert.deepEqual(errors, [], `page errors: ${errors.join(' | ')}`);
   console.log(`Outfit speech E2E passed; screenshots saved in ${outDir} (bubble: ${customFish})`);

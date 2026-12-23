@@ -134,6 +134,7 @@ export interface HachiwareOutfitSettings {
   hachiwareOutfit?: string | null;
   hachiwareHolidayOutfits?: boolean;
   hideHachiwareHeldProps?: boolean;
+  showSpeechBubbles?: boolean;
 }
 
 export function effectiveHachiwareOutfit(settings: HachiwareOutfitSettings, date = new Date()) {
@@ -186,6 +187,7 @@ export function bindHachiwareOutfitMenu(
   const localCount = menu.querySelector<HTMLElement>('#local-outfits-count')!;
   const automaticToggle = menu.querySelector<HTMLButtonElement>('#hachiware-holiday-outfits')!;
   const heldToggle = menu.querySelector<HTMLButtonElement>('#hachiware-hide-held-props')!;
+  const speechToggle = menu.querySelector<HTMLButtonElement>('#hachiware-speech-toggle')!;
   const heldCheck = heldToggle.querySelector<HTMLElement>('.menu-check')!;
   const automaticCheck = automaticToggle.querySelector<HTMLElement>('.menu-check')!;
   const automaticStatus = menu.querySelector<HTMLElement>('#hachiware-holiday-status')!;
@@ -652,6 +654,10 @@ export function bindHachiwareOutfitMenu(
     const hideHeld = Boolean(settings.hideHachiwareHeldProps);
     heldToggle.setAttribute('aria-checked', String(hideHeld));
     heldCheck.textContent = hideHeld ? '✓' : '';
+    const speechOn = settings.showSpeechBubbles !== false;
+    speechToggle.setAttribute('aria-checked', String(speechOn));
+    speechToggle.dataset.on = String(speechOn);
+    speechToggle.querySelector<HTMLElement>('.speech-pill')!.textContent = speechOn ? '开启' : '关闭';
     for (const { id, button, updateBadge, check } of options) {
       const active = id === selected.id;
       button.disabled = selected.automatic;
@@ -678,6 +684,9 @@ export function bindHachiwareOutfitMenu(
   back.addEventListener('click', () => close(true));
   heldToggle.addEventListener('click', () => onChange({
     hideHachiwareHeldProps: !settings.hideHachiwareHeldProps,
+  }));
+  speechToggle.addEventListener('click', () => onChange({
+    showSpeechBubbles: settings.showSpeechBubbles === false,
   }));
   automaticToggle.addEventListener('click', () => onChange({
     hachiwareHolidayOutfits: settings.hachiwareHolidayOutfits === false,

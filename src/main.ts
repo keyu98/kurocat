@@ -475,7 +475,12 @@ function syncMenuUI(): void {
   };
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
-  setCheck('chk-speech', settings.showSpeechBubbles !== false);
+  const speechOn = settings.showSpeechBubbles !== false;
+  const speechToggleBtn = document.getElementById('btn-toggle-speech');
+  speechToggleBtn?.setAttribute('aria-checked', String(speechOn));
+  if (speechToggleBtn) speechToggleBtn.dataset.on = String(speechOn);
+  const speechPill = speechToggleBtn?.querySelector('.speech-pill');
+  if (speechPill) speechPill.textContent = speechOn ? '开启' : '关闭';
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);
@@ -1541,7 +1546,7 @@ async function bootstrap(): Promise<void> {
         void applySettingsPatch({ showKeyBubbles: !settings.showKeyBubbles });
         break;
       case 'toggle-speech':
-        void applySettingsPatch({ showSpeechBubbles: !settings.showSpeechBubbles });
+        void applySettingsPatch({ showSpeechBubbles: settings.showSpeechBubbles === false });
         break;
       case 'toggle-lock':
         void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });

@@ -43,7 +43,7 @@ try {
       const listeners = new Map();
       let settings = {
         catBreed: initialBreed, scale: 1, facingAngle: 0, clickThroughLocked: false, alwaysOnTop: true,
-        showKeyBubbles: true, soundEnabled: true, autostart: false, privacyPasswordGuard: true,
+        showKeyBubbles: true, showSpeechBubbles: true, soundEnabled: true, autostart: false, privacyPasswordGuard: true,
         renderMode: '3d', keyboardLayout: '65', keyboardOrientation: 'viewer', tailKeyMode: 'smart',
         tailKeyIds: ['Z', 'X', 'C', 'V'], mouseRestSeconds: 4, hachiwareHolidayOutfits: true,
       };
@@ -127,6 +127,20 @@ try {
   await standalone.locator('[data-tab="system"]').click();
   if (outDir) await standalone.screenshot({ path: join(outDir, 'menu-hachiware-system.png'), omitBackground: true });
   await standalone.locator('[data-tab="appearance"]').click();
+  const speechSwitch = standalone.locator('#btn-toggle-speech');
+  assert.equal(await speechSwitch.getAttribute('role'), 'switch');
+  assert.equal(await speechSwitch.getAttribute('aria-checked'), 'true');
+  assert.equal((await speechSwitch.locator('.speech-pill').textContent())?.trim(), '开启');
+  await speechSwitch.click();
+  await standalone.waitForFunction(() => document.getElementById('btn-toggle-speech').getAttribute('aria-checked') === 'false');
+  assert.equal((await speechSwitch.locator('.speech-pill').textContent())?.trim(), '关闭');
+  await standalone.locator('#hachiware-outfit-open').click();
+  const outfitSpeechSwitch = standalone.locator('#hachiware-speech-toggle');
+  assert.equal(await outfitSpeechSwitch.getAttribute('aria-checked'), 'false');
+  await outfitSpeechSwitch.click();
+  await standalone.waitForFunction(() => document.getElementById('btn-toggle-speech').getAttribute('aria-checked') === 'true');
+  assert.equal(await outfitSpeechSwitch.getAttribute('aria-checked'), 'true');
+  await standalone.locator('#hachiware-outfit-back').click();
   await standalone.evaluate(() => {
     const info = {
       currentVersion: '5.4.2', latestVersion: '5.5.0', hasUpdate: true,
