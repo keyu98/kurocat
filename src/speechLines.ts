@@ -156,10 +156,36 @@ export class SpeechDirector {
 }
 
 /**
- * 小八内置台词库（全中文，chiikawa 式口吻）。小八是原作里唯一会说话的角色，
- * 保留「呀哈」「真是不容易呢」「一定不能放弃！！」这类标志性语感。
+ * 小八内置台词库（全中文，日常口吻）。小八是原作里唯一会说话的角色，
+ * 摸头/钓鱼等互动用生活化语气，节日走 holiday 场景的占位符文案。
  * 后续场景只需在此基础上注册新文案，或向对应场景追加 lines。
  */
+
+/** 节日预设：固定阳历日期；农历节日（春节/端午/中秋等）需要农历换算，可后续扩展。 */
+export interface SpeechHoliday {
+  id: string;
+  name: string;
+  /** [月, 日] 阳历日期。 */
+  dates: readonly (readonly [number, number])[];
+}
+
+export const HACHIWARE_SPEECH_HOLIDAYS: SpeechHoliday[] = [
+  { id: 'new-year', name: '元旦', dates: [[1, 1]] },
+  { id: 'valentine', name: '情人节', dates: [[2, 14]] },
+  { id: 'labour-day', name: '劳动节', dates: [[5, 1]] },
+  { id: 'children-day', name: '儿童节', dates: [[6, 1]] },
+  { id: 'national-day', name: '国庆节', dates: [[10, 1]] },
+  { id: 'halloween', name: '万圣节', dates: [[10, 31]] },
+  { id: 'christmas', name: '圣诞节', dates: [[12, 25]] },
+];
+
+/** 命中当天节日则返回节日定义，否则 null。 */
+export function hachiwareHolidayAt(date: Date): SpeechHoliday | null {
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  return HACHIWARE_SPEECH_HOLIDAYS.find((holiday) =>
+    holiday.dates.some(([m, d]) => m === month && d === day)) ?? null;
+}
 export function hachiwareSpeechScenes(): SpeechSceneDef[] {
   return [
     {
@@ -199,16 +225,29 @@ export function hachiwareSpeechScenes(): SpeechSceneDef[] {
       ],
     },
     {
-      // 摸头反馈（互动反馈）
+      // 摸头反馈（互动反馈，日常语气）
       scene: 'headPat',
       priority: 10,
       cooldownSec: 25,
       lines: [
-        { text: '呀哈' },
-        { text: '好棒' },
-        { text: '好舒服～' },
-        { text: '再摸一下～' },
-        { text: '嗯～' },
+        { text: '嘿嘿，好舒服' },
+        { text: '好舒服呀' },
+        { text: '再摸一会儿嘛' },
+        { text: '嗯，再来一下' },
+        { text: '摸头好舒服' },
+      ],
+    },
+    {
+      // 节日祝福（提醒类，{holiday} 由当天节日名替换，仅节日当天触发）
+      scene: 'holiday',
+      priority: 28,
+      cooldownSec: 3600,
+      durationSec: 3.4,
+      lines: [
+        { text: '{holiday}快乐！' },
+        { text: '今天是{holiday}！' },
+        { text: '节日快乐～' },
+        { text: '今天也要开开心心的' },
       ],
     },
     {

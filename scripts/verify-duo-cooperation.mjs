@@ -658,12 +658,12 @@ try {
       g.triggerSpeechScene('headPat');
       advance(0.1);
       const text = document.querySelector('.speech-bubble')?.textContent ?? '';
-      if (/呀哈|好棒|好舒服|再摸一下|嗯〜/.test(text)) return text;
+      if (/嘿嘿|好舒服呀|再摸一会儿嘛|再来一下|摸头/.test(text)) return text;
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
     return document.querySelector('.speech-bubble')?.textContent ?? '';
   });
-  assert.match(patSpeech, /呀哈|好棒|好舒服|再摸一下|嗯〜/, 'head pat speech line shows above Hachiware');
+  assert.match(patSpeech, /嘿嘿|好舒服呀|再摸一会儿嘛|再来一下|摸头/, 'head pat speech line shows above Hachiware');
   // 总开关关闭时不显示任何台词气泡。
   assert.equal(await page.evaluate(async () => {
     updateTestSettings({ showSpeechBubbles: false });

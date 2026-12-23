@@ -28,7 +28,7 @@ import { createEdgePeekView } from './edgePeekView';
 import { toggleFeatherWand } from './wandMenu';
 import { bindFacingAngleSlider } from './facingAngleSlider';
 import { clampPercent, formatByteProgress, setProgressBar, type ByteProgress } from './downloadProgress';
-import { SpeechDirector, hachiwareSpeechScenes, type SpeechAnchor, type SpeechRequestVars } from './speechLines';
+import { SpeechDirector, hachiwareHolidayAt, hachiwareSpeechScenes, type SpeechAnchor, type SpeechRequestVars } from './speechLines';
 import { SpeechBubbleLayer } from './speechBubble';
 
 type DesktopRenderMode = '2d' | '3d';
@@ -251,6 +251,8 @@ const speechDirector = new SpeechDirector();
 for (const sceneDef of hachiwareSpeechScenes()) speechDirector.registerScene(sceneDef);
 let speechLastInputAt = performance.now();
 let speechIdleFiredAt = -1e9;
+let speechHolidayCheckedAt = -1e9;
+let speechHolidayAnnounced = '';
 const speechAnchorNow: SpeechAnchor = { x: 0, y: 0, flip: false };
 
 function speechBubblesEnabled(): boolean {
@@ -282,6 +284,17 @@ function speechBubbleFrame(): void {
     if (!speechDirector.active && performance.now() - speechLastInputAt > 60_000 && now - speechIdleFiredAt > 150) {
       speechIdleFiredAt = now;
       handleSpeechScene('idle');
+    }
+    // 节日祝福：每 30 秒检查一次当天节日，节日开始/跨天时触发一次。
+    if (now - speechHolidayCheckedAt > 30) {
+      speechHolidayCheckedAt = now;
+      const today = new Date();
+      const holiday = hachiwareHolidayAt(today);
+      const key = holiday ? `${holiday.id}:${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}` : '';
+      if (holiday && key !== speechHolidayAnnounced) {
+        speechHolidayAnnounced = key;
+        handleSpeechScene('holiday', { holiday: holiday.name });
+      }
     }
   }
   requestAnimationFrame(speechBubbleFrame);

@@ -98,3 +98,24 @@ test('third-party scenes register without touching framework code', () => {
   assert.equal(director.hasScene('greet'), false);
   assert.equal(director.request('greet', {}, 10), null);
 });
+
+test('holiday calendar hits solar dates and misses ordinary days', async () => {
+  const { hachiwareHolidayAt, HACHIWARE_SPEECH_HOLIDAYS } = await import(`data:text/javascript;base64,${Buffer.from(
+    ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
+  ).toString('base64')}`);
+  assert.equal(hachiwareHolidayAt(new Date(2026, 0, 1))?.name, '元旦');
+  assert.equal(hachiwareHolidayAt(new Date(2026, 11, 25))?.name, '圣诞节');
+  assert.equal(hachiwareHolidayAt(new Date(2026, 11, 24)), null);
+  assert.ok(HACHIWARE_SPEECH_HOLIDAYS.length >= 5);
+});
+
+test('holiday scene substitutes the holiday name and sits above fishCatch priority', () => {
+  const director = directorWithScenes(() => 0);
+  const utterance = director.request('holiday', { holiday: '元旦' }, 0);
+  assert.match(utterance.text, /元旦|节日|开开心心/);
+  assert.equal(utterance.priority, 28);
+  // 28 > 26：节日祝福可打断稀有鱼台词
+  const director2 = directorWithScenes(() => 0);
+  director2.request('fishCatchRare', { rarity: '稀有', fish: 'x' }, 0);
+  assert.equal(director2.request('holiday', { holiday: '国庆节' }, 1).scene, 'holiday');
+});
