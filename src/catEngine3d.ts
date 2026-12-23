@@ -834,14 +834,13 @@ export class KuroCatEngine3D {
     this.petUntil = this.elapsed + duration;
     this.petX = clamp(x, -1, 1);
     this.wake();
-    this.triggerSpeechScene('headPat');
   }
   public showKeyBubbles = true;
   public privacyMode = false;
-  /** 台词气泡事件出口：由 main.ts 注入调度器回调（摸头/入睡等场景）。 */
+  /** 台词气泡事件出口：由 main.ts 注入调度器回调（入睡、钓鱼收获等场景）。 */
   public onSpeechScene: SpeechSceneHandler | null = null;
 
-  /** 手动触发一个台词场景（摸头、入睡等内部事件也会调用）。 */
+  /** 手动触发一个台词场景（入睡、钓鱼收获等内部事件也会调用）。 */
   public triggerSpeechScene(scene: string, vars?: SpeechRequestVars): void {
     this.onSpeechScene?.(scene, vars);
   }

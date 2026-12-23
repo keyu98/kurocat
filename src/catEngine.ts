@@ -236,7 +236,7 @@ export class KuroCatEngine {
 
   public showKeyBubbles = true;
   public privacyMode = false;
-  /** 台词气泡事件出口：由 main.ts 注入调度器回调（摸头/入睡等场景）。 */
+  /** 台词气泡事件出口：由 main.ts 注入调度器回调（入睡等场景）。 */
   public onSpeechScene: SpeechSceneHandler | null = null;
   public onAfterRender: (() => void) | null = null;
   public catBreed: CatBreed = 'black';
@@ -790,7 +790,6 @@ export class KuroCatEngine {
   private petStrokeTravel = 0;
   private petReverseTravel = 0;
   private petStrokeCount = 0;
-  private speechPatUnlocked = false;
   private lastPetMoveAt = -10000;
   private petEnergy = 0;
   private squintAmount = 0;
@@ -1469,10 +1468,9 @@ export class KuroCatEngine {
     this.petStrokeTravel = 0;
     this.petReverseTravel = 0;
     this.petStrokeCount = 0;
-    this.speechPatUnlocked = false;
   }
 
-  /** 手动触发一个台词场景（摸头、入睡等内部事件也会调用）。 */
+  /** 手动触发一个台词场景（入睡等内部事件也会调用）。 */
   public triggerSpeechScene(scene: string, vars?: SpeechRequestVars): void {
     this.onSpeechScene?.(scene, vars);
   }
@@ -1560,10 +1558,6 @@ export class KuroCatEngine {
           // Only unlock petting energy & purring after intentional back-and-forth / circular strokes (Fixes #13)
           if (this.petStrokeCount >= REQUIRED_STROKES) {
             this.petEnergy = Math.min(1, this.petEnergy + dist * 0.015);
-            if (!this.speechPatUnlocked) {
-              this.speechPatUnlocked = true;
-              this.triggerSpeechScene('headPat');
-            }
           }
         }
       } else {

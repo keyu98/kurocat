@@ -102,8 +102,8 @@ try {
     advance(0.25);
   });
   await waitBubbleHidden();
-  await capture('speech-head-pat.png', () => {
-    g.triggerSpeechScene('headPat');
+  await capture('speech-idle.png', () => {
+    g.triggerSpeechScene('idle');
     advance(0.4);
   });
   await page.evaluate(() => { g.wakeScene = null; });

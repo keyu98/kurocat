@@ -647,23 +647,23 @@ try {
   await page.locator('#edge-peek-canvas').waitFor({ state: 'hidden' });
   await page.locator('#edge-peek-paws').waitFor({ state: 'hidden' });
   assert.deepEqual(await page.evaluate(() => g.hachiware.arms.map(({ mesh }) => mesh.visible)), [true, true]);
-  // DEV-214：台词气泡框架 + 场景接线（摸头反馈、总开关、入睡），此处置于
+  // DEV-214：台词气泡框架 + 场景接线（idle 闲聊、总开关、入睡），此处置于
   // 屏幕边缘探头之外——探头期间气泡按设计静默。
   await page.waitForFunction(() => {
     const el = document.querySelector('.speech-bubble');
     return !el || el.classList.contains('speech-bubble--hidden');
   });
-  const patSpeech = await page.evaluate(async () => {
+  const idleSpeech = await page.evaluate(async () => {
     for (let attempt = 0; attempt < 30; attempt += 1) {
-      g.triggerSpeechScene('headPat');
+      g.triggerSpeechScene('idle');
       advance(0.1);
       const text = document.querySelector('.speech-bubble')?.textContent ?? '';
-      if (/嘿嘿|好舒服呀|再摸一会儿嘛|再来一下|摸头/.test(text)) return text;
+      if (/呼…|今天也要加油|真是不容易呢|加油加油/.test(text)) return text;
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
     return document.querySelector('.speech-bubble')?.textContent ?? '';
   });
-  assert.match(patSpeech, /嘿嘿|好舒服呀|再摸一会儿嘛|再来一下|摸头/, 'head pat speech line shows above Hachiware');
+  assert.match(idleSpeech, /呼…|今天也要加油|真是不容易呢|加油加油/, 'idle speech line shows above Hachiware');
   // 总开关关闭时不显示任何台词气泡。
   assert.equal(await page.evaluate(async () => {
     updateTestSettings({ showSpeechBubbles: false });

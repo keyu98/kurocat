@@ -28,7 +28,7 @@ export interface SpeechLineDef {
 }
 
 export interface SpeechSceneDef {
-  /** 场景 id，如 'headPat'、'fishCatch'。 */
+  /** 场景 id，如 'fishCatch'、'holiday'。 */
   scene: string;
   /** 优先级：数值越大越优先，可打断低优先级气泡。 */
   priority: number;
@@ -157,7 +157,7 @@ export class SpeechDirector {
 
 /**
  * 小八内置台词库（全中文，日常口吻）。小八是原作里唯一会说话的角色，
- * 摸头/钓鱼等互动用生活化语气，节日走 holiday 场景的占位符文案。
+ * 钓鱼等互动反馈用生活化语气，节日走 holiday 场景的占位符文案。
  * 后续场景只需在此基础上注册新文案，或向对应场景追加 lines。
  */
 
@@ -222,19 +222,6 @@ export function hachiwareSpeechScenes(): SpeechSceneDef[] {
         { text: '{fish}！钓到啦！' },
         { text: '好耶！是{fish}！' },
         { text: '哇！{fish}！' },
-      ],
-    },
-    {
-      // 摸头反馈（互动反馈，日常语气）
-      scene: 'headPat',
-      priority: 10,
-      cooldownSec: 25,
-      lines: [
-        { text: '嘿嘿，好舒服' },
-        { text: '好舒服呀' },
-        { text: '再摸一会儿嘛' },
-        { text: '嗯，再来一下' },
-        { text: '摸头好舒服' },
       ],
     },
     {

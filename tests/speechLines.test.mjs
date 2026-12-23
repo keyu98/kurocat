@@ -28,14 +28,14 @@ test('unknown scenes are rejected', () => {
 
 test('per-scene cooldown blocks repeat requests', () => {
   const director = directorWithScenes(() => 0);
-  assert.notEqual(director.request('headPat', {}, 0), null);
-  assert.equal(director.request('headPat', {}, 10), null);
-  assert.notEqual(director.request('headPat', {}, 25), null);
+  assert.notEqual(director.request('holiday', { holiday: '元旦' }, 0), null);
+  assert.equal(director.request('holiday', { holiday: '元旦' }, 10), null);
+  assert.notEqual(director.request('holiday', { holiday: '元旦' }, 3600), null);
 });
 
 test('expired bubbles free the slot without waiting for cooldown of other scenes', () => {
   const director = directorWithScenes(() => 0);
-  const first = director.request('headPat', {}, 0);
+  const first = director.request('fishCatch', { fish: 'x' }, 0);
   assert.notEqual(first, null);
   assert.equal(director.tick(first.durationSec + 0.01), null);
   const sleep = director.request('sleep', {}, first.durationSec + 0.02);
@@ -47,15 +47,15 @@ test('higher priority preempts the active bubble, equal or lower does not', () =
   assert.notEqual(director.request('idle', {}, 0), null);
   // idle (5) is showing: another idle request is dropped…
   assert.equal(director.request('idle', {}, 1), null);
-  // …and a headPat (10) preempts it.
-  const pat = director.request('headPat', {}, 1);
-  assert.equal(pat.scene, 'headPat');
-  // While headPat shows, fishCatch (20) preempts, sleep (30) preempts again.
+  // …and a holiday (28) preempts it.
+  const holiday = director.request('holiday', { holiday: '元旦' }, 1);
+  assert.equal(holiday.scene, 'holiday');
+  // While holiday shows, sleep (30) preempts; fishCatch/fishCatchRare cannot.
   assert.equal(director.request('idle', {}, 2), null);
-  assert.equal(director.request('fishCatch', { fish: 'x' }, 2).scene, 'fishCatch');
+  assert.equal(director.request('fishCatchRare', { rarity: '稀有', fish: 'x' }, 2), null);
   assert.equal(director.request('sleep', {}, 3).scene, 'sleep');
-  // Same-priority re-request while the active bubble shows is dropped.
-  assert.equal(director.request('fishCatchRare', { rarity: '稀有', fish: 'y' }, 4), null);
+  // Lower-priority re-request while the active bubble shows is dropped.
+  assert.equal(director.request('fishCatch', { fish: 'y' }, 4), null);
 });
 
 test('condition gates rare-fish lines on the rarity variable', () => {
