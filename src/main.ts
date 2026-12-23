@@ -28,6 +28,8 @@ import { createEdgePeekView } from './edgePeekView';
 import { toggleFeatherWand } from './wandMenu';
 import { bindFacingAngleSlider } from './facingAngleSlider';
 import { clampPercent, formatByteProgress, setProgressBar, type ByteProgress } from './downloadProgress';
+import { SpeechDirector, hachiwareSpeechScenes, type SpeechAnchor, type SpeechRequestVars } from './speechLines';
+import { SpeechBubbleLayer } from './speechBubble';
 
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
@@ -40,6 +42,7 @@ interface AppSettings extends HachiwareOutfitSettings {
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
+  showSpeechBubbles: boolean;
   soundEnabled: boolean;
   autostart: boolean;
   catBreed: string;
@@ -157,6 +160,7 @@ let settings: AppSettings = {
   alwaysOnTop: true,
   clickThroughLocked: false,
   showKeyBubbles: true,
+  showSpeechBubbles: true,
   soundEnabled: true,
   autostart: false,
   catBreed: DEFAULT_CAT_ID,
@@ -238,6 +242,52 @@ let isWin7Ulw = false;
 let active3d = false;
 let privacyActive = false;
 let gameActive = false;
+
+// 小八台词气泡（DEV-214）：场景注册表 + 单气泡仲裁调度器 + 跟随角色头顶的 DOM 气泡层。
+// 小八是原作里唯一会说话的角色，台词仅在小八外观激活时触发；新场景只需
+// 向 speechDirector 注册文案即可接入，不需要改动框架代码。
+const speechLayer = new SpeechBubbleLayer(document.body);
+const speechDirector = new SpeechDirector();
+for (const sceneDef of hachiwareSpeechScenes()) speechDirector.registerScene(sceneDef);
+let speechLastInputAt = performance.now();
+let speechIdleFiredAt = -1e9;
+const speechAnchorNow: SpeechAnchor = { x: 0, y: 0, flip: false };
+
+function speechBubblesEnabled(): boolean {
+  if (settings.showSpeechBubbles === false) return false;
+  if (privacyActive || tailPickerOpen || peekEdge) return false;
+  const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
+  return activeCat?.id === HACHIWARE.id;
+}
+
+function handleSpeechScene(scene: string, vars?: SpeechRequestVars): void {
+  if (!speechBubblesEnabled()) return;
+  const utterance = speechDirector.request(scene, vars, performance.now() / 1000);
+  if (utterance) speechLayer.show(utterance.text);
+}
+
+function speechBubbleFrame(): void {
+  const now = performance.now() / 1000;
+  const active = speechDirector.tick(now);
+  if (!speechBubblesEnabled()) {
+    if (speechLayer.visible) speechLayer.hide();
+  } else {
+    if (active) {
+      const petEngine = active3d && engine3d ? engine3d : engine;
+      speechLayer.update(petEngine.getSpeechAnchor(speechAnchorNow) ? speechAnchorNow : null);
+    } else if (speechLayer.visible) {
+      speechLayer.hide();
+    }
+    // idle 闲聊：长时间无键盘/点击输入时穿插最低优先级台词。
+    if (!speechDirector.active && performance.now() - speechLastInputAt > 60_000 && now - speechIdleFiredAt > 150) {
+      speechIdleFiredAt = now;
+      handleSpeechScene('idle');
+    }
+  }
+  requestAnimationFrame(speechBubbleFrame);
+}
+requestAnimationFrame(speechBubbleFrame);
+engine.onSpeechScene = handleSpeechScene;
 
 function shouldWearHeadphonesNow(): boolean {
   if (settings.catBreed === 'dafeiyu') return false;
@@ -350,6 +400,7 @@ function activateRenderEngine(): void {
     loading3dPromise = import('./catEngine3d')
       .then(({ KuroCatEngine3D }) => {
         engine3d = new KuroCatEngine3D(canvas3d, { embedded: false });
+        engine3d.onSpeechScene = handleSpeechScene;
         window.addEventListener('resize', () => engine3d?.resize());
         activateRenderEngine();
       })
@@ -404,6 +455,7 @@ function syncMenuUI(): void {
   };
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
+  setCheck('chk-speech', settings.showSpeechBubbles !== false);
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);
@@ -1190,6 +1242,9 @@ async function bootstrap(): Promise<void> {
 
   await listen<InputEvent>('kuro-input', (ev) => {
     const p = ev.payload;
+    if (p.kind === 'keyDown' || p.kind === 'mouseDown' || p.kind === 'mouseWheel' || p.kind === 'privacyTyping') {
+      speechLastInputAt = performance.now();
+    }
     if (screenshotSelecting && (p.kind === 'mouseMove' || p.kind === 'mouseDown' || p.kind === 'keyDown')) return;
     switch (p.kind) {
       case 'keyDown':
@@ -1462,6 +1517,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-bubbles':
         void applySettingsPatch({ showKeyBubbles: !settings.showKeyBubbles });
+        break;
+      case 'toggle-speech':
+        void applySettingsPatch({ showSpeechBubbles: !settings.showSpeechBubbles });
         break;
       case 'toggle-lock':
         void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });

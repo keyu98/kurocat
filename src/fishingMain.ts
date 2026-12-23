@@ -5,8 +5,10 @@ import { connectDesktopOutfits } from './officialHachiwareOutfits';
 import { effectiveHachiwareOutfit, watchHachiwareHoliday, type HachiwareOutfitSettings } from './hachiwareOutfits';
 import { FISH_SPECIES, FishingLoop, type CaughtFish, type FishKind, type FishingJournal, type Insets } from './fishing';
 import { FishingScene3D, type BoatPosition, type CatReference, type FishingAppearance, type Hitbox } from './fishingScene3d';
+import { SpeechDirector, hachiwareSpeechScenes } from './speechLines';
+import { SpeechBubbleLayer } from './speechBubble';
 
-interface DesktopAppearance extends FishingAppearance, HachiwareOutfitSettings { clickThroughLocked?: boolean; mirrorPet?: boolean }
+interface DesktopAppearance extends FishingAppearance, HachiwareOutfitSettings { clickThroughLocked?: boolean; mirrorPet?: boolean; showSpeechBubbles?: boolean }
 interface Session { settings: DesktopAppearance; journal: FishingJournal; insets: Insets; catReference?: CatReference | null }
 interface Pulse { keystrokes: number; nearBasket: boolean }
 
@@ -16,6 +18,43 @@ const basket = document.querySelector<HTMLButtonElement>('#basket')!;
 const basketHint = document.querySelector<HTMLElement>('#basket-hint')!;
 const note = document.querySelector<HTMLElement>('#catch-note')!;
 const loop = new FishingLoop();
+// 小八台词气泡：钓到鱼/稀有鱼时的漫画台词，复用主窗同款调度器与渲染层。
+const speechLayer = new SpeechBubbleLayer(document.body);
+const speechDirector = new SpeechDirector();
+for (const sceneDef of hachiwareSpeechScenes()) speechDirector.registerScene(sceneDef);
+const speechAnchor = { x: 0, y: 0, flip: false };
+
+function speechBubblesEnabled(): boolean {
+  return session?.settings.showSpeechBubbles !== false;
+}
+
+function announceCatchSpeech(kind: FishKind): void {
+  if (!speechBubblesEnabled()) return;
+  const species = FISH_SPECIES[kind];
+  const scene = species.rarity === '稀有' ? 'fishCatchRare' : 'fishCatch';
+  const utterance = speechDirector.request(scene, { fish: species.name, rarity: species.rarity }, loop.time);
+  if (utterance) speechLayer.show(utterance.text);
+}
+
+function updateSpeechBubble(rendering: FishingScene3D): void {
+  const active = speechDirector.tick(loop.time);
+  if (!speechBubblesEnabled()) {
+    if (speechLayer.visible) speechLayer.hide();
+    return;
+  }
+  if (active) {
+    const anchor = rendering.anglerSpeechAnchor(loop);
+    if (anchor) {
+      speechAnchor.x = mirrored() ? innerWidth - anchor.x : anchor.x;
+      speechAnchor.y = anchor.y;
+      speechAnchor.flip = speechAnchor.x > innerWidth * 0.72;
+      speechLayer.update(speechAnchor);
+    }
+  } else if (speechLayer.visible) {
+    speechLayer.hide();
+  }
+}
+
 const anchorKey = 'fishing-boat-anchor';
 let scene: FishingScene3D | undefined;
 let session: Session | undefined;
@@ -187,9 +226,13 @@ async function start(): Promise<void> {
         revealed = true;
         announce(FISH_SPECIES[loop.target].name, 3.6, loop.target);
       }
-      if (caught) void saveCatch(caught);
+      if (caught) {
+        void saveCatch(caught);
+        announceCatchSpeech(caught);
+      }
       if (loop.time > noteUntil) note.hidden = true;
       rendering.draw(loop, dt);
+      updateSpeechBubble(rendering);
     }
     frame = requestAnimationFrame(animate);
   };
@@ -254,6 +297,7 @@ window.addEventListener('pagehide', () => {
   closing = true;
   clearTimeout(pulseTimer);
   cancelAnimationFrame(frame);
+  speechLayer.dispose();
   scene?.dispose();
 });
 void start().catch((error) => { console.error(error); void stop(); });

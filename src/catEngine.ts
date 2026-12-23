@@ -8,6 +8,7 @@ import {
   resolveKeyByVk,
 } from './keyboardLayout';
 import { catAudio } from './audio';
+import type { SpeechAnchor, SpeechRequestVars, SpeechSceneHandler } from './speechLines';
 import { PET_EDITION_NAME, SINGLE_CAT_SKIN, resolveCustomSkin, type CatSkinConfig, type ResolvedSkin } from './catSkins';
 import { DaFeiYuRenderer, type DaFeiYuLayout } from './dafeiyuRenderer';
 
@@ -235,6 +236,8 @@ export class KuroCatEngine {
 
   public showKeyBubbles = true;
   public privacyMode = false;
+  /** 台词气泡事件出口：由 main.ts 注入调度器回调（摸头/入睡等场景）。 */
+  public onSpeechScene: SpeechSceneHandler | null = null;
   public onAfterRender: (() => void) | null = null;
   public catBreed: CatBreed = 'black';
   public customSkin: ResolvedSkin | null = SINGLE_CAT_SKIN ? resolveCustomSkin(SINGLE_CAT_SKIN) : null;
@@ -787,6 +790,7 @@ export class KuroCatEngine {
   private petStrokeTravel = 0;
   private petReverseTravel = 0;
   private petStrokeCount = 0;
+  private speechPatUnlocked = false;
   private lastPetMoveAt = -10000;
   private petEnergy = 0;
   private squintAmount = 0;
@@ -1465,6 +1469,28 @@ export class KuroCatEngine {
     this.petStrokeTravel = 0;
     this.petReverseTravel = 0;
     this.petStrokeCount = 0;
+    this.speechPatUnlocked = false;
+  }
+
+  /** 手动触发一个台词场景（摸头、入睡等内部事件也会调用）。 */
+  public triggerSpeechScene(scene: string, vars?: SpeechRequestVars): void {
+    this.onSpeechScene?.(scene, vars);
+  }
+
+  /**
+   * 台词气泡锚点：2D 画布中耳尖上方的窗口像素坐标，供 DOM 气泡层跟随。
+   * 返回 false 表示当前不适合展示。
+   */
+  public getSpeechAnchor(out: SpeechAnchor): boolean {
+    if (this.privacyMode || this.catBreed === 'dafeiyu') return false;
+    const { offsetX, offsetY, uniformScale } = this.getViewportTransform();
+    const dpr = this.canvas.width / Math.max(1, this.canvas.clientWidth || this.canvas.width || 1);
+    const tip = this.spinePoint(0, 0);
+    out.x = (offsetX + tip.x * uniformScale) / dpr;
+    out.y = (offsetY + tip.y * uniformScale) / dpr - 4;
+    if (!Number.isFinite(out.x) || !Number.isFinite(out.y)) return false;
+    out.flip = out.x > (this.canvas.clientWidth || 1) * 0.72;
+    return true;
   }
 
   public onWindowCursor(relX: number, relY: number, overCat: boolean): void {
@@ -1534,6 +1560,10 @@ export class KuroCatEngine {
           // Only unlock petting energy & purring after intentional back-and-forth / circular strokes (Fixes #13)
           if (this.petStrokeCount >= REQUIRED_STROKES) {
             this.petEnergy = Math.min(1, this.petEnergy + dist * 0.015);
+            if (!this.speechPatUnlocked) {
+              this.speechPatUnlocked = true;
+              this.triggerSpeechScene('headPat');
+            }
           }
         }
       } else {
@@ -1742,6 +1772,7 @@ export class KuroCatEngine {
       this.isCross = false;
       this.idleAct = null;
       this.nextZAt = now + 900;
+      this.triggerSpeechScene('sleep');
     }
     const wantSleep = isCatMode && this.asleep && !this.privacyMode ? 1 : 0;
     this.sleepAmount += (wantSleep - this.sleepAmount) * (1 - Math.exp(-(wantSleep ? 1.5 : 6.5) * dt));

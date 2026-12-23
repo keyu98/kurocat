@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HACHIWARE, TUDOU, type CatSkinConfig } from './catSkins';
 import { ease, type FishingLoop } from './fishing';
+import type { HeadBounds } from './screenEdgePeek';
 import { hachiwarePawRest, HachiwareModel3D } from './hachiware3d';
 import { LonghairModel3D } from './longhair3d';
 import { createCatBodyProfile, createCatEarGeometry, createCleanLimb, HEAD_CY,
@@ -16,6 +17,8 @@ export interface FishingActor {
   root: THREE.Group;
   paw: THREE.Vector3;
   headFraction(camera: THREE.Camera): number;
+  /** 头部在视口中的包围盒（0..1 分数坐标），供台词气泡锚定头顶。 */
+  headBounds(camera: THREE.Camera): HeadBounds;
   pose(loop: FishingPose, fishing: boolean, gaze: number, down: number, swipe: number, order: number): void;
 }
 
@@ -64,6 +67,10 @@ export class FishingCat3D implements FishingActor {
   headFraction(camera: THREE.Camera): number {
     const [, top, , bottom] = this.model.projectHead(camera);
     return bottom - top;
+  }
+
+  headBounds(camera: THREE.Camera): HeadBounds {
+    return this.model.projectHead(camera);
   }
 
   pose(loop: FishingPose, fishing: boolean, gaze: number, down: number, swipe: number, order: number): void {
@@ -131,6 +138,10 @@ export class FishingHachiware3D implements FishingActor {
   headFraction(camera: THREE.Camera): number {
     const [, top, , bottom] = this.model.projectHead(camera);
     return bottom - top;
+  }
+
+  headBounds(camera: THREE.Camera): HeadBounds {
+    return this.model.projectHead(camera);
   }
 
   pose({ phase, age, time }: FishingPose, fishing: boolean, gaze: number, down: number, swipe: number): void {
