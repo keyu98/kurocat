@@ -231,10 +231,11 @@ export function hachiwareSpeechScenes(): SpeechSceneDef[] {
       cooldownSec: 3600,
       durationSec: 3.4,
       lines: [
-        { text: '{holiday}快乐！' },
-        { text: '今天是{holiday}！' },
-        { text: '节日快乐～' },
-        { text: '今天也要开开心心的' },
+        { text: '{holiday}到了呢！' },
+        { text: '今天是{holiday}，真是个好日子！' },
+        { text: '{holiday}快乐！要好好庆祝一下！' },
+        { text: '大事件！{holiday}到了！' },
+        { text: '{holiday}……好开心呀！' },
       ],
     },
     {
