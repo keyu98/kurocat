@@ -73,6 +73,23 @@ test('applyOutfitSpeechScenes restores built-ins when pack removed and clears ol
   assert.match(director.request('fishCatch', { fish: 'x' }, 0.1).text, /钓到|好耶|哇/);
 });
 
+test('interaction-only scenes stay absent on built-ins and register only with a pack', () => {
+  const director = makeDirector();
+  for (const scene of ['pat', 'wake', 'photo', 'outfitAction', 'cross']) {
+    assert.equal(director.hasScene(scene), false);
+    assert.equal(director.request(scene, {}, 0), null);
+  }
+  applyOutfitSpeechScenes(director, parseOutfitSpeechPack({
+    schemaVersion: 1,
+    scenes: [{ scene: 'pat', priority: 16, cooldownSec: 30, lines: [{ text: '专属摸头' }] }],
+  }));
+  assert.equal(director.hasScene('pat'), true);
+  assert.equal(director.request('pat', {}, 0).text, '专属摸头');
+  assert.equal(director.hasScene('wake'), false);
+  applyOutfitSpeechScenes(director, null);
+  assert.equal(director.hasScene('pat'), false);
+});
+
 test('parseOutfitSpeechPack rejects unsupported schema and malformed scenes safely', () => {
   const bad = [
     '{broken json',

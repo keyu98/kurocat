@@ -209,13 +209,13 @@ try {
   await page.screenshot({ path: join(outDir, 'guangdong-speech-fish.png'), omitBackground: true });
   await waitBubbleHidden();
 
-  // Scene not listed in the pack (holiday) keeps built-in lines.
+  // Holiday pack lines override built-ins and substitute {holiday}.
   await page.evaluate(() => {
     g.triggerSpeechScene('holiday', { holiday: '冬至' });
     advance(0.1);
   });
   await settle();
-  assert.match((await bubbleText()) ?? '', /冬至/);
+  assert.match((await bubbleText()) ?? '', /^(冬至到啦！给你露两手助助兴！|冬至快乐！今天也得闲饮茶、好好庆祝！|大事件！冬至！木人桩也要过节！)$/);
   await waitBubbleHidden();
 
   // JSON condition { rarity: '稀有' } gates fishCatchRare.
@@ -230,7 +230,91 @@ try {
     advance(0.1);
   });
   await settle();
-  assert.equal(await bubbleText(), '大事件！稀有蓝纹鳅！一定不能放弃！！');
+  assert.match((await bubbleText()) ?? '', /^(大事件！稀有蓝纹鳅！一定不能放弃！！|连木人桩都拦不住的蓝纹鳅，被我拿下啦！)$/);
+  await waitBubbleHidden();
+
+  // pat: real cursor-over-head rub starts petting (petting false -> true).
+  await page.evaluate(() => {
+    sendNative('kuro-input', { kind: 'keyDown', vk: 65, scan: 30, repeat: true });
+    advance(0.2);
+    const head = g.hachiware.head.localToWorld(g.tmpV1.clone().set(0, .28, 0)).project(g.camera);
+    const cx = (1 + head.x) / 2;
+    const cy = (1 - head.y) / 2;
+    sendNative('kuro-cursor', { relX: cx - .03, relY: cy, insideWindow: true, overCat: true });
+    sendNative('kuro-cursor', { relX: cx + .03, relY: cy, insideWindow: true, overCat: true });
+    advance(0.05);
+  });
+  await settle();
+  assert.match((await bubbleText()) ?? '', /^(嘿嘿，摸头归摸头，桩步不能乱～|哇，好舒服…再拍两下也没关系！|手法不错嘛！换我教你两招？)$/);
+  await waitBubbleHidden();
+  await page.evaluate(() => advance(0.6));
+
+  // sleep (natural idle timeout) then wake (input wakes asleep Hachiware).
+  await page.evaluate(() => {
+    sendNative('kuro-input', { kind: 'keyDown', vk: 65, scan: 30, repeat: true });
+    g.lastInput = -100;
+    advance(29);
+  });
+  await settle();
+  assert.match((await bubbleText()) ?? '', /^(练完功了…收桩睡觉…|好困啊…明天再练…|木人桩替我守夜…晚安…)$/);
+  await waitBubbleHidden();
+  await page.evaluate(() => {
+    sendNative('kuro-input', { kind: 'keyDown', vk: 65, scan: 30, repeat: true });
+    advance(0.1);
+  });
+  await settle();
+  assert.match((await bubbleText()) ?? '', /^(我醒啦！刚才梦见在打木人桩…|伸个懒腰——筋骨活动开，开练！|早呀！一觉醒来精神百倍！)$/);
+  await waitBubbleHidden();
+  await page.evaluate(() => advance(1.5));
+
+  // photo: native screenshot event saved.
+  await page.evaluate(() => {
+    sendNative('kuro-input', { kind: 'keyDown', vk: 65, scan: 30, repeat: true });
+    sendNative('kuro-screenshot', { phase: 'selecting' });
+    advance(0.3);
+    sendNative('kuro-screenshot', { phase: 'saved', path: 'Pictures/KuroCat/guangdong.png', copied: true });
+    advance(0.1);
+  });
+  await settle();
+  assert.match((await bubbleText()) ?? '', /^(咔嚓！把我最神气的姿势拍下来！|拍照要站稳，看镜头——耶！|这张留念好，回头拿给吉伊看！)$/);
+  await waitBubbleHidden();
+  await page.evaluate(() => {
+    sendNative('kuro-screenshot', { phase: 'cancelled' });
+    advance(0.6);
+  });
+
+  // outfitAction: real outfit cycle leaving rest step for action steps (not manual triggerSpeechScene).
+  let actionLine = null;
+  for (let i = 0; i < 40 && !actionLine; i += 1) {
+    await page.evaluate(() => advance(0.5));
+    await settle();
+    const text = await bubbleText();
+    if (text && /^(看招！灵春拳影——正中木人桩！|桩来！今日让你见识下我的真功夫！|看准了，这套连打很帅的！)$/.test(text)) {
+      actionLine = text;
+    }
+  }
+  assert.ok(actionLine, 'outfitAction bubble appears when Guangdong action sequence starts');
+  await page.evaluate(() => advance(0.75));
+  await settle();
+  await page.screenshot({ path: join(outDir, 'guangdong-speech-action.png'), omitBackground: true });
+  await waitBubbleHidden();
+
+  // cross: real rapid typing bursts accumulate annoy >= 0.62 and flip isCross false -> true.
+  await page.evaluate(() => {
+    sendNative('kuro-input', { kind: 'keyDown', vk: 65, scan: 30, repeat: true });
+    for (let burst = 0; burst < 2; burst += 1) {
+      for (let k = 0; k < 5; k += 1) {
+        const vk = 65 + ((burst * 5 + k) % 20);
+        g.onKeyDown(vk, false);
+        g.onKeyUp(vk);
+      }
+      advance(0.22);
+    }
+    advance(0.1);
+  });
+  await settle();
+  assert.equal(await page.evaluate(() => g.isCross), true, 'rapid bursts put engine into cross state');
+  assert.match((await bubbleText()) ?? '', /^(喂喂！手速太快，木人桩都要跟不上了！|莫急莫急！稳住节奏才好出拳！|键盘都要冒火啦！让我喘口气！)$/);
   await waitBubbleHidden();
 
   // Uninstalled speech fallback (outfit without a pack) -> built-in lines.
@@ -267,6 +351,10 @@ try {
   await settle();
   assert.match((await bubbleText()) ?? '', /呼…|今天也要加油|真是不容易呢|加油加油/);
   await waitBubbleHidden();
+
+  await page.evaluate(() => { g.triggerSpeechScene('pat'); advance(0.1); });
+  await settle();
+  assert.equal(await bubbleText(), null, 'pack-only interaction scenes do not add lines to classic speech');
 
   // Non-hachiware cat never speaks even while guangdong remains the selected outfit.
   await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'guangdong', catBreed: 'tudou' }));

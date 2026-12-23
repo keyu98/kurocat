@@ -1111,6 +1111,7 @@ async function bootstrap(): Promise<void> {
         if (payload.phase === 'saved') {
           status.textContent = payload.copied ? '咔嚓！已复制到剪贴板' : '截图已保存，复制到剪贴板失败';
           status.title = payload.path;
+          handleSpeechScene('photo');
         } else if (payload.phase === 'error') {
           status.textContent = payload.message;
         }
