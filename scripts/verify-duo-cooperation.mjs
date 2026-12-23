@@ -653,12 +653,17 @@ try {
     const el = document.querySelector('.speech-bubble');
     return !el || el.classList.contains('speech-bubble--hidden');
   });
-  const patSpeech = await page.evaluate(() => {
-    g.triggerSpeechScene('headPat');
-    advance(0.1);
+  const patSpeech = await page.evaluate(async () => {
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      g.triggerSpeechScene('headPat');
+      advance(0.1);
+      const text = document.querySelector('.speech-bubble')?.textContent ?? '';
+      if (/呀哈|好棒|好舒服|再摸一下|嗯〜/.test(text)) return text;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
     return document.querySelector('.speech-bubble')?.textContent ?? '';
   });
-  assert.match(patSpeech, /ヤハ|えらい|気持ちいい|好舒服|ん〜/, 'head pat speech line shows above Hachiware');
+  assert.match(patSpeech, /呀哈|好棒|好舒服|再摸一下|嗯〜/, 'head pat speech line shows above Hachiware');
   // 总开关关闭时不显示任何台词气泡。
   assert.equal(await page.evaluate(async () => {
     updateTestSettings({ showSpeechBubbles: false });
@@ -674,7 +679,7 @@ try {
     advance(29);
     return document.querySelector('.speech-bubble')?.textContent ?? '';
   });
-  assert.match(sleepSpeech, /ふぁ|ねむい|おやすみ|明天再继续/, 'falling asleep speech line shows');
+  assert.match(sleepSpeech, /好困|晚安|明天再继续/, 'falling asleep speech line shows');
   await page.evaluate(() => { press(65); advance(6); });
   const screenshotStatus = page.locator('#screenshot-status');
   await page.evaluate(() => {

@@ -63,7 +63,7 @@ test('condition gates rare-fish lines on the rarity variable', () => {
   assert.equal(director.request('fishCatchRare', { rarity: '常见', fish: 'x' }, 0), null);
   const rare = director.request('fishCatchRare', { rarity: '稀有', fish: '蓝纹鳅' }, 1);
   assert.notEqual(rare, null);
-  assert.match(rare.text, /蓝纹鳅|あきらめたくない/);
+  assert.match(rare.text, /蓝纹鳅|稀有/);
 });
 
 test('weighted random picks by weight with an injectable random source', () => {

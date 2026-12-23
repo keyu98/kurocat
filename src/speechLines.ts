@@ -156,8 +156,8 @@ export class SpeechDirector {
 }
 
 /**
- * 小八内置台词库（中日双语风格）。小八是原作里唯一会说话的角色，
- * 台词以 chiikawa 标志性口吻为主：「ヤハ」「大変だね」「あきらめたくないッッ！！」。
+ * 小八内置台词库（全中文，chiikawa 式口吻）。小八是原作里唯一会说话的角色，
+ * 保留「呀哈」「真是不容易呢」「一定不能放弃！！」这类标志性语感。
  * 后续场景只需在此基础上注册新文案，或向对应场景追加 lines。
  */
 export function hachiwareSpeechScenes(): SpeechSceneDef[] {
@@ -169,8 +169,8 @@ export function hachiwareSpeechScenes(): SpeechSceneDef[] {
       cooldownSec: 240,
       durationSec: 3.2,
       lines: [
-        { text: 'ふぁ〜…ねむい…' },
-        { text: 'おやすみ…' },
+        { text: '好困啊…' },
+        { text: '晚安…' },
         { text: '明天再继续吧…' },
       ],
     },
@@ -181,9 +181,9 @@ export function hachiwareSpeechScenes(): SpeechSceneDef[] {
       cooldownSec: 10,
       condition: (vars) => vars.rarity === '稀有',
       lines: [
-        { text: 'レアだ！{fish}！' },
-        { text: '大変だね！是{fish}！' },
-        { text: 'あきらめたくないッッ！！' },
+        { text: '是稀有{fish}！' },
+        { text: '大事件！{fish}！' },
+        { text: '一定不能放弃！！' },
       ],
     },
     {
@@ -192,10 +192,10 @@ export function hachiwareSpeechScenes(): SpeechSceneDef[] {
       priority: 20,
       cooldownSec: 10,
       lines: [
-        { text: 'ヤハ！钓到{fish}了！' },
-        { text: '{fish}！とれた！' },
+        { text: '呀哈！钓到{fish}了！' },
+        { text: '{fish}！钓到啦！' },
         { text: '好耶！是{fish}！' },
-        { text: 'えっ！{fish}！' },
+        { text: '哇！{fish}！' },
       ],
     },
     {
@@ -204,11 +204,11 @@ export function hachiwareSpeechScenes(): SpeechSceneDef[] {
       priority: 10,
       cooldownSec: 25,
       lines: [
-        { text: 'ヤハ' },
-        { text: 'えらい' },
-        { text: '気持ちいい〜' },
-        { text: '好舒服〜' },
-        { text: 'ん〜' },
+        { text: '呀哈' },
+        { text: '好棒' },
+        { text: '好舒服～' },
+        { text: '再摸一下～' },
+        { text: '嗯～' },
       ],
     },
     {
@@ -217,10 +217,10 @@ export function hachiwareSpeechScenes(): SpeechSceneDef[] {
       priority: 5,
       cooldownSec: 120,
       lines: [
-        { text: 'ふぅ…' },
-        { text: '今日もがんばるぞ' },
-        { text: '大変だね' },
-        { text: 'ふぁいと〜' },
+        { text: '呼…' },
+        { text: '今天也要加油' },
+        { text: '真是不容易呢' },
+        { text: '加油加油～' },
       ],
     },
   ];
