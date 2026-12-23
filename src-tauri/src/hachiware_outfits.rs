@@ -2,11 +2,12 @@ use crate::{config::app_data_dir, obs, updater};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
     sync::Mutex,
+    time::{Duration, Instant},
 };
 use tauri::{ipc::Response, AppHandle, Emitter};
 
@@ -15,11 +16,16 @@ const CATALOG_SCHEMA_VERSION: u32 = 2;
 const MAX_CATALOG_BYTES: usize = 512 * 1024;
 const MAX_MODEL_BYTES: usize = 4 * 1024 * 1024;
 const MAX_THUMBNAIL_BYTES: usize = 2 * 1024 * 1024;
+const SPEECH_SCHEMA_VERSION: u32 = 1;
+const MAX_SPEECH_CATALOG_BYTES: usize = 128 * 1024;
+const MAX_SPEECH_BYTES: usize = 64 * 1024;
+const SPEECH_CATALOG_TTL: Duration = Duration::from_secs(60);
 const HACHIWARE_RIG_VERSION: u32 = 1;
 const MAX_OUTFITS: usize = 500;
 static CATALOG_IO: Mutex<()> = Mutex::new(());
 static TRANSFERS: Mutex<()> = Mutex::new(());
 static STORE: Mutex<()> = Mutex::new(());
+static SPEECH_CATALOG_CACHE: Mutex<Option<(Instant, HashMap<String, OutfitSpeech>)>> = Mutex::new(None);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -53,6 +59,23 @@ pub(crate) struct Outfit {
 pub(crate) enum OutfitSource {
     Official,
     Community,
+}
+
+// Speech packs use their own manifest and files so the main catalog schema and
+// local Outfit metadata stay compatible with older clients.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OutfitSpeech {
+    version: u32,
+    sha256: String,
+    bytes: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SpeechCatalog {
+    schema_version: u32,
+    packs: HashMap<String, OutfitSpeech>,
 }
 
 #[derive(Deserialize)]
@@ -173,6 +196,133 @@ fn model_path(root: &Path, id: &str, digest: &str) -> PathBuf {
 
 fn thumbnail_path(root: &Path, id: &str) -> PathBuf {
     root.join(format!("{id}.png"))
+}
+
+fn speech_dir(root: &Path) -> PathBuf {
+    root.join("speech")
+}
+
+fn speech_meta_path(root: &Path, id: &str) -> PathBuf {
+    speech_dir(root).join(format!("{id}.json"))
+}
+
+fn speech_data_path(root: &Path, id: &str, version: u32) -> PathBuf {
+    speech_dir(root).join(format!("{id}-{version}.json"))
+}
+
+fn valid_speech(spec: &OutfitSpeech) -> bool {
+    spec.version > 0 && valid_digest(&spec.sha256) && (2..=MAX_SPEECH_BYTES).contains(&spec.bytes)
+}
+
+fn parse_speech_catalog(raw: &[u8]) -> Result<HashMap<String, OutfitSpeech>, String> {
+    if raw.len() > MAX_SPEECH_CATALOG_BYTES {
+        return Err("装扮台词目录文件过大".into());
+    }
+    let catalog: SpeechCatalog = serde_json::from_slice(raw)
+        .map_err(|_| "装扮台词目录格式无效".to_string())?;
+    if catalog.schema_version != SPEECH_SCHEMA_VERSION || catalog.packs.len() > MAX_OUTFITS
+        || catalog.packs.iter().any(|(id, spec)| !valid_id(id) || !valid_speech(spec))
+    {
+        return Err("客户端暂不支持或包含无效项的台词目录".into());
+    }
+    Ok(catalog.packs)
+}
+
+fn read_speech_catalog(refresh: bool) -> Result<HashMap<String, OutfitSpeech>, String> {
+    if !refresh {
+        let guard = SPEECH_CATALOG_CACHE.lock().unwrap();
+        if let Some((fetched_at, packs)) = guard.as_ref() {
+            if fetched_at.elapsed() < SPEECH_CATALOG_TTL {
+                return Ok(packs.clone());
+            }
+        }
+    }
+    let bytes = updater::fetch_bounded_https(
+        &format!("{BASE_URL}/speech/index.json"),
+        MAX_SPEECH_CATALOG_BYTES,
+    )?;
+    let packs = parse_speech_catalog(&bytes)?;
+    *SPEECH_CATALOG_CACHE.lock().unwrap() = Some((Instant::now(), packs.clone()));
+    Ok(packs)
+}
+
+fn valid_speech_bytes(spec: &OutfitSpeech, bytes: &[u8]) -> bool {
+    bytes.len() == spec.bytes
+        && (2..=MAX_SPEECH_BYTES).contains(&bytes.len())
+        && updater::sha256_hex(bytes) == spec.sha256
+        && serde_json::from_slice::<Value>(bytes).is_ok_and(|value| value.is_object())
+}
+
+fn read_cached_speech(root: &Path, id: &str) -> Option<Vec<u8>> {
+    if !valid_id(id) {
+        return None;
+    }
+    let raw = read_bounded(&speech_meta_path(root, id), 4096).ok()?;
+    let spec: OutfitSpeech = serde_json::from_slice(&raw).ok()?;
+    if !valid_speech(&spec) {
+        return None;
+    }
+    let bytes = read_bounded(&speech_data_path(root, id, spec.version), spec.bytes).ok()?;
+    valid_speech_bytes(&spec, &bytes).then_some(bytes)
+}
+
+fn install_speech(root: &Path, id: &str, spec: &OutfitSpeech, bytes: &[u8]) -> Result<(), String> {
+    if !valid_id(id) || !valid_speech(spec) || !valid_speech_bytes(spec, bytes) {
+        return Err("装扮台词包校验失败".into());
+    }
+    fs::create_dir_all(speech_dir(root)).map_err(|e| e.to_string())?;
+    let previous = read_bounded(&speech_meta_path(root, id), 4096).ok()
+        .and_then(|raw| serde_json::from_slice::<OutfitSpeech>(&raw).ok());
+    replace_file(&speech_data_path(root, id, spec.version), bytes).map_err(|e| e.to_string())?;
+    replace_file(
+        &speech_meta_path(root, id),
+        &serde_json::to_vec(spec).map_err(|e| e.to_string())?,
+    ).map_err(|e| e.to_string())?;
+    if let Some(old) = previous.filter(|old| old.version != spec.version) {
+        let _ = fs::remove_file(speech_data_path(root, id, old.version));
+    }
+    Ok(())
+}
+
+fn clear_speech(root: &Path, id: &str) {
+    if !valid_id(id) {
+        return;
+    }
+    if let Some(previous) = read_bounded(&speech_meta_path(root, id), 4096).ok()
+        .and_then(|raw| serde_json::from_slice::<OutfitSpeech>(&raw).ok())
+    {
+        let _ = fs::remove_file(speech_data_path(root, id, previous.version));
+    }
+    let _ = fs::remove_file(speech_meta_path(root, id));
+}
+
+fn fetch_speech_pack(id: &str, spec: &OutfitSpeech) -> Result<Vec<u8>, String> {
+    let url = format!("{BASE_URL}/speech/{}-{}.json", id, spec.version);
+    let bytes = updater::fetch_bounded_https(&url, MAX_SPEECH_BYTES)?;
+    if !valid_speech_bytes(spec, &bytes) {
+        return Err("装扮台词包大小或 SHA-256 校验失败".into());
+    }
+    Ok(bytes)
+}
+
+fn read_speech(id: &str) -> Result<Vec<u8>, String> {
+    if !valid_id(id) {
+        return Err("装扮 ID 无效".into());
+    }
+    let root = outfits_dir();
+    {
+        let _guard = STORE.lock().unwrap();
+        if let Some(bytes) = read_cached_speech(&root, id) {
+            return Ok(bytes);
+        }
+    }
+    let catalog = read_speech_catalog(false)?;
+    let spec = catalog.get(id).cloned()
+        .ok_or_else(|| "该装扮没有专属台词包".to_string())?;
+    let bytes = fetch_speech_pack(id, &spec)?;
+    let _guard = STORE.lock().unwrap();
+    install_speech(&root, id, &spec, &bytes)?;
+    Ok(bytes)
 }
 
 fn valid_thumbnail(bytes: &[u8]) -> bool {
@@ -339,6 +489,12 @@ pub(crate) async fn get_outfit_model(id: String, digest: String) -> Result<Respo
         .await.map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+pub(crate) async fn get_outfit_speech(id: String) -> Result<Response, String> {
+    tauri::async_runtime::spawn_blocking(move || read_speech(&id).map(Response::new))
+        .await.map_err(|e| e.to_string())?
+}
+
 fn publish(app: &AppHandle, outfits: &[Outfit]) {
     let _ = app.emit("kuro-outfits", outfits);
     if let Ok(json) = serde_json::to_string(outfits) {
@@ -454,6 +610,8 @@ pub(crate) async fn transfer_market_outfits(app: AppHandle, targets: Vec<Transfe
     tauri::async_runtime::spawn_blocking(move || {
         let _transfer = TRANSFERS.lock().unwrap();
         let catalog = read_catalog(true, false)?.outfits;
+        // Optional speech catalog failure must never block model downloads.
+        let speech_catalog = read_speech_catalog(true).ok();
         let root = outfits_dir();
         let total = targets.len();
         let total_bytes = targets.iter().filter_map(|target| {
@@ -502,8 +660,20 @@ pub(crate) async fn transfer_market_outfits(app: AppHandle, targets: Vec<Transfe
                 progress.stage = "installing".into();
                 emit_transfer_progress(&app, &progress);
                 let png = if entry.thumbnail { fetch_thumbnail(entry).ok() } else { None };
+                let speech_spec = speech_catalog.as_ref().and_then(|packs| packs.get(&entry.id));
+                let speech_pack = speech_spec.and_then(|spec|
+                    fetch_speech_pack(&entry.id, spec).map(|data| (spec, data)).ok());
                 let _guard = STORE.lock().unwrap();
                 let outfits = install_entry(&root, entry, &bytes, png.as_deref())?;
+                match speech_pack {
+                    Some((spec, data)) => {
+                        if let Err(error) = install_speech(&root, &entry.id, spec, &data) {
+                            eprintln!("装扮台词包缓存失败（{}）：{}", entry.id, error);
+                        }
+                    }
+                    None if speech_catalog.is_some() && speech_spec.is_none() => clear_speech(&root, &entry.id),
+                    None => {}
+                }
                 publish(&app, &outfits);
                 Ok::<_, String>(())
             })();
@@ -664,5 +834,61 @@ mod tests {
         assert_eq!(parse_catalog(&raw).unwrap().len(), 300);
         let unsupported = serde_json::to_vec(&json!({ "schemaVersion": 1, "outfits": entries })).unwrap();
         assert!(parse_catalog(&unsupported).is_err());
+    }
+
+    #[test]
+    fn speech_catalog_and_local_cache_are_independent_and_verified() {
+        let root = temp_root("outfit-speech");
+        let data_v1 = r#"{"schemaVersion":1,"scenes":[{"scene":"idle","priority":5,"cooldownSec":10,"lines":[{"text":"专属台词"}]}]}"#.as_bytes().to_vec();
+        let mut data_v2 = data_v1.clone();
+        data_v2.push(b' ');
+        let spec_v1 = OutfitSpeech {
+            version: 1,
+            sha256: updater::sha256_hex(&data_v1),
+            bytes: data_v1.len(),
+        };
+        let spec_v2 = OutfitSpeech {
+            version: 2,
+            sha256: updater::sha256_hex(&data_v2),
+            bytes: data_v2.len(),
+        };
+        let raw_catalog = serde_json::to_vec(&json!({
+            "schemaVersion": SPEECH_SCHEMA_VERSION,
+            "packs": { "official-test": spec_v1 },
+        })).unwrap();
+        let parsed = parse_speech_catalog(&raw_catalog).unwrap();
+        assert_eq!(parsed.get("official-test").map(|s| s.version), Some(1));
+
+        for bad in [
+            json!({ "schemaVersion": 2, "packs": {} }),
+            json!({ "schemaVersion": 1, "packs": { "classic": spec_v1 } }),
+            json!({ "schemaVersion": 1, "packs": { "../bad": spec_v1 } }),
+            json!({ "schemaVersion": 1, "packs": { "official-test": { "version": 0, "sha256": spec_v1.sha256, "bytes": spec_v1.bytes } } }),
+            json!({ "schemaVersion": 1, "packs": { "official-test": { "version": 1, "sha256": "zz", "bytes": 10 } } }),
+        ] {
+            assert!(parse_speech_catalog(&serde_json::to_vec(&bad).unwrap()).is_err());
+        }
+
+        assert_eq!(read_cached_speech(&root, "official-test"), None);
+        install_speech(&root, "official-test", &spec_v1, &data_v1).unwrap();
+        assert_eq!(read_cached_speech(&root, "official-test").unwrap(), data_v1);
+        // Tampered bytes fail SHA-256 verification even with matching metadata length.
+        fs::write(speech_data_path(&root, "official-test", 1), &data_v2).unwrap();
+        assert_eq!(read_cached_speech(&root, "official-test"), None);
+
+        install_speech(&root, "official-test", &spec_v1, &data_v1).unwrap();
+        let mut wrong = spec_v1.clone();
+        wrong.version = 3;
+        assert!(install_speech(&root, "official-test", &wrong, &data_v2).is_err());
+        assert_eq!(read_cached_speech(&root, "official-test").unwrap(), data_v1);
+
+        install_speech(&root, "official-test", &spec_v2, &data_v2).unwrap();
+        assert_eq!(read_cached_speech(&root, "official-test").unwrap(), data_v2);
+        assert!(!speech_data_path(&root, "official-test", 1).exists());
+        assert!(speech_data_path(&root, "official-test", 2).exists());
+        clear_speech(&root, "official-test");
+        assert_eq!(read_cached_speech(&root, "official-test"), None);
+        assert!(!speech_meta_path(&root, "official-test").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }

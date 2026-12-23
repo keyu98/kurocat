@@ -30,6 +30,7 @@ import { bindFacingAngleSlider } from './facingAngleSlider';
 import { clampPercent, formatByteProgress, setProgressBar, type ByteProgress } from './downloadProgress';
 import { SpeechDirector, hachiwareHolidayAt, hachiwareSpeechScenes, type SpeechAnchor, type SpeechRequestVars } from './speechLines';
 import { SpeechBubbleLayer } from './speechBubble';
+import { OutfitSpeechController } from './outfitSpeech';
 
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
@@ -249,6 +250,12 @@ let gameActive = false;
 const speechLayer = new SpeechBubbleLayer(document.body);
 const speechDirector = new SpeechDirector();
 for (const sceneDef of hachiwareSpeechScenes()) speechDirector.registerScene(sceneDef);
+const outfitSpeech = new OutfitSpeechController(speechDirector);
+const syncOutfitSpeech = (force = false): void => {
+  const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
+  const outfit = activeCat?.id === HACHIWARE.id ? effectiveHachiwareOutfit(settings).id : 'classic';
+  void outfitSpeech.sync(outfit, force);
+};
 let speechLastInputAt = performance.now();
 let speechIdleFiredAt = -1e9;
 let speechHolidayCheckedAt = -1e9;
@@ -552,6 +559,7 @@ function syncMenuUI(): void {
   }
   document.getElementById('hachiware-controls')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
   hachiwareOutfitMenu.sync(settings, activeCat?.id === HACHIWARE.id);
+  syncOutfitSpeech();
   document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
   document.getElementById('btn-toggle-hide-hachiware-desk-props')?.setAttribute('aria-pressed', String(Boolean(settings.hideHachiwareDeskProps)));
   document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
@@ -1752,9 +1760,11 @@ async function bootstrap(): Promise<void> {
 void connectDesktopOutfits(() => {
   hachiwareOutfitMenu.refreshInstalled();
   engine3d?.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);
+  syncOutfitSpeech(true);
 });
 watchHachiwareHoliday(() => {
   hachiwareOutfitMenu.refresh();
   engine3d?.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);
+  syncOutfitSpeech();
 });
 void bootstrap();

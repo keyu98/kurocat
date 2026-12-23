@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "test:swat": "node --test tests/headPatSwat.test.mjs",
-    "test:speech": "node --test tests/speechLines.test.mjs",
+    "test:speech": "node --test tests/speechLines.test.mjs tests/outfitSpeech.test.mjs",
+    "test:speech:browser": "node scripts/verify-outfit-speech.mjs",
     "test:swat:browser": "node scripts/verify-head-pat-swat.mjs",
     "test:tudou:browser": "node scripts/verify-head-pat-swat.mjs --tudou",
     "test:duo:browser": "node scripts/verify-duo-cooperation.mjs",

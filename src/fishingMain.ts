@@ -7,6 +7,7 @@ import { FISH_SPECIES, FishingLoop, type CaughtFish, type FishKind, type Fishing
 import { FishingScene3D, type BoatPosition, type CatReference, type FishingAppearance, type Hitbox } from './fishingScene3d';
 import { SpeechDirector, hachiwareSpeechScenes } from './speechLines';
 import { SpeechBubbleLayer } from './speechBubble';
+import { OutfitSpeechController } from './outfitSpeech';
 
 interface DesktopAppearance extends FishingAppearance, HachiwareOutfitSettings { clickThroughLocked?: boolean; mirrorPet?: boolean; showSpeechBubbles?: boolean }
 interface Session { settings: DesktopAppearance; journal: FishingJournal; insets: Insets; catReference?: CatReference | null }
@@ -23,9 +24,15 @@ const speechLayer = new SpeechBubbleLayer(document.body);
 const speechDirector = new SpeechDirector();
 for (const sceneDef of hachiwareSpeechScenes()) speechDirector.registerScene(sceneDef);
 const speechAnchor = { x: 0, y: 0, flip: false };
+const outfitSpeech = new OutfitSpeechController(speechDirector);
 
 function speechBubblesEnabled(): boolean {
-  return session?.settings.showSpeechBubbles !== false;
+  return Boolean(session && session.settings.catBreed === HACHIWARE.id && session.settings.showSpeechBubbles !== false);
+}
+
+function syncOutfitSpeech(force = false): void {
+  const outfit = session?.settings.catBreed === HACHIWARE.id ? effectiveHachiwareOutfit(session.settings).id : 'classic';
+  void outfitSpeech.sync(outfit, force);
 }
 
 function announceCatchSpeech(kind: FishKind): void {
@@ -171,6 +178,7 @@ async function start(): Promise<void> {
     const layoutChanged = payload.keyboardLayout !== session.settings.keyboardLayout;
     const scaleChanged = payload.scale !== session.settings.scale;
     session.settings = payload;
+    syncOutfitSpeech();
     applyMirror();
     if (catChanged || layoutChanged || scaleChanged) resize();
   });
@@ -198,11 +206,13 @@ async function start(): Promise<void> {
     console.warn('未能读取小船位置', error);
   }
   rendering.setAppearance({ ...session.settings, hachiwareOutfit: effectiveHachiwareOutfit(session.settings).id });
-  const syncOutfit = () => {
+  syncOutfitSpeech();
+  const syncOutfit = (forceSpeech = false) => {
     if (session) rendering.setHachiwareOutfit(effectiveHachiwareOutfit(session.settings).id, session.settings.hideHachiwareHeldProps);
+    syncOutfitSpeech(forceSpeech);
   };
-  void connectDesktopOutfits(syncOutfit);
-  watchHachiwareHoliday(syncOutfit);
+  void connectDesktopOutfits(() => syncOutfit(true));
+  watchHachiwareHoliday(() => syncOutfit());
   applyMirror();
   rendering.syncReleased(session.journal.fish.filter((fish) => fish.released));
   if (earlyReleaseState) rendering.syncReleased(earlyReleaseState, loop.time);

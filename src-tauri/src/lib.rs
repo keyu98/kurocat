@@ -2842,6 +2842,7 @@ pub fn run() {
             hachiware_outfits::get_outfit_market,
             hachiware_outfits::get_installed_outfits,
             hachiware_outfits::get_outfit_model,
+            hachiware_outfits::get_outfit_speech,
             hachiware_outfits::get_outfit_thumbnail,
             hachiware_outfits::transfer_market_outfits,
             hachiware_outfits::open_official_outfit_gallery,
