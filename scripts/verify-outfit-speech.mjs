@@ -2,6 +2,7 @@
 // Usage: node scripts/verify-outfit-speech.mjs <chiikawa-hachiware-repo> [outDir]
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -43,6 +44,21 @@ const snailOutfit = market.outfits.find((item) => item.id === 'official-snail-ra
 const pajamasOutfit = market.outfits.find((item) => item.id === 'pajamas');
 assert.ok(snailOutfit && pajamasOutfit, 'fallback test uses real official outfits');
 const installedFixtures = [guangdong, snailOutfit, pajamasOutfit];
+const pajamasSpeechBytes = Buffer.from(JSON.stringify({
+  schemaVersion: 1,
+  scenes: [{
+    scene: 'idle', priority: 5, cooldownSec: 120, durationSec: 2.8,
+    lines: [{ text: '睡衣限定：钻进被窝前再玩一会儿！' }],
+  }],
+}, null, 2) + '\n');
+const pajamasSpeechJson = pajamasSpeechBytes.toString('utf8');
+const pajamasSpeechSpec = {
+  version: 1,
+  sha256: createHash('sha256').update(pajamasSpeechBytes).digest('hex'),
+  bytes: pajamasSpeechBytes.length,
+};
+const remoteSpeechMap = { guangdong: guangdongSpec, pajamas: pajamasSpeechSpec };
+const initialLocalSpeechMap = { guangdong: guangdongSpec };
 
 const port = 1466;
 const server = spawn(process.execPath, [
@@ -71,6 +87,9 @@ try {
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
   const context = await browser.newContext({ viewport: { width: 420, height: 440 }, deviceScaleFactor: 2, timezoneId: 'Asia/Shanghai' });
+  await context.addInitScript((initial) => {
+    if (!localStorage.getItem('mock-local-speech')) localStorage.setItem('mock-local-speech', JSON.stringify(initial));
+  }, initialLocalSpeechMap);
   const speechRequests = [];
   const corsHeaders = { 'access-control-allow-origin': '*' };
   await context.route('https://kyle-z.com/chiikawa-hachiware/outfits/**', (route) => {
@@ -101,7 +120,7 @@ try {
   };
   watchErrors(page);
 
-  const tauriMockInit = ({ outfits, catalogOutfits, glbUrl, assetsBase, speechJson, brokenJson }) => {
+  const tauriMockInit = ({ outfits, catalogOutfits, glbUrl, assetsBase, speechJson, pajamasSpeechJson, remoteSpeech }) => {
     let next = 0;
     const callbacks = new Map();
     const listeners = new Map();
@@ -112,13 +131,13 @@ try {
       hachiwareOutfit: 'guangdong', hachiwareHolidayOutfits: false,
     };
     let installed = outfits.map((item) => ({ ...item }));
-    if (new URLSearchParams(location.search).has('marketOutdated')) {
-      installed = installed.filter((item) => item.id === 'guangdong')
-        .map((item) => ({ ...item, version: Math.max(1, item.version - 1) }));
-    }
+    const speechPayloads = { guangdong: speechJson, pajamas: pajamasSpeechJson };
+    const readLocalSpeech = () => JSON.parse(localStorage.getItem('mock-local-speech') || '{}');
+    const writeLocalSpeech = (map) => localStorage.setItem('mock-local-speech', JSON.stringify(map));
     const windowLabel = location.pathname === '/menu.html' ? 'menu' : 'main';
     window.isTauri = true;
     window.speechInvokeCalls = [];
+    window.speechTransferCalls = [];
     window.transferCalls = [];
     window.getTestSettings = () => settings;
     window.sendNative = (event, payload) => {
@@ -136,55 +155,64 @@ try {
         if (cmd === 'get_settings') return settings;
         if (cmd === 'get_cats') return [];
         if (cmd === 'get_installed_outfits') return installed;
-        if (cmd === 'get_outfit_market') return { outfits: catalogOutfits, cached: false, fetchedAt: Math.floor(Date.now() / 1000) };
+        if (cmd === 'get_outfit_market') {
+          return {
+            outfits: catalogOutfits, cached: false, fetchedAt: Math.floor(Date.now() / 1000),
+            speech: remoteSpeech, localSpeech: readLocalSpeech(),
+          };
+        }
         if (cmd === 'get_outfit_model') {
           if (!installed.some((item) => item.id === args.id && item.sha256 === args.digest)) throw new Error('未安装');
           return fetch(glbUrl).then((response) => response.arrayBuffer());
         }
         if (cmd === 'get_outfit_speech') {
           window.speechInvokeCalls.push(args.id);
-          if (args.id === 'guangdong') {
-            const bytes = new TextEncoder().encode(speechJson);
-            return bytes.buffer;
+          // Local cache only: never fetch speech from network during wear.
+          if (readLocalSpeech()[args.id] && speechPayloads[args.id]) {
+            return new TextEncoder().encode(speechPayloads[args.id]).buffer;
           }
-          if (args.id === 'pajamas') {
-            const bytes = new TextEncoder().encode(brokenJson);
-            return bytes.buffer;
-          }
-          throw new Error('该装扮没有专属台词包');
+          throw new Error('该装扮尚未下载专属台词包');
         }
         if (cmd === 'get_outfit_thumbnail') {
           const found = [...catalogOutfits, ...installed].find((item) => item.id === args.id);
           return fetch(`${assetsBase}/${encodeURIComponent(args.id)}-${found?.version ?? 1}.png`).then((r) => r.arrayBuffer());
         }
-        if (cmd === 'transfer_market_outfits') {
-          window.transferCalls.push(args.targets);
-          const targets = args.targets.map((target) => catalogOutfits.find((item) =>
-            item.id === target.id && item.version === target.version && item.sha256 === target.sha256));
-          const failed = [];
-          const bytes = targets.reduce((sum, item) => sum + (item?.bytes ?? 0), 0);
+        if (cmd === 'transfer_outfit_speech') {
+          window.speechTransferCalls.push(args.ids);
+          const bytes = args.ids.reduce((sum, id) => sum + (remoteSpeech[id]?.bytes ?? 0), 0);
+          const firstName = catalogOutfits.find((item) => item.id === args.ids[0])?.name ?? args.ids[0];
           window.sendNative('kuro-outfit-transfer-progress', {
-            stage: 'downloading', total: args.targets.length, completed: 0,
-            currentId: targets[0]?.id ?? null, currentName: targets[0]?.name ?? null,
+            stage: 'downloading', total: args.ids.length, completed: 0,
+            currentId: args.ids[0] ?? null, currentName: firstName,
             downloadedBytes: Math.floor(bytes * 0.5), totalBytes: bytes,
-            currentDownloadedBytes: targets[0] ? Math.floor(targets[0].bytes * 0.5) : 0,
-            currentTotalBytes: targets[0]?.bytes ?? 0,
+            currentDownloadedBytes: Math.floor((remoteSpeech[args.ids[0]]?.bytes ?? 0) * 0.5),
+            currentTotalBytes: remoteSpeech[args.ids[0]]?.bytes ?? 0,
           });
-          if (window.manualOutfitTransfer) {
-            await new Promise((resolve) => { window.finishOutfitTransfer = resolve; });
+          if (window.manualSpeechTransfer) {
+            await new Promise((resolve) => { window.finishSpeechTransfer = resolve; });
           }
-          for (const entry of targets) {
-            if (!entry) { failed.push({ id: 'unknown', error: '目录版本不匹配' }); continue; }
-            installed = [...installed.filter((item) => item.id !== entry.id), entry];
-          }
-          window.sendNative('kuro-outfits', installed);
+          const map = readLocalSpeech();
+          for (const id of args.ids) if (remoteSpeech[id]) map[id] = remoteSpeech[id];
+          writeLocalSpeech(map);
           window.sendNative('kuro-outfit-transfer-progress', {
-            stage: 'finished', total: args.targets.length, completed: args.targets.length,
+            stage: 'finished', total: args.ids.length, completed: args.ids.length,
             currentId: null, currentName: null,
             downloadedBytes: bytes, totalBytes: bytes,
-            currentDownloadedBytes: targets[0]?.bytes ?? 0, currentTotalBytes: targets[0]?.bytes ?? 0,
+            currentDownloadedBytes: remoteSpeech[args.ids[0]]?.bytes ?? 0,
+            currentTotalBytes: remoteSpeech[args.ids[0]]?.bytes ?? 0,
           });
-          return { failed };
+          window.sendNative('kuro-outfit-speech', null);
+          return { failed: [], localSpeech: map };
+        }
+        if (cmd === 'transfer_market_outfits') {
+          window.transferCalls.push(args.targets);
+          for (const target of args.targets) {
+            const entry = catalogOutfits.find((item) =>
+              item.id === target.id && item.version === target.version && item.sha256 === target.sha256);
+            if (entry) installed = [...installed.filter((item) => item.id !== entry.id), entry];
+          }
+          window.sendNative('kuro-outfits', installed);
+          return { failed: [], localSpeech: readLocalSpeech() };
         }
         if (cmd === 'update_settings') { window.updateTestSettings(args.patch); return settings; }
         if (cmd === 'get_app_version') return '5.4.4';
@@ -214,7 +242,8 @@ try {
     glbUrl: `https://kyle-z.com/chiikawa-hachiware/outfits/guangdong-${guangdong.version}.glb`,
     assetsBase: 'https://kyle-z.com/chiikawa-hachiware/outfits',
     speechJson: speechBytes.toString('utf8'),
-    brokenJson: '{"schemaVersion":99,"scenes":[]}',
+    pajamasSpeechJson,
+    remoteSpeech: remoteSpeechMap,
   };
   await page.addInitScript(tauriMockInit, mockArgs);
 
@@ -374,7 +403,7 @@ try {
   assert.match((await bubbleText()) ?? '', /呼…|今天也要加油|真是不容易呢|加油加油/);
   await waitBubbleHidden();
 
-  // Corrupted / unsupported-schema pack -> safe fallback, no uncaught errors.
+  // Old installed outfit with a newly published speech pack: not downloaded yet -> builtin lines, no silent network fetch.
   await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'pajamas' }));
   await page.waitForFunction(() => window.speechInvokeCalls.includes('pajamas'));
   await page.waitForTimeout(150);
@@ -427,7 +456,7 @@ try {
   assert.equal(webSpeech.missingRejected, true);
   assert.ok(speechRequests.length >= 1, 'web reader fetched versioned speech JSON from speech/ path');
 
-  // Master speech toggle in the main settings menu silences and restores custom lines.
+  // Master speech toggle in the main settings menu silences and restores custom lines (native .menu-check style).
   await page.evaluate(() => updateTestSettings({ catBreed: 'hachiware', hachiwareOutfit: 'guangdong', showSpeechBubbles: true }));
   await page.waitForTimeout(250);
   await page.mouse.click(210, 220, { button: 'right' });
@@ -435,10 +464,10 @@ try {
   const mainSpeechSwitch = page.locator('#btn-toggle-speech');
   await mainSpeechSwitch.scrollIntoViewIfNeeded();
   await page.waitForFunction(() => document.getElementById('btn-toggle-speech').getAttribute('aria-checked') === 'true');
-  assert.equal(await mainSpeechSwitch.locator('.speech-pill').textContent(), '开启');
+  assert.equal(await mainSpeechSwitch.locator('.menu-check').textContent(), '✓');
   await mainSpeechSwitch.click();
   await page.waitForFunction(() => document.getElementById('btn-toggle-speech').getAttribute('aria-checked') === 'false');
-  assert.equal(await mainSpeechSwitch.locator('.speech-pill').textContent(), '关闭');
+  assert.equal(await mainSpeechSwitch.locator('.menu-check').textContent(), '');
   assert.equal(await page.evaluate(() => window.getTestSettings().showSpeechBubbles), false);
   await page.evaluate(() => { g.triggerSpeechScene('fishCatch', { fish: '测试鱼', rarity: '常见' }); advance(0.1); });
   await settle();
@@ -451,10 +480,9 @@ try {
   await waitBubbleHidden();
   await page.evaluate(() => document.getElementById('context-menu').classList.add('hidden'));
 
-  // Standalone settings window (menu.html): settings switch and outfit-panel switch stay in sync.
+  // Standalone settings window (menu.html): switch uses native menu-check and syncs with outfit-panel row.
   const menuPage = await context.newPage();
   watchErrors(menuPage);
-  await menuPage.setViewportSize({ width: 360, height: 1200 });
   await menuPage.addInitScript(tauriMockInit, mockArgs);
   await menuPage.goto(`${base}/menu.html`);
   await menuPage.locator('#context-menu').waitFor({ state: 'visible' });
@@ -462,11 +490,12 @@ try {
   const menuSpeechSwitch = menuPage.locator('#btn-toggle-speech');
   assert.equal(await menuSpeechSwitch.getAttribute('role'), 'switch');
   assert.equal(await menuSpeechSwitch.getAttribute('aria-checked'), 'true');
+  assert.equal(await menuSpeechSwitch.locator('.menu-check').textContent(), '✓');
   await menuPage.setViewportSize({ width: 340, height: 780 });
   await menuPage.locator('#context-menu').screenshot({ path: join(outDir, 'settings-speech-on.png') });
   await menuSpeechSwitch.click();
   await menuPage.waitForFunction(() => document.getElementById('btn-toggle-speech').getAttribute('aria-checked') === 'false');
-  assert.equal(await menuSpeechSwitch.locator('.speech-pill').textContent(), '关闭');
+  assert.equal(await menuSpeechSwitch.locator('.menu-check').textContent(), '');
   await menuPage.locator('#context-menu').screenshot({ path: join(outDir, 'settings-speech-off.png') });
 
   await menuPage.locator('#hachiware-outfit-open').click();
@@ -481,43 +510,76 @@ try {
   await menuPage.locator('#context-menu').screenshot({ path: join(outDir, 'outfit-panel-speech-toggle.png') });
   await menuPage.close();
 
-  // Outfit market download page with real official catalog, thumbnails and update/download buttons.
+  // Market page: installed old outfit (pajamas, current GLB) with newly published speech pack.
   const marketPage = await context.newPage();
   watchErrors(marketPage);
   await marketPage.setViewportSize({ width: 380, height: 1250 });
   await marketPage.addInitScript(tauriMockInit, mockArgs);
-  await marketPage.goto(`${base}/menu.html?marketOutdated=1`);
+  await marketPage.goto(`${base}/menu.html`);
   await marketPage.locator('#context-menu').waitFor({ state: 'visible' });
   await marketPage.locator('#hachiware-outfit-open').click();
   await marketPage.locator('#official-outfits-tab').click();
   await marketPage.waitForFunction(() => document.querySelectorAll('#official-outfits-list .outfit-market-card').length === 8);
-  const guangdongCard = marketPage.locator('[data-official-outfit="guangdong"]');
-  await guangdongCard.locator('img').evaluate((img) => {
-    if (!img.complete || !img.naturalWidth) return new Promise((resolve, reject) => {
-      img.addEventListener('load', resolve, { once: true });
-      img.addEventListener('error', reject, { once: true });
-    });
-    return Promise.resolve();
-  });
-  const guangdongAction = guangdongCard.locator('[data-market-action="primary"]');
-  assert.equal((await guangdongAction.textContent()).trim(), '更新', 'older installed version shows Update on Guangdong market card');
-  assert.ok((await marketPage.locator('[data-market-action="primary"]').allTextContents()).some((text) => text.trim() === '下载'));
-  await marketPage.locator('#context-menu').screenshot({ path: join(outDir, 'outfit-market-download.png') });
 
-  await marketPage.evaluate(() => { window.manualOutfitTransfer = true; });
-  await guangdongAction.click();
-  await marketPage.waitForFunction(() => window.transferCalls.length === 1);
+  const pajamasCard = marketPage.locator('[data-official-outfit="pajamas"]');
+  await pajamasCard.locator('img').evaluate((img) => img.complete && img.naturalWidth ? Promise.resolve() : new Promise((resolve) => {
+    img.addEventListener('load', resolve, { once: true });
+  }));
+  const pajamasPrimary = pajamasCard.locator('[data-market-action="primary"]');
+  assert.equal((await pajamasPrimary.textContent()).trim(), '穿戴', 'old installed outfit with current GLB is not offered a model re-download');
+  const pajamasSpeechBtn = pajamasCard.locator('[data-market-action="speech"]');
+  assert.equal((await pajamasSpeechBtn.textContent()).trim(), '下载台词');
+  assert.equal(await pajamasSpeechBtn.evaluate((el) => el.className), 'outfit-action-btn', 'speech button reuses existing button class');
+  assert.match(await pajamasCard.locator('.outfit-speech-row').textContent(), /专属台词 .* · 未下载/);
+  assert.equal(await pajamasCard.locator('.outfit-speech-row').evaluate((el) => el.tagName), 'SPAN');
+  // Guangdong speech already downloaded with its install -> disabled 已下载 state, GLB card also stays 穿戴中.
+  const guangdongCard = marketPage.locator('[data-official-outfit="guangdong"]');
+  assert.equal((await guangdongCard.locator('[data-market-action="primary"]').textContent()).trim(), '穿戴中');
+  assert.match(await guangdongCard.locator('.outfit-speech-row').textContent(), /已下载/);
+  await marketPage.locator('#context-menu').screenshot({ path: join(outDir, 'market-old-outfit-speech-before.png') });
+
+  await marketPage.evaluate(() => { window.manualSpeechTransfer = true; });
+  await pajamasSpeechBtn.click();
+  await marketPage.waitForFunction(() => window.speechTransferCalls.length === 1);
+  assert.deepEqual(await marketPage.evaluate(() => window.speechTransferCalls[0]), ['pajamas']);
+  assert.equal(await marketPage.evaluate(() => window.transferCalls.length), 0, 'speech-only download never calls GLB model transfer');
   await marketPage.locator('#outfit-transfer-progress').waitFor({ state: 'visible' });
-  await marketPage.waitForFunction(() => document.querySelector('#outfit-transfer-progress-label')?.textContent?.includes('50%'));
-  assert.match(await guangdongAction.textContent(), /下载中 50%/);
-  assert.deepEqual(await marketPage.evaluate(() => window.transferCalls[0]), [
-    { id: guangdong.id, version: guangdong.version, sha256: guangdong.sha256 },
-  ]);
-  await marketPage.locator('#context-menu').screenshot({ path: join(outDir, 'outfit-market-downloading.png') });
-  await marketPage.evaluate(() => window.finishOutfitTransfer());
+  await marketPage.waitForFunction(() => document.querySelector('#outfit-transfer-progress-label')?.textContent?.includes('睡衣小八')
+    && document.querySelector('#outfit-transfer-progress-label')?.textContent?.includes('50%'));
+  assert.doesNotMatch(await marketPage.locator('#outfit-transfer-progress-label').textContent(), /MiB/, 'speech progress is KiB-sized, not a multi-MB GLB download');
+  assert.equal((await pajamasPrimary.textContent()).trim(), '穿戴', 'speech-only download keeps primary Wear button unchanged');
+  assert.equal((await pajamasCard.locator('[data-market-action="speech"]').textContent()).trim(), '下载中…');
+  await marketPage.locator('#context-menu').screenshot({ path: join(outDir, 'market-old-outfit-speech-downloading.png') });
+  await marketPage.evaluate(() => window.finishSpeechTransfer());
   await marketPage.waitForFunction(() =>
-    document.querySelector('[data-official-outfit="guangdong"] [data-market-action="primary"]')?.textContent?.trim() === '穿戴中');
-  assert.match(await marketPage.locator('#outfit-panel-status').textContent(), /已完成 1 \/ 1 套/);
+    document.querySelector('[data-official-outfit="pajamas"] .outfit-speech-row')?.textContent?.includes('已下载'));
+  assert.equal((await pajamasCard.locator('[data-market-action="primary"]').textContent()).trim(), '穿戴', 'primary stays Wear after speech-only download');
+  assert.match(await marketPage.locator('#outfit-panel-status').textContent(), /专属台词已下载 1 \/ 1/);
+  await marketPage.locator('#context-menu').screenshot({ path: join(outDir, 'market-old-outfit-speech-after.png') });
+
+  // Current main window wearing pajamas picks up newly downloaded local speech after cross-window event, still zero GLB downloads.
+  await page.evaluate(() => {
+    updateTestSettings({ hachiwareOutfit: 'pajamas', catBreed: 'hachiware', showSpeechBubbles: true });
+    window.sendNative('kuro-outfit-speech', null);
+  });
+  const callsBeforeReload = await page.evaluate(() => window.speechInvokeCalls.length);
+  await page.evaluate(() => window.sendNative('kuro-outfit-speech', null));
+  await page.waitForFunction((min) => window.speechInvokeCalls.length > min, callsBeforeReload - 1);
+  await page.waitForTimeout(200);
+  await page.evaluate(() => { g.triggerSpeechScene('idle'); advance(0.1); });
+  await settle();
+  assert.equal(await bubbleText(), '睡衣限定：钻进被窝前再玩一会儿！', 'after downloading speech pack, worn old outfit speaks custom lines');
+  await waitBubbleHidden();
+  assert.equal(await page.evaluate(() => window.transferCalls.length), 0, 'main window never re-downloaded the model GLB');
+  await page.evaluate(() => updateTestSettings({ hachiwareOutfit: 'guangdong' }));
+
+  // Uninstalled model download still goes through model transfer with explicit Download button.
+  const mlbCard = marketPage.locator('[data-official-outfit="mlb-dodgers"]');
+  const mlbPrimary = mlbCard.locator('[data-market-action="primary"]');
+  assert.equal((await mlbPrimary.textContent()).trim(), '下载');
+  await mlbPrimary.click();
+  await marketPage.waitForFunction(() => window.transferCalls.length === 1);
+  await marketPage.waitForFunction(() => document.querySelector('#outfit-panel-status')?.textContent?.includes('已完成 1 / 1 套'));
   await marketPage.close();
 
   assert.deepEqual(errors, [], `page errors: ${errors.join(' | ')}`);

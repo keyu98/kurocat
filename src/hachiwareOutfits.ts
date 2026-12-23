@@ -45,10 +45,27 @@ export function missingOfficialOutfits(
   return catalog.filter((remote) => !installed.some((item) => item.id === remote.id));
 }
 
+export interface OutfitSpeechAsset {
+  version: number;
+  sha256: string;
+  bytes: number;
+}
+
+export type OutfitSpeechAction = 'none' | 'download' | 'update' | 'current';
+
+export function outfitSpeechAction(remote?: OutfitSpeechAsset, local?: OutfitSpeechAsset): OutfitSpeechAction {
+  if (!remote) return 'none';
+  if (!local) return 'download';
+  if (remote.version === local.version && remote.sha256 === local.sha256 && remote.bytes === local.bytes) return 'current';
+  return 'update';
+}
+
 export interface MarketCatalog {
   outfits: OfficialOutfit[];
   cached: boolean;
   fetchedAt: number;
+  speech?: Record<string, OutfitSpeechAsset>;
+  localSpeech?: Record<string, OutfitSpeechAsset>;
 }
 
 export interface OutfitTransferProgress {
@@ -66,7 +83,14 @@ export interface OutfitTransferProgress {
 export interface OutfitMenuActions {
   classicThumbnail: string;
   catalog(refresh: boolean): Promise<MarketCatalog>;
-  transfer(targets: OfficialOutfit[]): Promise<{ failed: { id: string; error: string }[] }>;
+  transfer(targets: OfficialOutfit[]): Promise<{
+    failed: { id: string; error: string }[];
+    localSpeech?: Record<string, OutfitSpeechAsset>;
+  }>;
+  transferSpeech?(targets: OfficialOutfit[]): Promise<{
+    failed: { id: string; error: string }[];
+    localSpeech?: Record<string, OutfitSpeechAsset>;
+  }>;
   onTransferProgress(listener: (progress: OutfitTransferProgress) => void): void;
   openGallery(outfitId?: string, submit?: boolean): Promise<unknown>;
   thumbnail(outfit: OfficialOutfit, local: boolean): Promise<string>;
@@ -227,6 +251,9 @@ export function bindHachiwareOutfitMenu(
   const galleryButtons = menu.querySelectorAll<HTMLButtonElement>('#local-outfits-gallery, #market-outfits-gallery');
   let settings: HachiwareOutfitSettings = {};
   let catalog: OfficialOutfit[] = [];
+  let remoteSpeech: Record<string, OutfitSpeechAsset> = {};
+  let localSpeech: Record<string, OutfitSpeechAsset> = {};
+  let speechTargetId: string | null = null;
   let activeTab: 'local' | 'market' = 'local';
   let busy = false;
   let loading = false;
@@ -358,8 +385,10 @@ export function bindHachiwareOutfitMenu(
 
   function renderTransferProgress(): void {
     transferProgressBox.hidden = !transferProgress;
-    for (const button of officialList.querySelectorAll<HTMLButtonElement>('[data-market-action="primary"]')) {
-      if (button.dataset.idleLabel) button.textContent = button.dataset.idleLabel;
+    if (!speechTargetId) {
+      for (const button of officialList.querySelectorAll<HTMLButtonElement>('[data-market-action="primary"]')) {
+        if (button.dataset.idleLabel) button.textContent = button.dataset.idleLabel;
+      }
     }
     if (!transferProgress) return;
     const { stage, total, completed, currentName, downloadedBytes, totalBytes, currentDownloadedBytes, currentTotalBytes } = transferProgress;
@@ -374,7 +403,7 @@ export function bindHachiwareOutfitMenu(
         + (total > 1 && batchPercent !== null ? ` · 总计 ${batchPercent}%` : '');
     }
     setProgressBar(transferProgressBar, percent);
-    if (transferProgress.currentId) {
+    if (transferProgress.currentId && !speechTargetId) {
       const activeButton = officialList.querySelector<HTMLButtonElement>(
         `[data-official-outfit="${CSS.escape(transferProgress.currentId)}"] [data-market-action="primary"]`,
       );
@@ -460,7 +489,32 @@ export function bindHachiwareOutfitMenu(
       });
       actions.append(checkbox);
     }
-    info.append(title, details, actions);
+    info.append(title, details);
+    const speechSpec = remoteSpeech[outfit.id];
+    const speechActionState = outfitSpeechAction(speechSpec, localSpeech[outfit.id]);
+    if (speechSpec && official.transferSpeech) {
+      const speechStatus = document.createElement('span');
+      speechStatus.className = 'outfit-market-state outfit-speech-row';
+      const statusLabel = speechActionState === 'current' ? '已下载'
+        : speechActionState === 'update' ? '可更新' : '未下载';
+      speechStatus.textContent = `专属台词 ${formatByteSize(speechSpec.bytes)} · ${statusLabel}`;
+      info.append(speechStatus);
+    }
+    info.append(actions);
+    if (speechSpec && official.transferSpeech) {
+      const speechButton = document.createElement('button');
+      speechButton.type = 'button';
+      speechButton.className = 'outfit-action-btn';
+      speechButton.dataset.marketAction = 'speech';
+      const speechDownloading = speechTargetId === outfit.id;
+      speechButton.textContent = speechDownloading ? '下载中…'
+        : speechActionState === 'current' ? '台词已下载'
+        : speechActionState === 'update' ? '更新台词' : '下载台词';
+      speechButton.setAttribute('aria-label', `${speechButton.textContent} ${outfit.name}`);
+      speechButton.disabled = speechActionState === 'current' || busy;
+      speechButton.addEventListener('click', () => { void transferOutfitSpeech([outfit], speechButton); });
+      actions.append(speechButton);
+    }
     card.append(thumb, info);
     return card;
   }
@@ -537,6 +591,8 @@ export function bindHachiwareOutfitMenu(
     try {
       const result = await official.catalog(force);
       catalog = result.outfits;
+      remoteSpeech = result.speech ?? {};
+      localSpeech = result.localSpeech ?? {};
       const date = result.fetchedAt ? new Date(result.fetchedAt * 1000).toLocaleString() : '';
       marketInfo = result.cached ? `${force ? '刷新失败，显示缓存' : '已缓存'} ${date}`
         : date ? `更新于 ${date}` : '';
@@ -583,6 +639,7 @@ export function bindHachiwareOutfitMenu(
     refreshOfficialList();
     try {
       const result = await official.transfer(targets);
+      localSpeech = result.localSpeech ?? localSpeech;
       const failed = new Set(result.failed.map(({ id }) => id));
       for (const { id } of targets) if (!failed.has(id)) checked.delete(id);
       failures = [...new Set([...failures.filter((id) => !targets.some((target) => target.id === id)), ...failed])];
@@ -600,6 +657,34 @@ export function bindHachiwareOutfitMenu(
           || document.activeElement?.closest('[data-official-outfit]')?.getAttribute('data-official-outfit') === targetId)) {
         if (targetId) focusMarketCard(targetId, 'primary');
         else (retry.hidden ? search : retry).focus();
+      }
+    }
+  }
+
+  async function transferOutfitSpeech(targets: OfficialOutfit[], trigger: HTMLElement): Promise<void> {
+    if (busy || !targets.length || !official.transferSpeech) return;
+    const targetId = trigger.closest<HTMLElement>('[data-official-outfit]')?.dataset.officialOutfit;
+    busy = true;
+    speechTargetId = targetId ?? targets[0].id;
+    panelStatus.textContent = `正在下载专属台词：${targets.map((item) => item.name).join('、')}…`;
+    refreshOfficialList();
+    try {
+      const result = await official.transferSpeech(targets);
+      localSpeech = result.localSpeech ?? localSpeech;
+      const failed = new Set(result.failed.map(({ id }) => id));
+      const summary = `专属台词已下载 ${targets.length - failed.size} / ${targets.length}`;
+      const details = result.failed.map(({ id, error }) => `${catalog.find((item) => item.id === id)?.name ?? id}：${error}`);
+      panelStatus.textContent = [summary, ...details].join('；');
+    } catch (error) {
+      panelStatus.textContent = `专属台词下载失败：${String(error)}`;
+    } finally {
+      busy = false;
+      speechTargetId = null;
+      refresh();
+      if (!marketPanel.hidden && !panel.hidden
+        && (document.activeElement === document.body || document.activeElement === search
+          || document.activeElement?.closest('[data-official-outfit]')?.getAttribute('data-official-outfit') === targetId)) {
+        if (targetId) focusMarketCard(targetId, 'primary');
       }
     }
   }
@@ -656,8 +741,7 @@ export function bindHachiwareOutfitMenu(
     heldCheck.textContent = hideHeld ? '✓' : '';
     const speechOn = settings.showSpeechBubbles !== false;
     speechToggle.setAttribute('aria-checked', String(speechOn));
-    speechToggle.dataset.on = String(speechOn);
-    speechToggle.querySelector<HTMLElement>('.speech-pill')!.textContent = speechOn ? '开启' : '关闭';
+    speechToggle.querySelector<HTMLElement>('.menu-check')!.textContent = speechOn ? '✓' : '';
     for (const { id, button, updateBadge, check } of options) {
       const active = id === selected.id;
       button.disabled = selected.automatic;

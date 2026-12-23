@@ -475,12 +475,8 @@ function syncMenuUI(): void {
   };
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
-  const speechOn = settings.showSpeechBubbles !== false;
-  const speechToggleBtn = document.getElementById('btn-toggle-speech');
-  speechToggleBtn?.setAttribute('aria-checked', String(speechOn));
-  if (speechToggleBtn) speechToggleBtn.dataset.on = String(speechOn);
-  const speechPill = speechToggleBtn?.querySelector('.speech-pill');
-  if (speechPill) speechPill.textContent = speechOn ? '开启' : '关闭';
+  setCheck('chk-speech', settings.showSpeechBubbles !== false);
+  document.getElementById('btn-toggle-speech')?.setAttribute('aria-checked', String(settings.showSpeechBubbles !== false));
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);

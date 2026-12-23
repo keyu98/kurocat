@@ -153,6 +153,8 @@ pub(crate) struct MarketCatalog {
     outfits: Vec<Outfit>,
     cached: bool,
     fetched_at: u64,
+    speech: HashMap<String, OutfitSpeech>,
+    local_speech: HashMap<String, OutfitSpeech>,
 }
 
 fn read_catalog(refresh: bool, allow_cache: bool) -> Result<MarketCatalog, String> {
@@ -164,7 +166,10 @@ fn read_catalog(refresh: bool, allow_cache: bool) -> Result<MarketCatalog, Strin
         let outfits = parse_catalog(&read_bounded(&path, MAX_CATALOG_BYTES).ok()?).ok()?;
         let modified = fs::metadata(&path).ok()?.modified().ok()?;
         let fetched_at = modified.duration_since(UNIX_EPOCH).ok()?.as_secs();
-        Some(MarketCatalog { outfits, cached: true, fetched_at })
+        Some(MarketCatalog {
+            outfits, cached: true, fetched_at,
+            speech: HashMap::new(), local_speech: HashMap::new(),
+        })
     };
     if !refresh {
         if let Some(catalog) = cached() {
@@ -179,7 +184,10 @@ fn read_catalog(refresh: bool, allow_cache: bool) -> Result<MarketCatalog, Strin
             let _ = replace_file(&path, &bytes);
         }
         let fetched_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-        Ok(MarketCatalog { outfits, cached: false, fetched_at })
+        Ok(MarketCatalog {
+            outfits, cached: false, fetched_at,
+            speech: HashMap::new(), local_speech: HashMap::new(),
+        })
     };
     download().or_else(|error| {
         if allow_cache { cached().ok_or(error) } else { Err(error) }
@@ -305,24 +313,46 @@ fn fetch_speech_pack(id: &str, spec: &OutfitSpeech) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+fn installed_speech_in(root: &Path) -> HashMap<String, OutfitSpeech> {
+    let mut map = HashMap::new();
+    for entry in fs::read_dir(speech_dir(root)).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
+            continue;
+        };
+        if !valid_id(id) {
+            continue;
+        }
+        if let Ok(raw) = read_bounded(&path, 4096) {
+            if let Ok(spec) = serde_json::from_slice::<OutfitSpeech>(&raw) {
+                if read_cached_speech(root, id).is_some() {
+                    map.insert(id.to_string(), spec);
+                }
+            }
+        }
+    }
+    map
+}
+
+fn verified_model_in(root: &Path, id: &str, digest: &str) -> Option<Vec<u8>> {
+    if !valid_id(id) || !valid_digest(digest) {
+        return None;
+    }
+    let outfit = read_entry(root, id).filter(|outfit| outfit.sha256 == digest)?;
+    verified_bytes(root, &outfit).ok()
+}
+
+// Speech is an explicitly downloaded, locally cached asset; wearing never fetches it over the network.
 fn read_speech(id: &str) -> Result<Vec<u8>, String> {
     if !valid_id(id) {
         return Err("装扮 ID 无效".into());
     }
-    let root = outfits_dir();
-    {
-        let _guard = STORE.lock().unwrap();
-        if let Some(bytes) = read_cached_speech(&root, id) {
-            return Ok(bytes);
-        }
-    }
-    let catalog = read_speech_catalog(false)?;
-    let spec = catalog.get(id).cloned()
-        .ok_or_else(|| "该装扮没有专属台词包".to_string())?;
-    let bytes = fetch_speech_pack(id, &spec)?;
     let _guard = STORE.lock().unwrap();
-    install_speech(&root, id, &spec, &bytes)?;
-    Ok(bytes)
+    read_cached_speech(&outfits_dir(), id)
+        .ok_or_else(|| "该装扮尚未下载专属台词包".into())
 }
 
 fn valid_thumbnail(bytes: &[u8]) -> bool {
@@ -475,7 +505,15 @@ pub(crate) fn read_model(id: &str, digest: &str) -> Result<Vec<u8>, String> {
 
 #[tauri::command]
 pub(crate) async fn get_outfit_market(refresh: bool) -> Result<MarketCatalog, String> {
-    tauri::async_runtime::spawn_blocking(move || read_catalog(refresh, true)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut catalog = read_catalog(refresh, true)?;
+        catalog.speech = read_speech_catalog(refresh).unwrap_or_default();
+        catalog.local_speech = {
+            let _guard = STORE.lock().unwrap();
+            installed_speech_in(&outfits_dir())
+        };
+        Ok(catalog)
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -577,8 +615,17 @@ struct TransferFailure {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct TransferResult {
     failed: Vec<TransferFailure>,
+    local_speech: HashMap<String, OutfitSpeech>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SpeechTransferResult {
+    failed: Vec<TransferFailure>,
+    local_speech: HashMap<String, OutfitSpeech>,
 }
 
 #[derive(Clone, Serialize)]
@@ -647,14 +694,22 @@ pub(crate) async fn transfer_market_outfits(app: AppHandle, targets: Vec<Transfe
 
             let result = (|| {
                 let entry = entry.ok_or_else(|| "已下架或版本已变更，请刷新目录".to_string())?;
-                let bytes = fetch_model(entry, |count| {
-                    let count = count as u64;
-                    progress.downloaded_bytes = progress.downloaded_bytes.saturating_add(count);
-                    progress.current_downloaded_bytes = progress.current_downloaded_bytes.saturating_add(count);
-                    if throttle.should_emit(progress.downloaded_bytes, Some(total_bytes)) {
-                        emit_transfer_progress(&app, &progress);
-                    }
-                })?;
+                // Reuse a verified local GLB with the same digest; only fetch the network model when it changes.
+                let cached_model = {
+                    let _guard = STORE.lock().unwrap();
+                    verified_model_in(&root, &entry.id, &entry.sha256)
+                };
+                let bytes = match cached_model {
+                    Some(cached) => cached,
+                    None => fetch_model(entry, |count| {
+                        let count = count as u64;
+                        progress.downloaded_bytes = progress.downloaded_bytes.saturating_add(count);
+                        progress.current_downloaded_bytes = progress.current_downloaded_bytes.saturating_add(count);
+                        if throttle.should_emit(progress.downloaded_bytes, Some(total_bytes)) {
+                            emit_transfer_progress(&app, &progress);
+                        }
+                    })?,
+                };
                 progress.downloaded_bytes = progress.downloaded_bytes.saturating_add(entry.bytes as u64 - progress.current_downloaded_bytes.min(entry.bytes as u64));
                 progress.current_downloaded_bytes = entry.bytes as u64;
                 progress.stage = "installing".into();
@@ -687,7 +742,83 @@ pub(crate) async fn transfer_market_outfits(app: AppHandle, targets: Vec<Transfe
         progress.current_name = None;
         progress.downloaded_bytes = progress.downloaded_bytes.min(total_bytes);
         emit_transfer_progress(&app, &progress);
-        Ok(TransferResult { failed })
+        let _ = app.emit("kuro-outfit-speech", ());
+        let local_speech = {
+            let _guard = STORE.lock().unwrap();
+            installed_speech_in(&root)
+        };
+        Ok(TransferResult { failed, local_speech })
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn transfer_outfit_speech(app: AppHandle, ids: Vec<String>) -> Result<SpeechTransferResult, String> {
+    let mut seen = HashSet::new();
+    if ids.is_empty() || ids.len() > MAX_OUTFITS || ids.iter().any(|id| !valid_id(id) || !seen.insert(id.clone())) {
+        return Err("台词下载请求无效".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _transfer = TRANSFERS.lock().unwrap();
+        let speech_catalog = read_speech_catalog(true)?;
+        let name_catalog = read_catalog(false, true).ok();
+        let name_for = |id: &str| -> String {
+            name_catalog.as_ref().and_then(|catalog| catalog.outfits.iter().find(|item| item.id == id))
+                .map(|item| item.name.clone()).unwrap_or_else(|| id.to_string())
+        };
+        let root = outfits_dir();
+        let total = ids.len();
+        let total_bytes = ids.iter().filter_map(|id| speech_catalog.get(id))
+            .map(|spec| spec.bytes as u64).sum::<u64>();
+        let mut progress = OutfitTransferProgress {
+            stage: "downloading".into(),
+            total,
+            completed: 0,
+            current_id: None,
+            current_name: None,
+            downloaded_bytes: 0,
+            total_bytes,
+            current_downloaded_bytes: 0,
+            current_total_bytes: 0,
+        };
+        emit_transfer_progress(&app, &progress);
+        let mut failed = Vec::new();
+        for (index, id) in ids.into_iter().enumerate() {
+            let spec = speech_catalog.get(&id).cloned();
+            progress.completed = index;
+            progress.current_id = Some(id.clone());
+            progress.current_name = Some(name_for(&id));
+            progress.current_downloaded_bytes = 0;
+            progress.current_total_bytes = spec.as_ref().map_or(0, |s| s.bytes as u64);
+            progress.stage = "downloading".into();
+            emit_transfer_progress(&app, &progress);
+
+            let result = (|| {
+                let spec = spec.ok_or_else(|| "该装扮暂无专属台词包".to_string())?;
+                let bytes = fetch_speech_pack(&id, &spec)?;
+                progress.downloaded_bytes = progress.downloaded_bytes.saturating_add(spec.bytes as u64);
+                progress.current_downloaded_bytes = spec.bytes as u64;
+                progress.stage = "installing".into();
+                emit_transfer_progress(&app, &progress);
+                let _guard = STORE.lock().unwrap();
+                install_speech(&root, &id, &spec, &bytes)?;
+                Ok::<_, String>(())
+            })();
+            if let Err(error) = result {
+                failed.push(TransferFailure { id, error });
+            }
+        }
+        progress.stage = "finished".into();
+        progress.completed = total;
+        progress.current_id = None;
+        progress.current_name = None;
+        progress.downloaded_bytes = progress.downloaded_bytes.min(total_bytes);
+        emit_transfer_progress(&app, &progress);
+        let _ = app.emit("kuro-outfit-speech", ());
+        let local_speech = {
+            let _guard = STORE.lock().unwrap();
+            installed_speech_in(&root)
+        };
+        Ok(SpeechTransferResult { failed, local_speech })
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -782,6 +913,8 @@ mod tests {
         let pack = entry(&bytes);
         assert_eq!(install_into(&root, &pack, &bytes).unwrap().len(), 1);
         assert_eq!(verified_bytes(&root, &read_entry(&root, &pack.id).unwrap()).unwrap(), bytes);
+        assert_eq!(verified_model_in(&root, &pack.id, &pack.sha256).unwrap(), bytes);
+        assert_eq!(verified_model_in(&root, &pack.id, &"0".repeat(64)), None);
 
         let external = fixture(Some("https://example.invalid/model.bin"));
         let mut invalid = entry(&external);
@@ -884,6 +1017,8 @@ mod tests {
 
         install_speech(&root, "official-test", &spec_v2, &data_v2).unwrap();
         assert_eq!(read_cached_speech(&root, "official-test").unwrap(), data_v2);
+        assert_eq!(installed_speech_in(&root).get("official-test").map(|s| s.version), Some(2));
+        assert_eq!(installed_speech_in(&root).len(), 1);
         assert!(!speech_data_path(&root, "official-test", 1).exists());
         assert!(speech_data_path(&root, "official-test", 2).exists());
         clear_speech(&root, "official-test");

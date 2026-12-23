@@ -130,10 +130,10 @@ try {
   const speechSwitch = standalone.locator('#btn-toggle-speech');
   assert.equal(await speechSwitch.getAttribute('role'), 'switch');
   assert.equal(await speechSwitch.getAttribute('aria-checked'), 'true');
-  assert.equal((await speechSwitch.locator('.speech-pill').textContent())?.trim(), '开启');
+  assert.equal(await speechSwitch.locator('.menu-check').textContent(), '✓');
   await speechSwitch.click();
   await standalone.waitForFunction(() => document.getElementById('btn-toggle-speech').getAttribute('aria-checked') === 'false');
-  assert.equal((await speechSwitch.locator('.speech-pill').textContent())?.trim(), '关闭');
+  assert.equal(await speechSwitch.locator('.menu-check').textContent(), '');
   await standalone.locator('#hachiware-outfit-open').click();
   const outfitSpeechSwitch = standalone.locator('#hachiware-speech-toggle');
   assert.equal(await outfitSpeechSwitch.getAttribute('aria-checked'), 'false');

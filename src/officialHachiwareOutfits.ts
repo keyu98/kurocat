@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import classicOutfitIcon from './assets/hachiware/classic.png';
-import { setInstalledOutfits, type OfficialOutfit, type OutfitMenuActions, type MarketCatalog, type OutfitTransferProgress } from './hachiwareOutfits';
+import { setInstalledOutfits, type OfficialOutfit, type OutfitMenuActions, type MarketCatalog, type OutfitTransferProgress, type OutfitSpeechAsset } from './hachiwareOutfits';
 
 const OFFICIAL_OUTFIT_ASSETS = 'https://kyle-z.com/chiikawa-hachiware/outfits';
 const thumbnailUrls = new Map<string, Promise<string>>();
@@ -9,9 +9,12 @@ const thumbnailUrls = new Map<string, Promise<string>>();
 export const officialOutfitActions: OutfitMenuActions = {
   classicThumbnail: classicOutfitIcon,
   catalog: (refresh) => invoke<MarketCatalog>('get_outfit_market', { refresh }),
-  transfer: (targets) => invoke('transfer_market_outfits', {
-    targets: targets.map(({ id, version, sha256 }) => ({ id, version, sha256 })),
-  }),
+  transfer: (targets) => invoke<{ failed: { id: string; error: string }[]; localSpeech: Record<string, OutfitSpeechAsset> }>(
+    'transfer_market_outfits', {
+      targets: targets.map(({ id, version, sha256 }) => ({ id, version, sha256 })),
+    }),
+  transferSpeech: (targets) => invoke<{ failed: { id: string; error: string }[]; localSpeech: Record<string, OutfitSpeechAsset> }>(
+    'transfer_outfit_speech', { ids: targets.map(({ id }) => id) }),
   onTransferProgress(listener) {
     if (!isTauri()) return;
     void listen<OutfitTransferProgress>('kuro-outfit-transfer-progress', (event) => listener(event.payload))
@@ -60,7 +63,10 @@ export async function connectDesktopOutfits(onChange: () => void): Promise<void>
     const unlisten = await listen('kuro-outfits', () => {
       void sync().catch(console.warn);
     });
-    window.addEventListener('pagehide', () => { unlisten(); }, { once: true });
+    const unlistenSpeech = await listen('kuro-outfit-speech', () => {
+      void sync().catch(console.warn);
+    });
+    window.addEventListener('pagehide', () => { unlisten(); unlistenSpeech(); }, { once: true });
     await sync();
   } catch (error) {
     console.warn('无法读取已安装的装扮', error);
