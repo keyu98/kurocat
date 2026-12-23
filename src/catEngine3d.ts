@@ -1930,6 +1930,7 @@ export class KuroCatEngine3D {
 
     // Sleep particles continue drawing at the idle rate.
     const busy =
+      (this.hachiware?.root.visible && this.hachiware.outfitPerformance?.active) ||
       this.pawHandoff !== null ||
       Math.abs(this.screenshotLift - Number(this.screenshotSelecting)) > .01 ||
       this.elapsed - this.screenshotShutterAt < .42 ||
@@ -2329,6 +2330,16 @@ export class KuroCatEngine3D {
     if (!this.hachiware) return;
     const changed = await this.hachiware.loadOutfit(outfit, read);
     if (changed && this.hachiware.root.visible) this.wakeRendering();
+  }
+
+  public get hasHachiwareOutfitAction(): boolean {
+    return this.hachiware?.outfitPerformance?.hasAction ?? false;
+  }
+
+  public playHachiwareOutfitAction(): void {
+    if (!this.hasHachiwareOutfitAction || this.hachiwareHeldPropsHidden || this.edgePeek || this.privacyMode) return;
+    this.wake();
+    this.hachiware?.outfitPerformance?.replay();
   }
 
   public get hasHachiwareHeldProp(): boolean {
@@ -3482,6 +3493,8 @@ export class KuroCatEngine3D {
             : HACHIWARE_FOCUS_EXPRESSIONS.lickRight;
         }
       }
+      hachiware.advanceOutfit(dt, !!canHoldIdleSmile && !hachiwareDeskRest && hachiwareSeated < .01 &&
+        !this.reducedMotion.matches);
       hachiware.poseFace(expression, showOpenEye ? 1 - blinkClose : 0, gazeX, gazeY, cross,
         earState + .32 * hachiwareTap, this.hachiwareFocusTongue ?? HACHIWARE_FOCUS_EXPRESSIONS.none);
       const shuffle = clamp(Math.hypot(this.sHachiwareStepX.v, this.sHachiwareStepZ.v) * .20, 0, .55);

@@ -149,6 +149,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
       uniform float uSeated;
       uniform int uFocusTongue;
       uniform sampler2D uFocusFace, uOutfitFace;
+      uniform vec4 uOutfitOffset;
       varying vec3 vRest;
       varying float vAlong;
 
@@ -198,7 +199,8 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
 
             float face = fill(0.19 - vRest.z);
             bool idleSmile = uExpression == ${HACHIWARE_EXPRESSIONS.idleSmile};
-            vec2 facePoint = idleSmile ? p + vec2(0.044, p.x * 0.027) : p;
+            vec2 facePoint = p - uOutfitOffset.xy * vec2(0.003, -0.003);
+            if (idleSmile) facePoint += vec2(0.044, facePoint.x * 0.027);
             float deskExpression = uExpression == ${HACHIWARE_EXPRESSIONS.focused} ? smoothstep(.22, .82, uSeated) : 0.0;
             if (uFocusTongue == 0 && uExpression != ${HACHIWARE_EXPRESSIONS.custom}) {
               float cheekX = idleSmile ? 0.475 : 0.515;
@@ -297,6 +299,7 @@ export class HachiwareModel3D {
     uExpression: { value: HACHIWARE_EXPRESSIONS.neutral as number },
     uSeated: { value: 0 },
     uFocusTongue: { value: HACHIWARE_FOCUS_EXPRESSIONS.none as number },
+    uOutfitOffset: { value: new THREE.Vector4(0, 0, 0, 0) },
     uOutfitFace: { value: null as THREE.Texture | null },
     uFocusFace: { value: getHachiwareFocusFaceTexture() },
   };
@@ -389,6 +392,15 @@ export class HachiwareModel3D {
     return Boolean(this.activeOutfit?.heldProp);
   }
 
+  get outfitPerformance() { return this.activeOutfit?.performance; }
+
+  advanceOutfit(dt: number, ready: boolean): void {
+    const performance = this.outfitPerformance;
+    if (!performance?.cycles) return;
+    const holding = this.activeOutfit?.standingPaws?.visible && this.activeOutfit.heldProp?.visible;
+    performance.advance(dt, ready && (!performance.hasAction || !!holding));
+  }
+
   setHeldPropsHidden(hidden: boolean): void {
     this.heldPropsHidden = hidden;
     this.syncHeldProp();
@@ -411,6 +423,7 @@ export class HachiwareModel3D {
     if (standingPaws) standingPaws.visible = this.frontPawsVisible && pose === standingPaws;
     if (emptyPaws) emptyPaws.visible = this.frontPawsVisible && pose === emptyPaws;
     for (const arm of this.arms) arm.mesh.visible = this.frontPawsVisible && !pose;
+    if (this.outfitPerformance?.active && !standingPaws?.visible) this.outfitPerformance.reset();
   }
 
   private mountOutfit(parts?: LoadedHachiwareOutfit): void {
@@ -419,6 +432,7 @@ export class HachiwareModel3D {
     this.activeOutfit?.dispose?.();
     this.activeOutfit = parts;
     this.palette.uOutfitFace.value = parts?.faceAtlas ?? null;
+    this.palette.uOutfitOffset.value.set(0, 0, 0, 0);
     if (parts?.head) this.head.add(parts.head);
     if (parts?.body) this.root.add(parts.body);
     for (const arm of this.arms) arm.mesh.material = parts?.sleeveMaterial ?? this.limbMaterial;
@@ -491,7 +505,12 @@ export class HachiwareModel3D {
     earState: number, focusTongue: HachiwareFocusExpression = HACHIWARE_FOCUS_EXPRESSIONS.none): void {
     // Keep the outfit's face through actions. Eye closure still follows the
     // requested action, and the desk tongue texture must not replace the face.
-    const face = this.activeOutfit?.expression ?? expression;
+    const cycle = this.outfitPerformance;
+    const override = cycle?.cycles ? cycle.face : this.activeOutfit?.expression;
+    const face = override ?? expression;
+    const layout = override && cycle;
+    this.palette.uOutfitOffset.value.set(layout?.offset[0] ?? 0, layout?.offset[1] ?? 0,
+      layout?.eyeOffset[0] ?? 0, layout?.eyeOffset[1] ?? 0);
     this.palette.uExpression.value = HACHIWARE_EXPRESSIONS[face];
     this.palette.uFace.value.set(expression === 'privacy' || expression === 'sleepy' ? 0 : open, gazeX, gazeY);
     this.palette.uFocusTongue.value = face === 'focused' ? focusTongue : HACHIWARE_FOCUS_EXPRESSIONS.none;

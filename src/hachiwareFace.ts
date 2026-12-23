@@ -46,7 +46,7 @@ export const hachiwareFaceShader = `
     vec2 offset = p - vec2(0.0, 1.443);
     vec4 fixedInk = outfitLayer(center + offset * scale, 0.0);
     vec3 color = mix(base, fixedInk.rgb, fixedInk.a);
-    vec2 eye = offset - uFace.yz * vec2(0.020, 0.012);
+    vec2 eye = offset - uOutfitOffset.zw / scale - uFace.yz * vec2(0.020, 0.012);
     vec4 eyes = outfitLayer(center + eye * scale / vec2(1.0, max(0.18, uFace.x)), 1.0);
     float lid = lowerArc(vec2(abs(eye.x) - 0.276, eye.y), vec2(0.082, 0.026), 0.013);
     return mix(mix(color, uEye, lid), mix(color, eyes.rgb, eyes.a), smoothstep(0.12, 0.43, uFace.x));
@@ -60,7 +60,7 @@ export const hachiwareFaceShader = `
     vec2 mirrored = vec2(abs(p.x), p.y);
     bool idleSmile = uExpression == ${expression.idleSmile};
     vec2 gazeOffset = idleSmile ? vec2(uFace.y * 0.040, uFace.z * 0.026) : vec2(uFace.y * 0.020, uFace.z * 0.012);
-    vec2 eye = p - vec2(side * 0.276, 1.443) - gazeOffset;
+    vec2 eye = p - vec2(side * 0.276, 1.443) - gazeOffset - uOutfitOffset.zw * vec2(0.003, -0.003);
     vec2 brow = mirrored - vec2(0.228, 1.600);
     vec2 lip = p - vec2(0.0, 1.264);
     vec2 eyeSize = vec2(0.103, 0.094);
