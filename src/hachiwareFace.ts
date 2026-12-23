@@ -11,6 +11,7 @@ export const HACHIWARE_EXPRESSIONS = {
   privacy: 7,
   idleSmile: 8,
   halloween: 9,
+  custom: 10,
 } as const;
 
 export type HachiwareExpression = keyof typeof HACHIWARE_EXPRESSIONS;
@@ -31,7 +32,28 @@ export const hachiwareFaceShader = `
 
   ${hachiwareFocusFaceShader}
 
+  // GLTFLoader uses a top-left origin. Each half is a 512 x 256 design
+  // space, with the pupil centres at (164,96) and (348,96).
+  vec4 outfitLayer(vec2 point, float row) {
+    vec2 uv = (point + vec2(0.0, row * 256.0)) / 512.0;
+    if (any(lessThan(point, vec2(1.0))) || any(greaterThan(point, vec2(511.0, 255.0)))) return vec4(0.0);
+    return texture2D(uOutfitFace, uv);
+  }
+
+  vec3 paintOutfitFace(vec3 base, vec2 p) {
+    vec2 scale = vec2(1.0, -1.0) / 0.003;
+    vec2 center = vec2(256.0, 96.0);
+    vec2 offset = p - vec2(0.0, 1.443);
+    vec4 fixedInk = outfitLayer(center + offset * scale, 0.0);
+    vec3 color = mix(base, fixedInk.rgb, fixedInk.a);
+    vec2 eye = offset - uFace.yz * vec2(0.020, 0.012);
+    vec4 eyes = outfitLayer(center + eye * scale / vec2(1.0, max(0.18, uFace.x)), 1.0);
+    float lid = lowerArc(vec2(abs(eye.x) - 0.276, eye.y), vec2(0.082, 0.026), 0.013);
+    return mix(mix(color, uEye, lid), mix(color, eyes.rgb, eyes.a), smoothstep(0.12, 0.43, uFace.x));
+  }
+
   vec3 paintHachiwareFace(vec3 base, vec2 p, float deskExpression) {
+    if (uExpression == ${expression.custom}) return paintOutfitFace(base, p);
     if (uFocusTongue != 0) return paintFocusFace(base, p);
     // At x == 0 the eye must still have a side, or it is drawn on the centerline.
     float side = p.x < 0.0 ? -1.0 : 1.0;

@@ -148,7 +148,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
       uniform int uExpression;
       uniform float uSeated;
       uniform int uFocusTongue;
-      uniform sampler2D uFocusFace;
+      uniform sampler2D uFocusFace, uOutfitFace;
       varying vec3 vRest;
       varying float vAlong;
 
@@ -200,7 +200,7 @@ function material(part: Part, palette: Record<string, THREE.IUniform>): THREE.Sh
             bool idleSmile = uExpression == ${HACHIWARE_EXPRESSIONS.idleSmile};
             vec2 facePoint = idleSmile ? p + vec2(0.044, p.x * 0.027) : p;
             float deskExpression = uExpression == ${HACHIWARE_EXPRESSIONS.focused} ? smoothstep(.22, .82, uSeated) : 0.0;
-            if (uFocusTongue == 0) {
+            if (uFocusTongue == 0 && uExpression != ${HACHIWARE_EXPRESSIONS.custom}) {
               float cheekX = idleSmile ? 0.475 : 0.515;
               float cheekY = idleSmile ? 1.333 : 1.268;
               vec2 cheek = vec2(facePoint.x - sign(facePoint.x) * cheekX, facePoint.y - cheekY);
@@ -297,6 +297,7 @@ export class HachiwareModel3D {
     uExpression: { value: HACHIWARE_EXPRESSIONS.neutral as number },
     uSeated: { value: 0 },
     uFocusTongue: { value: HACHIWARE_FOCUS_EXPRESSIONS.none as number },
+    uOutfitFace: { value: null as THREE.Texture | null },
     uFocusFace: { value: getHachiwareFocusFaceTexture() },
   };
 
@@ -417,6 +418,7 @@ export class HachiwareModel3D {
     this.activeOutfit?.body?.removeFromParent();
     this.activeOutfit?.dispose?.();
     this.activeOutfit = parts;
+    this.palette.uOutfitFace.value = parts?.faceAtlas ?? null;
     if (parts?.head) this.head.add(parts.head);
     if (parts?.body) this.root.add(parts.body);
     for (const arm of this.arms) arm.mesh.material = parts?.sleeveMaterial ?? this.limbMaterial;

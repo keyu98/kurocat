@@ -5,7 +5,8 @@ import type { OfficialOutfit } from './hachiwareOutfits';
 const outfitExpressions = ['idleSmile', 'surprise', 'tearful', 'angry', 'halloween'] as const;
 
 export type LoadedHachiwareOutfit = {
-  expression?: typeof outfitExpressions[number];
+  expression?: typeof outfitExpressions[number] | 'custom';
+  faceAtlas?: THREE.Texture;
   head?: THREE.Group;
   body?: THREE.Group;
   sleeveMaterial?: THREE.MeshBasicMaterial;
@@ -106,7 +107,16 @@ export async function loadOfficialOutfit(
   };
   const head = takeGroup('head');
   const preset = head?.children[0].userData.hachiwareExpression;
-  const expression = outfitExpressions.find((value) => value === preset);
+  // Consume the material swatch without drawing a plane in front of the face.
+  // Its map is already owned by the outfit's texture disposal set.
+  const atlas = preset === 'custom' ? head?.children[0].children.find((child) => child.name === 'faceAtlas') : undefined;
+  const map = atlas instanceof THREE.Mesh && atlas.material instanceof THREE.MeshBasicMaterial
+    ? atlas.material.map : undefined;
+  atlas?.removeFromParent();
+  const image = map?.image as { width: number; height: number } | undefined;
+  const faceAtlas = map && image?.width && image.width === image.height && image.width <= 2048
+    ? map : undefined;
+  const expression = faceAtlas ? 'custom' : outfitExpressions.find((value) => value === preset);
   const body = takeGroup('body');
   if (!head && !body) {
     dispose();
@@ -161,7 +171,9 @@ export async function loadOfficialOutfit(
   for (const [garment, bounds] of garments) {
     const index = garment.morphTargetDictionary?.seated;
     const pose = poses.get(garment.name) === garment;
-    const rigid = pose || scarfOnly || (bounds.min.y >= .54 && bounds.max.y >= .78);
+    // A two-paw prop follows the grips even when its base extends below the waist.
+    const rigid = pose || (validGrips && propMeshes.has(garment)) || scarfOnly ||
+      (bounds.min.y >= .54 && bounds.max.y >= .78);
     const mesh = rigid || hachiwareHeadWeight(bounds.max.y) > 0
       ? bindGarment(garment, skeleton, index === undefined ? 1 : seatedNeck, rigid)
       : garment;
@@ -170,7 +182,7 @@ export async function loadOfficialOutfit(
     if (index !== undefined && mesh.morphTargetInfluences) seatMorphs.push({ mesh, index });
   }
   return {
-    head, body, expression,
+    head, body, expression, faceAtlas,
     headBounds: head && new THREE.Box3().setFromObject(head),
     bodyBounds: body && !extent.isEmpty() ? extent : undefined,
     heldProp: body?.getObjectByName('heldProp'),
