@@ -829,15 +829,17 @@ export class KuroCatEngine3D {
 
   private petHead(x: number, duration: number): void {
     if (this.pawHandoff || this.elapsed - this.dizzyAt < DRAG_DIZZY_SECONDS) return;
+    const startingPet = !this.petting;
     this.sootheTudou();
     this.petting = true;
     this.petUntil = this.elapsed + duration;
     this.petX = clamp(x, -1, 1);
     this.wake();
+    if (startingPet) this.triggerSpeechScene('pat');
   }
   public showKeyBubbles = true;
   public privacyMode = false;
-  /** 台词气泡事件出口：由 main.ts 注入调度器回调（入睡、钓鱼收获等场景）。 */
+  /** 台词气泡事件出口：由 main.ts 注入调度器回调（入睡、睡醒、摸头、互动动作等场景）。 */
   public onSpeechScene: SpeechSceneHandler | null = null;
 
   /** 手动触发一个台词场景（入睡、钓鱼收获等内部事件也会调用）。 */
@@ -2822,6 +2824,7 @@ export class KuroCatEngine3D {
       this.asleep = false;
       this.wakeAt = this.elapsed;
       this.sSquash.kick(-1.1);
+      this.triggerSpeechScene('wake');
     }
   }
 
@@ -3220,6 +3223,7 @@ export class KuroCatEngine3D {
         this.thumpPhase = 0;
         this.curiousUntil = -100;
         this.idleAct = null;
+        this.triggerSpeechScene('cross');
       } else if (this.isCross && this.annoy < 0.26 && t - this.crossSince > 3.2) {
         this.isCross = false;
       }
@@ -3523,8 +3527,10 @@ export class KuroCatEngine3D {
             : HACHIWARE_FOCUS_EXPRESSIONS.lickRight;
         }
       }
+      const outfitActionWasActive = hachiware.outfitPerformance?.active ?? false;
       hachiware.advanceOutfit(dt, !!canHoldIdleSmile && !hachiwareDeskRest && hachiwareSeated < .01 &&
         !this.reducedMotion.matches);
+      if (!outfitActionWasActive && hachiware.outfitPerformance?.active) this.triggerSpeechScene('outfitAction');
       hachiware.poseFace(expression, showOpenEye ? 1 - blinkClose : 0, gazeX, gazeY, cross,
         earState + .32 * hachiwareTap, this.hachiwareFocusTongue ?? HACHIWARE_FOCUS_EXPRESSIONS.none);
       const shuffle = clamp(Math.hypot(this.sHachiwareStepX.v, this.sHachiwareStepZ.v) * .20, 0, .55);

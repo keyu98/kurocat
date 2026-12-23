@@ -30,6 +30,7 @@ import { bindFacingAngleSlider } from './facingAngleSlider';
 import { clampPercent, formatByteProgress, setProgressBar, type ByteProgress } from './downloadProgress';
 import { SpeechDirector, hachiwareHolidayAt, hachiwareSpeechScenes, type SpeechAnchor, type SpeechRequestVars } from './speechLines';
 import { SpeechBubbleLayer } from './speechBubble';
+import { OutfitSpeechController } from './outfitSpeech';
 
 type DesktopRenderMode = '2d' | '3d';
 type HeadphoneMode = 'auto' | 'on' | 'off';
@@ -249,6 +250,12 @@ let gameActive = false;
 const speechLayer = new SpeechBubbleLayer(document.body);
 const speechDirector = new SpeechDirector();
 for (const sceneDef of hachiwareSpeechScenes()) speechDirector.registerScene(sceneDef);
+const outfitSpeech = new OutfitSpeechController(speechDirector);
+const syncOutfitSpeech = (force = false): void => {
+  const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
+  const outfit = activeCat?.id === HACHIWARE.id ? effectiveHachiwareOutfit(settings).id : 'classic';
+  void outfitSpeech.sync(outfit, force);
+};
 let speechLastInputAt = performance.now();
 let speechIdleFiredAt = -1e9;
 let speechHolidayCheckedAt = -1e9;
@@ -469,6 +476,7 @@ function syncMenuUI(): void {
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
   setCheck('chk-speech', settings.showSpeechBubbles !== false);
+  document.getElementById('btn-toggle-speech')?.setAttribute('aria-checked', String(settings.showSpeechBubbles !== false));
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);
@@ -552,6 +560,7 @@ function syncMenuUI(): void {
   }
   document.getElementById('hachiware-controls')?.toggleAttribute('hidden', activeCat?.id !== HACHIWARE.id);
   hachiwareOutfitMenu.sync(settings, activeCat?.id === HACHIWARE.id);
+  syncOutfitSpeech();
   document.getElementById('btn-toggle-hide-keyboard')?.setAttribute('aria-pressed', String(Boolean(settings.hideKeyboard)));
   document.getElementById('btn-toggle-hide-hachiware-desk-props')?.setAttribute('aria-pressed', String(Boolean(settings.hideHachiwareDeskProps)));
   document.getElementById('btn-toggle-mirror-pet')?.setAttribute('aria-pressed', String(Boolean(settings.mirrorPet)));
@@ -1103,6 +1112,7 @@ async function bootstrap(): Promise<void> {
         if (payload.phase === 'saved') {
           status.textContent = payload.copied ? '咔嚓！已复制到剪贴板' : '截图已保存，复制到剪贴板失败';
           status.title = payload.path;
+          handleSpeechScene('photo');
         } else if (payload.phase === 'error') {
           status.textContent = payload.message;
         }
@@ -1532,7 +1542,7 @@ async function bootstrap(): Promise<void> {
         void applySettingsPatch({ showKeyBubbles: !settings.showKeyBubbles });
         break;
       case 'toggle-speech':
-        void applySettingsPatch({ showSpeechBubbles: !settings.showSpeechBubbles });
+        void applySettingsPatch({ showSpeechBubbles: settings.showSpeechBubbles === false });
         break;
       case 'toggle-lock':
         void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });
@@ -1752,9 +1762,11 @@ async function bootstrap(): Promise<void> {
 void connectDesktopOutfits(() => {
   hachiwareOutfitMenu.refreshInstalled();
   engine3d?.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);
+  syncOutfitSpeech(true);
 });
 watchHachiwareHoliday(() => {
   hachiwareOutfitMenu.refresh();
   engine3d?.setHachiwareOutfit(effectiveHachiwareOutfit(settings).id);
+  syncOutfitSpeech();
 });
 void bootstrap();

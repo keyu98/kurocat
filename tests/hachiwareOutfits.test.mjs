@@ -18,7 +18,7 @@ const outfits = transpile('../src/hachiwareOutfits.ts')
   .replace("'./downloadProgress'", JSON.stringify(downloadProgress));
 const { OUTFIT_PAGE_SIZE, localOutfits, outfitPage } = await import(market);
 const {
-  effectiveHachiwareOutfit, missingOfficialOutfits, officialOutfitAction, setInstalledOutfits,
+  effectiveHachiwareOutfit, missingOfficialOutfits, officialOutfitAction, outfitSpeechAction, setInstalledOutfits,
   updatableOfficialOutfits, watchHachiwareHoliday,
 } = await import(moduleUrl(outfits));
 
@@ -183,4 +183,15 @@ test('outfit pages clamp to valid bounds and split by page size', () => {
   assert.equal(OUTFIT_PAGE_SIZE, 8);
   assert.equal(last.outfits[0].id, `outfit-${OUTFIT_PAGE_SIZE * 2}`);
   assert.deepEqual(outfitPage([], 1), { page: 1, pages: 1, outfits: [], label: '没有匹配的装扮' });
+});
+
+test('speech-only availability is tracked separately so installed GLB stays current', () => {
+  const spec = { version: 1, sha256: 'abc', bytes: 1200 };
+  assert.equal(outfitSpeechAction(undefined, undefined), 'none');
+  assert.equal(outfitSpeechAction(spec, undefined), 'download');
+  assert.equal(outfitSpeechAction({ ...spec, version: 2, sha256: 'def' }, spec), 'update');
+  assert.equal(outfitSpeechAction(spec, { ...spec }), 'current');
+  const remote = { id: 'raincoat', name: 'Raincoat', version: 3, sha256: 'same-glb' };
+  const installed = { ...remote };
+  assert.equal(officialOutfitAction(remote, installed), 'current');
 });
