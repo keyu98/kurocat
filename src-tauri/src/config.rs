@@ -116,6 +116,10 @@ pub fn default_head_pat_swat_chance() -> f64 {
     1.0
 }
 
+fn default_show_speech_bubbles() -> bool {
+    true
+}
+
 pub fn default_mouse_rest_seconds() -> f64 {
     4.0
 }
@@ -257,6 +261,8 @@ pub struct AppSettings {
     pub always_on_top: bool,
     pub click_through_locked: bool,
     pub show_key_bubbles: bool,
+    #[serde(default = "default_show_speech_bubbles")]
+    pub show_speech_bubbles: bool,
     pub sound_enabled: bool,
     pub autostart: bool,
     #[serde(default = "default_cat_breed")]
@@ -332,6 +338,7 @@ impl Default for AppSettings {
             always_on_top: true,
             click_through_locked: false,
             show_key_bubbles: true,
+            show_speech_bubbles: default_show_speech_bubbles(),
             sound_enabled: true,
             autostart: false,
             cat_breed: default_cat_breed(),

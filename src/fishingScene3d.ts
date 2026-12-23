@@ -147,6 +147,15 @@ export class FishingScene3D {
     return [this.boat.root.position.x, this.height - this.boat.root.position.y];
   }
 
+  /** 当前执竿猫咪（仅小八会说话）的头顶锚点，窗口像素坐标；不适合展示时返回 null。 */
+  anglerSpeechAnchor(loop: FishingLoop): { x: number; y: number } | null {
+    const actor = this.pets[loop.castNumber % this.pets.length];
+    if (!(actor instanceof FishingHachiware3D) || !actor.root.visible) return null;
+    const [left, top, right] = actor.headBounds(this.camera);
+    if (!Number.isFinite(left) || !Number.isFinite(top)) return null;
+    return { x: (left + right) / 2 * this.width, y: top * this.height };
+  }
+
   moveBoat(x: number, y: number): void {
     const [minX, minY, maxX, maxY] = this.boatLimits;
     x = THREE.MathUtils.clamp(x, minX, maxX);

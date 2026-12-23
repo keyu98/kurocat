@@ -322,6 +322,13 @@ try {
       throw new Error(`Unable to find head for ${side}`);
     };
   });
+  // DEV-214 台词气泡：小八专属，总开关默认开；非小八外观不触发。
+  await page.evaluate(() => updateTestSettings({ showSpeechBubbles: true }));
+  assert.equal(await page.evaluate(() => {
+    g.triggerSpeechScene('fishCatch', { fish: '小鲫鱼', rarity: '常见' });
+    advance(0.1);
+    return document.querySelectorAll('.speech-bubble:not(.speech-bubble--hidden)').length;
+  }), hachiwareOnly ? 1 : 0, 'speech bubbles only appear for Hachiware');
   if (!hachiwareOnly) {
     assert.equal(await page.evaluate(() => g.isDuoCooperationActive), false);
     await canvas.click({ button: 'right' });
@@ -576,6 +583,7 @@ try {
     await outfitEntry.waitFor({ state: 'hidden' });
     await hachiware.click();
     await page.locator('#context-menu').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => g.hachiware?.root.visible === true);
     await canvas.click({ button: 'right' });
   }
   await outfitPanel.waitFor({ state: 'hidden' });
@@ -639,6 +647,40 @@ try {
   await page.locator('#edge-peek-canvas').waitFor({ state: 'hidden' });
   await page.locator('#edge-peek-paws').waitFor({ state: 'hidden' });
   assert.deepEqual(await page.evaluate(() => g.hachiware.arms.map(({ mesh }) => mesh.visible)), [true, true]);
+  // DEV-214：台词气泡框架 + 场景接线（idle 闲聊、总开关、入睡），此处置于
+  // 屏幕边缘探头之外——探头期间气泡按设计静默。
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.speech-bubble');
+    return !el || el.classList.contains('speech-bubble--hidden');
+  });
+  const idleSpeech = await page.evaluate(async () => {
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      g.triggerSpeechScene('idle');
+      advance(0.1);
+      const text = document.querySelector('.speech-bubble')?.textContent ?? '';
+      if (/呼…|今天也要加油|真是不容易呢|加油加油/.test(text)) return text;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    return document.querySelector('.speech-bubble')?.textContent ?? '';
+  });
+  assert.match(idleSpeech, /呼…|今天也要加油|真是不容易呢|加油加油/, 'idle speech line shows above Hachiware');
+  // 总开关关闭时不显示任何台词气泡。
+  assert.equal(await page.evaluate(async () => {
+    updateTestSettings({ showSpeechBubbles: false });
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    g.triggerSpeechScene('sleep');
+    advance(0.1);
+    return document.querySelectorAll('.speech-bubble:not(.speech-bubble--hidden)').length;
+  }), 0, 'speech bubble toggle off hides bubbles');
+  // 入睡场景接线（复用 asleep 状态切换事件）。
+  const sleepSpeech = await page.evaluate(() => {
+    updateTestSettings({ showSpeechBubbles: true });
+    g.lastInput = -100;
+    advance(29);
+    return document.querySelector('.speech-bubble')?.textContent ?? '';
+  });
+  assert.match(sleepSpeech, /好困|晚安|明天再继续/, 'falling asleep speech line shows');
+  await page.evaluate(() => { press(65); advance(6); });
   const screenshotStatus = page.locator('#screenshot-status');
   await page.evaluate(() => {
     sendNative('kuro-screenshot', { phase: 'selecting' });

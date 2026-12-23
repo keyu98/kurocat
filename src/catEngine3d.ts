@@ -42,6 +42,7 @@ import {
 } from './keyboard3d';
 
 import type { CollarColorId } from './catCollar';
+import type { SpeechAnchor, SpeechRequestVars, SpeechSceneHandler } from './speechLines';
 
 const COLLAR_COLORS: Record<Exclude<CollarColorId, 'none'>, string> = {
   red: '#d9483b',
@@ -836,6 +837,34 @@ export class KuroCatEngine3D {
   }
   public showKeyBubbles = true;
   public privacyMode = false;
+  /** 台词气泡事件出口：由 main.ts 注入调度器回调（入睡、钓鱼收获等场景）。 */
+  public onSpeechScene: SpeechSceneHandler | null = null;
+
+  /** 手动触发一个台词场景（入睡、钓鱼收获等内部事件也会调用）。 */
+  public triggerSpeechScene(scene: string, vars?: SpeechRequestVars): void {
+    this.onSpeechScene?.(scene, vars);
+  }
+
+  /**
+   * 台词气泡锚点：角色头顶上方的窗口像素坐标（已处理 3D 投影与镜像
+   * 翻转），供 DOM 气泡层跟随。返回 false 表示当前不适合展示。
+   */
+  public getSpeechAnchor(out: SpeechAnchor): boolean {
+    if (this.privacyMode || this.edgePeek) return false;
+    const head = this.headMount.getWorldPosition(this.tmpV1);
+    head.y += 0.78;
+    head.project(this.camera);
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    let x = (head.x + 1) / 2 * w;
+    const y = (1 - head.y) / 2 * h;
+    if (this.mirrored) x = w - x;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    out.x = x;
+    out.y = y;
+    out.flip = x > w * 0.72;
+    return true;
+  }
 
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -3148,6 +3177,7 @@ export class KuroCatEngine3D {
       this.isCross = false;
       this.idleAct = null;
       this.nextZ = t + 0.9;
+      this.triggerSpeechScene('sleep');
     }
     if (!this.asleep) this.hachiwareDeskSleep = false;
     const wantSleep = this.asleep && !this.privacyMode ? 1 : 0;

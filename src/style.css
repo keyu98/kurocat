@@ -2040,3 +2040,57 @@ html.hachiware-menu-theme .outfit-transfer-progress {
 html.hachiware-menu-theme .outfit-transfer-progress-label {
   color: var(--hw-ink);
 }
+
+/* 小八台词气泡：漫画圆角白底 + 角色同款深棕描边，程序绘制无需美术资产 */
+.speech-bubble {
+  position: fixed;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, calc(-100% - 14px));
+  max-width: 260px;
+  padding: 8px 15px 9px;
+  background: #fffdf6;
+  border: 3px solid #412521;
+  border-radius: 16px;
+  box-shadow: 0 3px 0 rgba(30, 18, 14, 0.22);
+  color: #412521;
+  font: 700 16px/1.5 "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  text-align: center;
+  white-space: normal;
+  word-break: break-word;
+  pointer-events: none;
+  z-index: 40;
+  opacity: 1;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.speech-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  width: 13px;
+  height: 13px;
+  background: #fffdf6;
+  border-right: 3px solid #412521;
+  border-bottom: 3px solid #412521;
+  border-bottom-right-radius: 5px;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.speech-bubble--flip {
+  transform: translate(-86%, calc(-100% - 14px));
+}
+
+.speech-bubble--flip::after {
+  left: 86%;
+}
+
+.speech-bubble--hidden {
+  opacity: 0;
+  transform: translate(-50%, calc(-100% - 6px)) scale(0.92);
+}
+
+.speech-bubble--flip.speech-bubble--hidden {
+  transform: translate(-86%, calc(-100% - 6px)) scale(0.92);
+}

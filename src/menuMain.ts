@@ -22,6 +22,7 @@ interface AppSettings extends HachiwareOutfitSettings {
   alwaysOnTop: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
+  showSpeechBubbles: boolean;
   soundEnabled: boolean;
   autostart: boolean;
   catBreed: string;
@@ -84,6 +85,7 @@ let settings: AppSettings = {
   alwaysOnTop: true,
   clickThroughLocked: false,
   showKeyBubbles: true,
+  showSpeechBubbles: true,
   soundEnabled: true,
   autostart: false,
   catBreed: DEFAULT_CAT_ID,
@@ -236,6 +238,7 @@ function syncUI(): void {
 
   setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
   setCheck('chk-bubbles', settings.showKeyBubbles);
+  setCheck('chk-speech', settings.showSpeechBubbles !== false);
   setCheck('chk-lock', settings.clickThroughLocked);
   setCheck('chk-sound', settings.soundEnabled);
   setCheck('chk-top', settings.alwaysOnTop);
@@ -645,6 +648,9 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-bubbles':
         void applySettingsPatch({ showKeyBubbles: !settings.showKeyBubbles });
+        break;
+      case 'toggle-speech':
+        void applySettingsPatch({ showSpeechBubbles: !settings.showSpeechBubbles });
         break;
       case 'toggle-lock':
         void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });
