@@ -26,18 +26,23 @@
         color: #664627; background: #fff0ce; border: 1px solid #bf8d59; border-radius: 7px; padding: 3px 8px;
         box-shadow: 0 2px 4px #62422a43; font-size: 12px; white-space: nowrap; }
       /* 小八台词气泡（与主窗同款程序绘制样式） */
-      .speech-bubble { position: fixed; left: 0; top: 0; transform: translate(-50%, calc(-100% - 14px));
-        max-width: 260px; padding: 8px 15px 9px; background: #fffdf6; border: 3px solid #412521; border-radius: 16px;
-        box-shadow: 0 3px 0 rgba(30, 18, 14, 0.22); color: #412521; text-align: center; pointer-events: none; z-index: 40;
-        font: 700 16px/1.5 "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-        white-space: normal; word-break: break-word; opacity: 1; transition: opacity 0.22s ease, transform 0.22s ease; }
-      .speech-bubble::after { content: ''; position: absolute; left: 50%; bottom: -8px; width: 13px; height: 13px;
-        background: #fffdf6; border-right: 3px solid #412521; border-bottom: 3px solid #412521;
-        border-bottom-right-radius: 5px; transform: translateX(-50%) rotate(45deg); }
-      .speech-bubble--flip { transform: translate(-86%, calc(-100% - 14px)); }
-      .speech-bubble--flip::after { left: 86%; }
-      .speech-bubble--hidden { opacity: 0; transform: translate(-50%, calc(-100% - 6px)) scale(0.92); }
-      .speech-bubble--flip.speech-bubble--hidden { transform: translate(-86%, calc(-100% - 6px)) scale(0.92); }
+      .speech-bubble { --speech-scale: 1; --speech-left: 50vw; --speech-top: 25vh; --speech-tail-x: 50%;
+        position: fixed; left: 0; top: 0; transform: translate(var(--speech-left), var(--speech-top));
+        box-sizing: border-box; width: max-content;
+        max-width: min(calc(240px * var(--speech-scale)), calc(100vw - 12px));
+        padding: calc(5px * var(--speech-scale)) calc(11px * var(--speech-scale)); background: #fffdf6;
+        border: max(1.5px, calc(2.5px * var(--speech-scale))) solid #412521; border-radius: calc(13px * var(--speech-scale));
+        box-shadow: 0 2px 0 rgba(30, 18, 14, 0.2); color: #412521; text-align: center; pointer-events: none; z-index: 40;
+        font-family: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+        font-size: calc(15px * var(--speech-scale)); font-weight: 700; line-height: 1.4;
+        text-align: center; text-wrap: balance;
+        white-space: normal; word-break: break-word; opacity: 1; transition: opacity 0.2s ease; }
+      .speech-bubble::after { content: ''; position: absolute; left: var(--speech-tail-x);
+        bottom: calc(-5px * var(--speech-scale)); width: calc(10px * var(--speech-scale)); height: calc(10px * var(--speech-scale));
+        background: #fffdf6; border-right: max(1.5px, calc(2.5px * var(--speech-scale))) solid #412521;
+        border-bottom: max(1.5px, calc(2.5px * var(--speech-scale))) solid #412521;
+        border-bottom-right-radius: calc(3px * var(--speech-scale)); transform: translateX(-50%) rotate(45deg); }
+      .speech-bubble--hidden { opacity: 0; }
     </style>
   </head>
   <body>

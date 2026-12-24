@@ -1608,6 +1608,56 @@ html.win7-ulw-mode .floating-side-menu {
 .outfit-market-card-actions input[type="checkbox"] { margin: 2px 5px; }
 .outfit-market-state { display: block; overflow-wrap: anywhere; }
 
+.outfit-market-state.outfit-speech-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 20px;
+  overflow-wrap: normal;
+}
+
+.outfit-speech-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outfit-speech-chip,
+.outfit-speech-ready {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.outfit-speech-chip {
+  border: 1px solid rgba(200, 245, 56, 0.4);
+  background: rgba(200, 245, 56, 0.1);
+  color: #d9f77a;
+  cursor: pointer;
+}
+
+.outfit-speech-chip:hover:not(:disabled),
+.outfit-speech-chip:focus-visible {
+  border-color: rgba(200, 245, 56, 0.65);
+  background: rgba(200, 245, 56, 0.18);
+}
+
+.outfit-speech-chip:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.outfit-speech-ready {
+  border: 1px solid rgba(134, 239, 172, 0.22);
+  background: rgba(134, 239, 172, 0.08);
+  color: #86efac;
+}
+
 /* Hachiware manga sticker menu: cream fur paper, sky-blue fills and warm-brown comic ink */
 html.hachiware-menu-theme {
   --hw-cream: #fffaf2;
@@ -1954,6 +2004,24 @@ html.hachiware-menu-theme .outfit-action-btn {
   color: var(--hw-ink);
 }
 
+html.hachiware-menu-theme .outfit-speech-chip {
+  border-color: var(--hw-blue-line);
+  background: var(--hw-blue-soft);
+  color: var(--hw-blue-deep);
+}
+
+html.hachiware-menu-theme .outfit-speech-chip:hover:not(:disabled),
+html.hachiware-menu-theme .outfit-speech-chip:focus-visible {
+  border-color: var(--hw-blue-deep);
+  background: #d4eafb;
+}
+
+html.hachiware-menu-theme .outfit-speech-ready {
+  border-color: rgba(77, 132, 184, 0.26);
+  background: rgba(230, 243, 252, 0.85);
+  color: var(--hw-blue-deep);
+}
+
 html.hachiware-menu-theme .outfit-action-btn.primary,
 html.hachiware-menu-theme .outfit-action-btn:hover:not(:disabled),
 html.hachiware-menu-theme .outfit-action-btn:focus-visible {
@@ -2070,56 +2138,53 @@ html.hachiware-menu-theme .outfit-transfer-progress-label {
   color: var(--hw-ink);
 }
 
-/* 小八台词气泡：漫画圆角白底 + 角色同款深棕描边，程序绘制无需美术资产 */
+/* 小八台词气泡：漫画圆角白底 + 角色同款深棕描边，尺寸随窗口缩放并限制在可视区域内 */
 .speech-bubble {
+  --speech-scale: 1;
+  --speech-left: 50vw;
+  --speech-top: 25vh;
+  --speech-tail-x: 50%;
   position: fixed;
   left: 0;
   top: 0;
-  transform: translate(-50%, calc(-100% - 14px));
-  max-width: 260px;
-  padding: 8px 15px 9px;
+  transform: translate(var(--speech-left), var(--speech-top));
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(calc(240px * var(--speech-scale)), calc(100vw - 12px));
+  padding: calc(5px * var(--speech-scale)) calc(11px * var(--speech-scale));
   background: #fffdf6;
-  border: 3px solid #412521;
-  border-radius: 16px;
-  box-shadow: 0 3px 0 rgba(30, 18, 14, 0.22);
+  border: max(1.5px, calc(2.5px * var(--speech-scale))) solid #412521;
+  border-radius: calc(13px * var(--speech-scale));
+  box-shadow: 0 2px 0 rgba(30, 18, 14, 0.2);
   color: #412521;
-  font: 700 16px/1.5 "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  font-family: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: calc(15px * var(--speech-scale));
+  font-weight: 700;
+  line-height: 1.4;
   text-align: center;
+  text-wrap: balance;
   white-space: normal;
   word-break: break-word;
   pointer-events: none;
   z-index: 40;
   opacity: 1;
-  transition: opacity 0.22s ease, transform 0.22s ease;
+  transition: opacity 0.2s ease;
 }
 
 .speech-bubble::after {
   content: '';
   position: absolute;
-  left: 50%;
-  bottom: -8px;
-  width: 13px;
-  height: 13px;
+  left: var(--speech-tail-x);
+  bottom: calc(-5px * var(--speech-scale));
+  width: calc(10px * var(--speech-scale));
+  height: calc(10px * var(--speech-scale));
   background: #fffdf6;
-  border-right: 3px solid #412521;
-  border-bottom: 3px solid #412521;
-  border-bottom-right-radius: 5px;
+  border-right: max(1.5px, calc(2.5px * var(--speech-scale))) solid #412521;
+  border-bottom: max(1.5px, calc(2.5px * var(--speech-scale))) solid #412521;
+  border-bottom-right-radius: calc(3px * var(--speech-scale));
   transform: translateX(-50%) rotate(45deg);
-}
-
-.speech-bubble--flip {
-  transform: translate(-86%, calc(-100% - 14px));
-}
-
-.speech-bubble--flip::after {
-  left: 86%;
 }
 
 .speech-bubble--hidden {
   opacity: 0;
-  transform: translate(-50%, calc(-100% - 6px)) scale(0.92);
-}
-
-.speech-bubble--flip.speech-bubble--hidden {
-  transform: translate(-86%, calc(-100% - 6px)) scale(0.92);
 }

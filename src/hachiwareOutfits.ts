@@ -493,28 +493,37 @@ export function bindHachiwareOutfitMenu(
     const speechSpec = remoteSpeech[outfit.id];
     const speechActionState = outfitSpeechAction(speechSpec, localSpeech[outfit.id]);
     if (speechSpec && official.transferSpeech) {
-      const speechStatus = document.createElement('span');
-      speechStatus.className = 'outfit-market-state outfit-speech-row';
-      const statusLabel = speechActionState === 'current' ? '已下载'
-        : speechActionState === 'update' ? '可更新' : '未下载';
-      speechStatus.textContent = `专属台词 ${formatByteSize(speechSpec.bytes)} · ${statusLabel}`;
-      info.append(speechStatus);
+      const speechRow = document.createElement('div');
+      speechRow.className = 'outfit-market-state outfit-speech-row';
+      const speechMeta = document.createElement('span');
+      speechMeta.className = 'outfit-speech-meta';
+      speechMeta.textContent = `专属台词 ${formatByteSize(speechSpec.bytes)}`;
+      speechRow.append(speechMeta);
+      if (speechActionState === 'current') {
+        const ready = document.createElement('span');
+        ready.className = 'outfit-speech-ready';
+        ready.dataset.speechState = 'current';
+        ready.textContent = '✓ 已下载';
+        ready.title = '专属台词已下载';
+        ready.setAttribute('aria-label', '专属台词已下载');
+        speechRow.append(ready);
+      } else {
+        const speechButton = document.createElement('button');
+        speechButton.type = 'button';
+        speechButton.className = 'outfit-speech-chip';
+        speechButton.dataset.marketAction = 'speech';
+        const speechDownloading = speechTargetId === outfit.id;
+        speechButton.textContent = speechDownloading ? '下载中…'
+          : speechActionState === 'update' ? '更新台词' : '下载台词';
+        speechButton.title = `${speechButton.textContent}（专属台词 ${formatByteSize(speechSpec.bytes)}）`;
+        speechButton.setAttribute('aria-label', `${speechButton.textContent} ${outfit.name}`);
+        speechButton.disabled = busy;
+        speechButton.addEventListener('click', () => { void transferOutfitSpeech([outfit], speechButton); });
+        speechRow.append(speechButton);
+      }
+      info.append(speechRow);
     }
     info.append(actions);
-    if (speechSpec && official.transferSpeech) {
-      const speechButton = document.createElement('button');
-      speechButton.type = 'button';
-      speechButton.className = 'outfit-action-btn';
-      speechButton.dataset.marketAction = 'speech';
-      const speechDownloading = speechTargetId === outfit.id;
-      speechButton.textContent = speechDownloading ? '下载中…'
-        : speechActionState === 'current' ? '台词已下载'
-        : speechActionState === 'update' ? '更新台词' : '下载台词';
-      speechButton.setAttribute('aria-label', `${speechButton.textContent} ${outfit.name}`);
-      speechButton.disabled = speechActionState === 'current' || busy;
-      speechButton.addEventListener('click', () => { void transferOutfitSpeech([outfit], speechButton); });
-      actions.append(speechButton);
-    }
     card.append(thumb, info);
     return card;
   }
