@@ -283,8 +283,79 @@ try {
   await settle();
   const customFish = await bubbleText();
   assert.match(customFish ?? '', /^(小试身手！小鲫鱼到手！|拳影一出，小鲫鱼跑不掉！|好耶！钓到小鲫鱼，这招练成了！)$/);
+  const fullSizeBubbleBox = await page.locator('.speech-bubble').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top, left: r.left, right: r.right, bottom: r.bottom, fontSize: parseFloat(getComputedStyle(el).fontSize) };
+  });
+  assert.ok(fullSizeBubbleBox.top >= 4 && fullSizeBubbleBox.left >= 0
+    && fullSizeBubbleBox.right <= 420 && fullSizeBubbleBox.bottom <= 440,
+  `default bubble fits inside window: ${JSON.stringify(fullSizeBubbleBox)}`);
+  assert.ok(fullSizeBubbleBox.fontSize <= 15.5, 'default bubble font stays compact');
   await page.screenshot({ path: join(outDir, 'guangdong-speech-fish.png'), omitBackground: true });
   await waitBubbleHidden();
+
+  // Responsive bubble placement: compact scaling and viewport clamping at small pet sizes and screen edges.
+  const bubbleMatrix = [];
+  for (const [w, h] of [[420, 440], [315, 330], [210, 220], [168, 176]]) {
+    await page.setViewportSize({ width: w, height: h });
+    const rows = await page.evaluate(async ({ w: vw, h: vh }) => {
+      const { SpeechBubbleLayer } = await import('/src/speechBubble.ts');
+      const layer = window.testSpeechLayer ??= new SpeechBubbleLayer(document.body);
+      const out = [];
+      for (const x of [vw * 0.5, 14, vw - 14]) {
+        layer.show('嘿嘿，摸头归摸头，桩步不能乱～桩步不能乱～');
+        layer.update({ x, y: vh * 0.33, flip: x > vw * 0.72 });
+        const r = layer.el.getBoundingClientRect();
+        const cs = getComputedStyle(layer.el);
+        out.push({ w: vw, h: vh, x, top: r.top, left: r.left, right: r.right, bottom: r.bottom, fontSize: parseFloat(cs.fontSize) });
+      }
+      return out;
+    }, { w, h });
+    bubbleMatrix.push(...rows);
+  }
+  await page.evaluate(() => {
+    window.testSpeechLayer?.dispose();
+    delete window.testSpeechLayer;
+  });
+  for (const r of bubbleMatrix) {
+    assert.ok(r.top >= 5 && r.left >= 5 && r.right <= r.w - 5 && r.bottom <= r.h - 5,
+      `bubble stays inside ${r.w}x${r.h} at x=${r.x}: ${JSON.stringify(r)}`);
+  }
+  assert.ok(bubbleMatrix.filter((r) => r.w === 210).every((r) => r.fontSize < 12), 'small window shrinks bubble font');
+
+  // Real engine anchor with the reported pat line in a 0.5x pet window (210x220 CSS px).
+  await page.setViewportSize({ width: 210, height: 220 });
+  await page.evaluate(() => {
+    g.setRenderScale(0.5);
+    g.resize();
+    advance(0.3);
+  });
+  const smallWindowShot = await page.evaluate(async () => {
+    const { SpeechBubbleLayer } = await import('/src/speechBubble.ts');
+    const layer = new SpeechBubbleLayer(document.body);
+    const anchor = { x: 0, y: 0, flip: false };
+    g.getSpeechAnchor(anchor);
+    layer.show('嘿嘿，摸头归摸头，桩步不能乱～');
+    layer.update(anchor);
+    const r = layer.el.getBoundingClientRect();
+    return { anchor, rect: { top: r.top, left: r.left, right: r.right, bottom: r.bottom } };
+  });
+  assert.ok(smallWindowShot.rect.top >= 5 && smallWindowShot.rect.left >= 5
+    && smallWindowShot.rect.right <= 205 && smallWindowShot.rect.bottom <= 215,
+  `small window bubble visible above pet: ${JSON.stringify(smallWindowShot)}`);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { advance(0.05); });
+  await page.screenshot({ path: join(outDir, 'guangdong-speech-small-window.png'), omitBackground: true });
+  await page.evaluate(async () => {
+    for (const el of document.querySelectorAll('.speech-bubble')) {
+      if (!el.classList.contains('speech-bubble--hidden')) el.remove();
+    }
+    g.setRenderScale(1);
+    g.resize();
+    advance(0.2);
+  });
+  await page.setViewportSize({ width: 420, height: 440 });
+  await page.evaluate(() => { g.resize(); advance(0.1); });
 
   // Holiday pack lines override built-ins and substitute {holiday}.
   await page.evaluate(() => {
@@ -529,13 +600,45 @@ try {
   assert.equal((await pajamasPrimary.textContent()).trim(), '穿戴', 'old installed outfit with current GLB is not offered a model re-download');
   const pajamasSpeechBtn = pajamasCard.locator('[data-market-action="speech"]');
   assert.equal((await pajamasSpeechBtn.textContent()).trim(), '下载台词');
-  assert.equal(await pajamasSpeechBtn.evaluate((el) => el.className), 'outfit-action-btn', 'speech button reuses existing button class');
-  assert.match(await pajamasCard.locator('.outfit-speech-row').textContent(), /专属台词 .* · 未下载/);
-  assert.equal(await pajamasCard.locator('.outfit-speech-row').evaluate((el) => el.tagName), 'SPAN');
-  // Guangdong speech already downloaded with its install -> disabled 已下载 state, GLB card also stays 穿戴中.
+  assert.equal(await pajamasSpeechBtn.evaluate((el) => el.className), 'outfit-speech-chip', 'speech download uses compact chip inside meta row');
+  assert.match(await pajamasCard.locator('.outfit-speech-row').textContent(), /专属台词 .*KiB/);
+  assert.match(await pajamasCard.locator('.outfit-speech-meta').textContent(), /专属台词 .*KiB/);
+  // Speech action lives in the meta row, leaving the card action row to Wear + Try-on only.
+  assert.equal(await pajamasCard.locator('.outfit-market-card-actions [data-market-action="speech"]').count(), 0);
+  assert.equal(await pajamasCard.locator('.outfit-market-card-actions button').count(), 2);
+  // Update branch renders the same compact chip with update wording (not a full-width row button).
+  await marketPage.evaluate((id) => {
+    const map = JSON.parse(localStorage.getItem('mock-local-speech') || '{}');
+    map[id] = { version: 999, sha256: 'outdated', bytes: 10 };
+    localStorage.setItem('mock-local-speech', JSON.stringify(map));
+  }, pajamasOutfit.id);
+  await marketPage.reload();
+  await marketPage.locator('#hachiware-outfit-open').click();
+  await marketPage.locator('#official-outfits-tab').click();
+  await marketPage.waitForFunction(() => document.querySelectorAll('#official-outfits-list .outfit-market-card').length === 8);
+  const pajamasUpdateCard = marketPage.locator('[data-official-outfit="pajamas"]');
+  const pajamasUpdateBtn = pajamasUpdateCard.locator('[data-market-action="speech"]');
+  assert.equal((await pajamasUpdateBtn.textContent()).trim(), '更新台词');
+  assert.equal(await pajamasUpdateBtn.evaluate((el) => el.className), 'outfit-speech-chip');
+  assert.equal(await pajamasUpdateCard.locator('.outfit-market-card-actions button').count(), 2);
+  await marketPage.evaluate((id) => {
+    const map = JSON.parse(localStorage.getItem('mock-local-speech') || '{}');
+    delete map[id];
+    localStorage.setItem('mock-local-speech', JSON.stringify(map));
+  }, pajamasOutfit.id);
+  await marketPage.reload();
+  await marketPage.locator('#hachiware-outfit-open').click();
+  await marketPage.locator('#official-outfits-tab').click();
+  await marketPage.waitForFunction(() => document.querySelectorAll('#official-outfits-list .outfit-market-card').length === 8);
+  // Downloaded speech renders a small static badge, not a disabled third button.
   const guangdongCard = marketPage.locator('[data-official-outfit="guangdong"]');
   assert.equal((await guangdongCard.locator('[data-market-action="primary"]').textContent()).trim(), '穿戴中');
-  assert.match(await guangdongCard.locator('.outfit-speech-row').textContent(), /已下载/);
+  assert.equal(await guangdongCard.locator('[data-market-action="speech"]').count(), 0, 'downloaded speech has no redundant button');
+  const guangdongBadge = guangdongCard.locator('.outfit-speech-ready');
+  assert.equal((await guangdongBadge.textContent()).trim(), '✓ 已下载');
+  const badgeBox = await guangdongBadge.boundingBox();
+  assert.ok(badgeBox && badgeBox.height <= 22 && badgeBox.width <= 68, `compact downloaded badge: ${JSON.stringify(badgeBox)}`);
+  assert.equal(await guangdongCard.locator('.outfit-market-card-actions button').count(), 2);
   await marketPage.locator('#context-menu').screenshot({ path: join(outDir, 'market-old-outfit-speech-before.png') });
 
   await marketPage.evaluate(() => { window.manualSpeechTransfer = true; });
@@ -551,8 +654,9 @@ try {
   assert.equal((await pajamasCard.locator('[data-market-action="speech"]').textContent()).trim(), '下载中…');
   await marketPage.locator('#context-menu').screenshot({ path: join(outDir, 'market-old-outfit-speech-downloading.png') });
   await marketPage.evaluate(() => window.finishSpeechTransfer());
-  await marketPage.waitForFunction(() =>
-    document.querySelector('[data-official-outfit="pajamas"] .outfit-speech-row')?.textContent?.includes('已下载'));
+  await marketPage.locator('[data-official-outfit="pajamas"] .outfit-speech-ready').waitFor();
+  assert.equal(await pajamasCard.locator('[data-market-action="speech"]').count(), 0, 'speech button replaced by badge after download');
+  assert.equal(await pajamasCard.locator('.outfit-market-card-actions button').count(), 2);
   assert.equal((await pajamasCard.locator('[data-market-action="primary"]').textContent()).trim(), '穿戴', 'primary stays Wear after speech-only download');
   assert.match(await marketPage.locator('#outfit-panel-status').textContent(), /专属台词已下载 1 \/ 1/);
   await marketPage.locator('#context-menu').screenshot({ path: join(outDir, 'market-old-outfit-speech-after.png') });
